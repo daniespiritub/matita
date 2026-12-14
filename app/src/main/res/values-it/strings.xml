@@ -1,0 +1,605 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the translation table; keep the three languages in sync. -->
+<resources>
+    <string name="about">Informazioni</string>
+    <string name="about_body">Una suite per ufficio gratuita, senza pubblicità, abbonamenti né account, pensata per essere facile a ogni età.</string>
+    <string name="about_open">Privacy, licenze e stato delle funzioni</string>
+    <string name="add_another_page">Aggiungi un\'altra pagina</string>
+    <string name="add_image">Immagine</string>
+    <string name="add_more">Aggiungi altri</string>
+    <string name="add_shape">Forma</string>
+    <string name="add_sheet">Aggiungi foglio</string>
+    <string name="add_slide">Nuova diapositiva</string>
+    <string name="add_text">Testo</string>
+    <string name="align_center">Centra</string>
+    <string name="align_justify">Giustifica</string>
+    <string name="align_left">Allinea a sinistra</string>
+    <string name="align_left_short">Sinistra</string>
+    <string name="align_right">Allinea a destra</string>
+    <string name="align_right_short">Destra</string>
+    <string name="allow_camera">Consenti la fotocamera</string>
+    <string name="allow_copy">Consenti di copiare il testo</string>
+    <string name="allow_print">Consenti la stampa</string>
+    <string name="already_pdf">Questo file è già un PDF.</string>
+    <string name="app_licence">Questa app è software libero: puoi ridistribuirla e/o modificarla secondo i termini della GNU General Public License, versione 3 o (a tua scelta) qualsiasi versione successiva. È distribuita SENZA ALCUNA GARANZIA. Chi la distribuisce, modificata o no, deve offrire anche il codice sorgente completo con la stessa licenza.</string>
+    <string name="app_licence_title">Licenza di questa app</string>
+    <string name="app_lock">Blocca l\'app</string>
+    <string name="app_lock_desc">Chiedi l\'impronta o il PIN del telefono all\'apertura</string>
+    <string name="apply">Applica</string>
+    <string name="auto_capture">Scatta automaticamente</string>
+    <string name="auto_update">Cerca aggiornamenti automaticamente</string>
+    <string name="auto_update_desc">Una volta al giorno l\'app chiede alla pagina delle versioni del progetto se ce n\'è una nuova. Non viene inviato nessun tuo dato.</string>
+    <string name="automatic">Automatico</string>
+    <string name="autosave">Salva automaticamente</string>
+    <string name="autosave_desc">Salva le modifiche ogni pochi secondi quando il file lo consente</string>
+    <string name="back">Indietro</string>
+    <string name="background">Sfondo</string>
+    <string name="bold">Grassetto</string>
+    <string name="bullets">Elenco</string>
+    <string name="camera_permission_body">Per scansionare i fogli l\'app ha bisogno della fotocamera. Le foto restano su questo telefono. Puoi anche scegliere una foto dalla galleria.</string>
+    <string name="cancel">Annulla</string>
+    <string name="cannot_undo">Questa azione non si può annullare.</string>
+    <string name="cat_convert">Converti</string>
+    <string name="cat_create">Crea</string>
+    <string name="cat_docs">Documenti</string>
+    <string name="cat_files">File</string>
+    <string name="cat_pdf">PDF</string>
+    <string name="cell_hint">Valore o =formula</string>
+    <string name="change">Cambia</string>
+    <string name="chart">Grafico</string>
+    <string name="chart_bar">Barre</string>
+    <string name="chart_line">Linee</string>
+    <string name="chart_no_numbers">Seleziona un intervallo con numeri (prima colonna: nomi).</string>
+    <string name="chart_note">Il grafico si può salvare come immagine. Non è ancora possibile inserirlo nel file del foglio.</string>
+    <string name="chart_pie">Torta</string>
+    <string name="choose_files">Scegli file</string>
+    <string name="choose_files_hint">Scegli i file che vuoi usare.</string>
+    <string name="choose_template">Scegli uno stile</string>
+    <string name="clear">Cancella</string>
+    <string name="clear_drawing">Ricomincia</string>
+    <string name="clear_format">Cancella formattazione</string>
+    <string name="clear_usage">Dimentica quali strumenti uso</string>
+    <string name="close">Chiudi</string>
+    <string name="comment">Commenta</string>
+    <string name="compress_hint">Riduce le dimensioni delle foto nel PDF. I PDF con solo testo cambiano poco.</string>
+    <string name="compress_light">Leggera (qualità migliore)</string>
+    <string name="compress_medium">Media</string>
+    <string name="compress_now">Comprimi</string>
+    <string name="compress_result">Prima: %1$s · Dopo: %2$s</string>
+    <string name="compress_strong">Forte (file più piccolo)</string>
+    <string name="confirm">Conferma</string>
+    <string name="confirm_delete">Chiedi prima di eliminare</string>
+    <string name="confirm_delete_desc">Chiede conferma prima di spostare file nel cestino</string>
+    <string name="convert_now">Converti in PDF</string>
+    <string name="copied">Copiato</string>
+    <string name="copy">Copia</string>
+    <string name="counts_body">Parole: %1$d\nCaratteri: %2$d\nCaratteri senza spazi: %3$d\nParagrafi: %4$d</string>
+    <string name="create">Crea</string>
+    <string name="create_pdf">Crea PDF</string>
+    <string name="creating_pdf">Creazione del PDF…</string>
+    <string name="csv_first_sheet_only">Salvato. Il CSV conserva solo il primo foglio.</string>
+    <string name="csv_note">I file CSV conservano solo i valori di un foglio: formati e formule non vengono salvati.</string>
+    <string name="current_password">Password attuale</string>
+    <string name="default_doc_name">Documento</string>
+    <string name="default_sheet_name">Foglio di calcolo</string>
+    <string name="default_sheet_tab">Foglio</string>
+    <string name="default_slides_name">Presentazione</string>
+    <string name="default_slides_subtitle">Sottotitolo</string>
+    <string name="default_slides_title">Titolo</string>
+    <string name="delete">Elimina</string>
+    <string name="delete_element">Elimina elemento</string>
+    <string name="delete_forever">Elimina per sempre</string>
+    <string name="delete_forever_q">Eliminare «%1$s» per sempre?</string>
+    <string name="delete_q">Eliminare «%1$s»?</string>
+    <string name="delete_row">Elimina riga</string>
+    <string name="delete_sheet">Elimina foglio</string>
+    <string name="delete_sheet_body">Il suo contenuto verrà eliminato al salvataggio.</string>
+    <string name="delete_sheet_q">Eliminare il foglio «%1$s»?</string>
+    <string name="delete_slide">Elimina diapositiva</string>
+    <string name="delete_slide_body">Puoi annullare uscendo senza salvare.</string>
+    <string name="delete_slide_q">Eliminare la diapositiva %1$d?</string>
+    <string name="delete_to_trash_body">Andrà nel cestino. Potrai recuperarlo per %1$d giorni.</string>
+    <string name="deleted_ago">Eliminato %1$s</string>
+    <string name="dictate">Detta</string>
+    <string name="dictate_prompt">Parla ora</string>
+    <string name="discard">Scarta</string>
+    <string name="discard_changes">Non salvare</string>
+    <string name="doc_body">Testo del documento</string>
+    <string name="doc_import_note">File Word vecchio (.doc): è stato importato solo il testo. Il salvataggio crea una nuova copia .docx; l\'originale non cambia.</string>
+    <string name="done">Fatto</string>
+    <string name="duplicate">Duplica</string>
+    <string name="duplicate_slide">Duplica diapositiva</string>
+    <string name="edit">Modifica</string>
+    <string name="edit_text">Modifica testo</string>
+    <string name="empty_trash">Svuota cestino</string>
+    <string name="empty_trash_q">Svuotare il cestino?</string>
+    <string name="end_presentation">Termina presentazione</string>
+    <string name="err_empty">Il file è vuoto.</string>
+    <string name="err_generic">Qualcosa non ha funzionato con questo file. Potrebbe essere danneggiato o usare funzioni non ancora supportate.</string>
+    <string name="err_memory">Questo documento è troppo grande per la memoria di questo telefono.</string>
+    <string name="err_not_found">Il file non si trova. Potrebbe essere stato spostato o eliminato.</string>
+    <string name="err_office_encrypted">Questo documento ha una password. L\'apertura di file Office protetti non è ancora supportata.</string>
+    <string name="err_password">La password non è corretta. Riprova.</string>
+    <string name="err_permission">L\'app non ha più il permesso di aprire questo file. Aprilo di nuovo dalla sua cartella.</string>
+    <string name="export_pdf">Salva come PDF</string>
+    <string name="exported">Copia salvata</string>
+    <string name="exported_to_library">Salvato in I miei documenti: %1$s</string>
+    <string name="extract_images_hint">Le immagini del PDF verranno salvate in una nuova cartella di I miei documenti.</string>
+    <string name="extract_selected">Estrai %1$d selezionate</string>
+    <string name="favorite">Aggiungi ai preferiti</string>
+    <string name="favorites_empty">Tocca la stella accanto a un documento per vederlo qui.</string>
+    <string name="fill_color">Colore cella</string>
+    <string name="fill_form">Compila modulo</string>
+    <string name="filter">Filtra</string>
+    <string name="filter_active">Filtro: %1$s contiene «%2$s»</string>
+    <string name="filter_all">Tutti</string>
+    <string name="filter_bw">Bianco e nero</string>
+    <string name="filter_contains">Testo</string>
+    <string name="filter_enhanced">Nitido</string>
+    <string name="filter_gray">Grigio</string>
+    <string name="filter_images">Immagini</string>
+    <string name="filter_original">Originale</string>
+    <string name="filter_pdf">PDF</string>
+    <string name="filter_remove">Rimuovi filtro</string>
+    <string name="filter_sheets">Fogli</string>
+    <string name="filter_slides">Presentazioni</string>
+    <string name="filter_text">Testi</string>
+    <string name="filter_title">Mostra le righe in cui la colonna %1$s contiene</string>
+    <string name="find">Trova</string>
+    <string name="find_in_pdf">Cerca in questo PDF</string>
+    <string name="find_replace">Trova e sostituisci</string>
+    <string name="finish">Fine</string>
+    <string name="finish_n">Fine (%1$d)</string>
+    <string name="fit_a4">Adatta ogni foto a una pagina A4</string>
+    <string name="footer_hint">Piè di pagina</string>
+    <string name="formula_invalid">Questa formula non è valida. Controlla parentesi, virgole e nomi delle celle (le formule usano nomi inglesi, es. SUM).</string>
+    <string name="frequent">Usi spesso</string>
+    <string name="from_gallery">Dalla galleria</string>
+    <string name="functions">Funzioni</string>
+    <string name="functions_note">Scegline una. Se hai selezionato un intervallo, viene aggiunto automaticamente.</string>
+    <string name="gender_female">Donna</string>
+    <string name="gender_male">Uomo</string>
+    <string name="gender_none">Preferisco non rispondere</string>
+    <string name="go_home">Torna all\'inizio</string>
+    <string name="guide_choose_file">Scegli il file</string>
+    <string name="guide_choose_pdf">Scegli il PDF</string>
+    <string name="guide_choose_pdfs">Scegli i PDF</string>
+    <string name="guide_choose_photos">Scegli le foto</string>
+    <string name="guide_how">Come si fa</string>
+    <string name="guide_merge">Unire più PDF in uno</string>
+    <string name="guide_photos_pdf">Trasformare foto in un PDF</string>
+    <string name="guide_print">Stampare un documento</string>
+    <string name="guide_print_other">Per stampare un testo, un foglio o una presentazione, aprilo e scegli Stampa nel suo menu (⋮).</string>
+    <string name="guide_scan_send">Scansionare un foglio e inviarlo</string>
+    <string name="guide_send">Inviare un file</string>
+    <string name="guide_send_step">Ultimo passo: invialo</string>
+    <string name="guide_sign_send">Firmare un documento e inviarlo</string>
+    <string name="guide_start_scan">Apri la fotocamera</string>
+    <string name="guides_intro">Scegli cosa vuoi fare. Ti mostreremo ogni passo.</string>
+    <string name="header_hint">Intestazione</string>
+    <string name="hello_anon">Ciao</string>
+    <string name="hello_name">Ciao, %1$s</string>
+    <string name="hide">Nascondi</string>
+    <string name="high_contrast">Contrasto elevato</string>
+    <string name="high_contrast_desc">Bianco e nero puri, bordi più marcati</string>
+    <string name="highlight">Evidenzia</string>
+    <string name="hint_compress">Più facile da inviare</string>
+    <string name="hint_extract_images">Salva le immagini di un PDF</string>
+    <string name="hint_extract_text">Copia, salva o ascolta</string>
+    <string name="hint_favorites">Documenti segnati con la stella</string>
+    <string name="hint_guides">Attività guidate</string>
+    <string name="hint_images_to_pdf">Una pagina per foto</string>
+    <string name="hint_merge">Più PDF in uno solo</string>
+    <string name="hint_my_docs">Tutto quello che hai creato o salvato qui</string>
+    <string name="hint_new_sheet">Tabelle, conti ed elenchi</string>
+    <string name="hint_new_slides">Diapositive da mostrare</string>
+    <string name="hint_new_text">Una nuova lettera, nota o relazione</string>
+    <string name="hint_open">Dal telefono, Download o WhatsApp</string>
+    <string name="hint_organize">Elimina, ruota, ordina o separa pagine</string>
+    <string name="hint_pdf_to_images">Un\'immagine per pagina</string>
+    <string name="hint_print">Con la stampante o come PDF</string>
+    <string name="hint_private">Si aprono con l\'impronta o il PIN del telefono</string>
+    <string name="hint_protect">Solo chi ha la password potrà aprirlo</string>
+    <string name="hint_read_pdf">Apri, ingrandisci e ascolta</string>
+    <string name="hint_scan">Usa la fotocamera per creare un PDF</string>
+    <string name="hint_send">Con WhatsApp, e-mail o altre app</string>
+    <string name="hint_sign">Disegna la firma con il dito</string>
+    <string name="hint_to_pdf">Testi, fogli, presentazioni o foto</string>
+    <string name="hint_trash">Recupera i documenti eliminati</string>
+    <string name="hint_unlock">Devi conoscere la password</string>
+    <string name="images">immagini</string>
+    <string name="images_saved">%1$d immagini salvate in «%2$s».</string>
+    <string name="import_files">Aggiungi file</string>
+    <string name="imported_n">%1$d file aggiunti</string>
+    <string name="indexing">Preparazione della ricerca…</string>
+    <string name="ink_black">Inchiostro nero</string>
+    <string name="ink_blue">Inchiostro blu</string>
+    <string name="insert_row">Inserisci riga sopra</string>
+    <string name="italic">Corsivo</string>
+    <string name="lang_en">English</string>
+    <string name="lang_es">Español</string>
+    <string name="lang_it">Italiano</string>
+    <string name="lang_system">Lingua del telefono</string>
+    <string name="language">Lingua</string>
+    <string name="larger">Più grande</string>
+    <string name="last_sheet">Un foglio di calcolo ha bisogno di almeno un foglio.</string>
+    <string name="layout_blank">Vuota</string>
+    <string name="layout_title">Diapositiva titolo</string>
+    <string name="layout_title_content">Titolo e contenuto</string>
+    <string name="layout_title_only">Solo titolo</string>
+    <string name="library_empty">Ancora nessun documento. Creane uno dalla home, scansiona un foglio o aggiungi file.</string>
+    <string name="licences">Licenze open source</string>
+    <string name="licences_body">Questa app usa componenti open source. Le loro licenze e note sono elencate di seguito.</string>
+    <string name="licences_show">Mostra licenze</string>
+    <string name="lock_subtitle">Usa l\'impronta o il PIN del telefono</string>
+    <string name="lock_title">App bloccata</string>
+    <string name="lock_unlock">Sblocca</string>
+    <string name="match_case">Maiuscole/minuscole</string>
+    <string name="merge_now">Unisci in un PDF</string>
+    <string name="merged_name">Uniti</string>
+    <string name="mode_advanced">Avanzata</string>
+    <string name="mode_advanced_desc">Tutti gli strumenti visibili e scorciatoie da fissare</string>
+    <string name="mode_balanced">Equilibrata</string>
+    <string name="mode_balanced_desc">Strumenti comuni, file recenti e ricerca</string>
+    <string name="mode_comment_hint">Tocca dove vuoi lasciare una nota.</string>
+    <string name="mode_highlight_hint">Trascina il dito sull\'area da evidenziare. Verrà salvata una copia evidenziata.</string>
+    <string name="mode_simple">Semplice</string>
+    <string name="mode_simple_desc">Pulsanti grandi, poche opzioni alla volta, parole semplici</string>
+    <string name="mode_text_hint">Tocca dove vuoi scrivere. Aggiunge testo nuovo; non modifica il testo già presente nel PDF.</string>
+    <string name="more_options">Altre opzioni</string>
+    <string name="move_down">Sposta giù</string>
+    <string name="move_left">Sposta prima</string>
+    <string name="move_out_private">Togli protezione</string>
+    <string name="move_private">Proteggi</string>
+    <string name="move_right">Sposta dopo</string>
+    <string name="move_to">Sposta in…</string>
+    <string name="move_to_trash">Sposta nel cestino</string>
+    <string name="move_up">Sposta su</string>
+    <string name="moved_out_private">Spostato in I miei documenti</string>
+    <string name="moved_private">Spostato nei documenti protetti</string>
+    <string name="moved_to_trash">«%1$s» spostato nel cestino</string>
+    <string name="name">Nome</string>
+    <string name="new_folder">Nuova cartella</string>
+    <string name="new_password">Nuova password</string>
+    <string name="next">Avanti</string>
+    <string name="next_page">Pagina successiva</string>
+    <string name="nf_date">Data (31/12/2026)</string>
+    <string name="nf_decimal">Due decimali (1234,50)</string>
+    <string name="nf_euro">Euro (1.234,50 €)</string>
+    <string name="nf_general">Generale</string>
+    <string name="nf_integer">Intero (1234)</string>
+    <string name="nf_percent" formatted="false">Percentuale (15%)</string>
+    <string name="nf_thousands">Separatore migliaia (1.234,50)</string>
+    <string name="no_form">Questo PDF non ha campi modulo compilabili.</string>
+    <string name="no_highlight">Nessuna evidenziazione</string>
+    <string name="no_images_found">Nessuna immagine trovata in questo PDF.</string>
+    <string name="no_text_layer">Questo PDF non ha testo selezionabile (probabilmente è un\'immagine scansionata). Il riconoscimento del testo (OCR) non è ancora disponibile in questa versione.</string>
+    <string name="notes">Note del relatore</string>
+    <string name="notes_empty">Questa diapositiva non ha note.</string>
+    <string name="number_format">Formato numero</string>
+    <string name="one_line_per_paragraph">Una riga per paragrafo o punto</string>
+    <string name="opaque_block">[Contenuto non ancora modificabile qui. Viene conservato intatto al salvataggio.]</string>
+    <string name="open">Apri</string>
+    <string name="open_with">Apri con un\'altra app</string>
+    <string name="opened_ago">Aperto %1$s</string>
+    <string name="optional">Facoltativo</string>
+    <string name="or_draw_new">Oppure disegnane una nuova</string>
+    <string name="order_hint">Verranno uniti in quest\'ordine. Usa le frecce per cambiarlo.</string>
+    <string name="organize_hint">Tocca le pagine per selezionarle. Usa i pulsanti per spostare, ruotare o eliminare.</string>
+    <string name="page_n">Pagina %1$d</string>
+    <string name="page_numbers_off">Rimuovi numeri di pagina</string>
+    <string name="page_numbers_on">Aggiungi numeri di pagina</string>
+    <string name="page_x_of_y">Pagina %1$d di %2$d</string>
+    <string name="pages">Pagine</string>
+    <string name="password_short">Usa almeno 4 caratteri.</string>
+    <string name="passwords_differ">Le password non coincidono.</string>
+    <string name="pdf_password_body">Questo PDF è protetto. Scrivi la password per aprirlo.</string>
+    <string name="pdf_password_title">Serve la password</string>
+    <string name="photos_name">Foto</string>
+    <string name="pin_hint">Tieni premuto uno strumento per fissarlo in alto.</string>
+    <string name="pinned">Fissati</string>
+    <string name="present">Presenta</string>
+    <string name="previous">Precedente</string>
+    <string name="previous_page">Pagina precedente</string>
+    <string name="print">Stampa</string>
+    <string name="privacy">Privacy</string>
+    <string name="privacy_full">L\'app usa internet solo per cercare e scaricare i propri aggiornamenti dalla pagina pubblica delle versioni del progetto (al massimo una volta al giorno, disattivabile; non viene inviato nulla su di te). Non contiene pubblicità né SDK di tracciamento e non raccoglie statistiche. Il tuo profilo (nome, età, genere) è usato solo sul telefono per scegliere la prima modalità dell\'interfaccia. I documenti vengono letti e scritti solo dove scegli tu. Il backup nel cloud è disattivato per i dati dell\'app. Le copie temporanee (ad esempio di PDF decifrati) vengono eliminate alla chiusura e al massimo dopo un giorno.</string>
+    <string name="privacy_summary">Profilo, impostazioni, dati d\'uso e documenti sono salvati solo su questo telefono. L\'app si connette solo per cercare aggiornamenti (puoi disattivarlo) e non invia mai i tuoi dati né i tuoi documenti.</string>
+    <string name="private_empty">Ancora niente di protetto. In I miei documenti apri il menu di un file e scegli «Proteggi».</string>
+    <string name="profile_age">Età</string>
+    <string name="profile_age_less">Un anno in meno</string>
+    <string name="profile_age_more">Un anno in più</string>
+    <string name="profile_alias">Nome o soprannome</string>
+    <string name="profile_continue">Continua</string>
+    <string name="profile_delete">Elimina profilo</string>
+    <string name="profile_delete_body">Nome, età e genere verranno rimossi da questo telefono. I tuoi documenti non vengono toccati.</string>
+    <string name="profile_delete_q">Eliminare il profilo?</string>
+    <string name="profile_gender">Genere</string>
+    <string name="profile_gender_note">Facoltativo. Non cambia nulla nell\'app.</string>
+    <string name="profile_local_note">Viene salvato solo su questo telefono. Puoi modificarlo o eliminarlo quando vuoi nelle Impostazioni.</string>
+    <string name="profile_mode_unchanged">Cambiare l\'età non cambia la modalità dell\'interfaccia. La scegli tu nelle Impostazioni.</string>
+    <string name="profile_none">Nessun profilo</string>
+    <string name="profile_title">Qualcosa su di te</string>
+    <string name="profile_years">%1$d anni</string>
+    <string name="protect_hint">Scegli una password. Chi apre il PDF ne avrà bisogno.</string>
+    <string name="protect_note">Crittografia AES-256. Le restrizioni di stampa/copia sono rispettate solo dai lettori conformi alle regole PDF. Se dimentichi la password, il file non si potrà aprire.</string>
+    <string name="protect_now">Proteggi</string>
+    <string name="put_signature_here">Metti la firma qui</string>
+    <string name="quick_tools">Strumenti rapidi</string>
+    <string name="read_aloud">Leggi ad alta voce</string>
+    <string name="recent">Recenti</string>
+    <string name="recent_empty">Qui compariranno i documenti che apri.</string>
+    <string name="recover">Recupera</string>
+    <string name="recovery_body">Questo documento ha modifiche di %1$s non salvate. Recuperarle?</string>
+    <string name="recovery_title">Modifiche non salvate trovate</string>
+    <string name="redo">Ripeti</string>
+    <string name="reduce_motion">Riduci animazioni</string>
+    <string name="reduce_motion_desc">Le schermate cambiano senza movimento</string>
+    <string name="remove">Rimuovi</string>
+    <string name="remove_from_recent">Rimuovi dai recenti</string>
+    <string name="rename">Rinomina</string>
+    <string name="rename_sheet">Rinomina foglio</string>
+    <string name="repeat_password">Ripeti la password</string>
+    <string name="replace">Sostituisci</string>
+    <string name="replace_all">Sostituisci tutto</string>
+    <string name="replace_with">Sostituisci con</string>
+    <string name="replaced_n">%1$d sostituiti</string>
+    <string name="restore">Ripristina</string>
+    <string name="retake">Ripeti</string>
+    <string name="rotate">Ruota</string>
+    <string name="save">Salva</string>
+    <string name="save_as_image">Salva come immagine</string>
+    <string name="save_as_pdf">Salva come PDF</string>
+    <string name="save_as_txt">Salva come testo</string>
+    <string name="save_copy">Salva copia</string>
+    <string name="save_copy_outside">Salva una copia nel telefono…</string>
+    <string name="saved">Salvato</string>
+    <string name="saved_as_copy">Questo file non si poteva modificare dov\'è, quindi è stata salvata una copia in I miei documenti: %1$s</string>
+    <string name="saved_copy_named">Salvato come nuova copia: %1$s</string>
+    <string name="saved_signature">Firma salvata</string>
+    <string name="saved_signatures">Usa una firma salvata</string>
+    <string name="saving_signed">Salvataggio della copia firmata…</string>
+    <string name="scan_adjust_corners">Sposta gli angoli sui bordi del foglio</string>
+    <string name="scan_hold_still">Foglio trovato. Resta fermo…</string>
+    <string name="scan_name">Scansione</string>
+    <string name="scan_pages_n">%1$d pagine</string>
+    <string name="scan_point_camera">Inquadra il foglio</string>
+    <string name="scan_saved">Scansione salvata</string>
+    <string name="scanned_page">Pagina scansionata</string>
+    <string name="search_docs">Cerca documenti</string>
+    <string name="search_none">Nessun risultato. Prova con un\'altra parola.</string>
+    <string name="search_results">%1$d risultati</string>
+    <string name="select_range">Seleziona intervallo</string>
+    <string name="send_other">Invia in un altro modo</string>
+    <string name="send_whatsapp">Invia con WhatsApp</string>
+    <string name="set_data">I tuoi dati</string>
+    <string name="set_display">Lettura e accessibilità</string>
+    <string name="set_documents">Documenti</string>
+    <string name="set_mode">Aspetto dell\'app</string>
+    <string name="set_mode_note">Tutte le modalità fanno le stesse cose; cambia solo il modo in cui sono mostrati gli strumenti.</string>
+    <string name="set_profile">Profilo</string>
+    <string name="set_security">Sicurezza</string>
+    <string name="settings">Impostazioni</string>
+    <string name="shape_ellipse">Ellisse</string>
+    <string name="shape_rect">Rettangolo</string>
+    <string name="shape_round">Rettangolo arrotondato</string>
+    <string name="share">Condividi</string>
+    <string name="share_as_pdf">Invia come PDF</string>
+    <string name="share_with">Invia con…</string>
+    <string name="show_hints">Mostra aiuto sotto i pulsanti</string>
+    <string name="show_hints_desc">Una breve spiegazione nella modalità semplice</string>
+    <string name="sign">Firma</string>
+    <string name="sign_draw_instruction">Disegna la firma con il dito</string>
+    <string name="sign_place_instruction">Trascina la firma dove deve andare</string>
+    <string name="sign_title">Firma un documento</string>
+    <string name="sign_visual_note">Questa è una firma autografa (un\'immagine). Non è una firma digitale con certificato.</string>
+    <string name="signature_size">Dimensione della firma</string>
+    <string name="signed_done_body">Una copia firmata è stata salvata in I miei documenti: %1$s. L\'originale non è stato modificato.</string>
+    <string name="signed_done_title">Firmato</string>
+    <string name="smaller">Più piccolo</string>
+    <string name="sort_asc">Ordina A→Z</string>
+    <string name="sort_desc">Ordina Z→A</string>
+    <string name="split_done">%1$d file salvati nella cartella «%2$s».</string>
+    <string name="split_pages">Un file per pagina</string>
+    <string name="start">Inizia</string>
+    <string name="state_dirty">Modifiche non salvate</string>
+    <string name="state_readonly">Sola lettura</string>
+    <string name="state_saved">Salvato</string>
+    <string name="state_saving">Salvataggio…</string>
+    <string name="status_done_title">Cosa funziona in questa versione</string>
+    <string name="status_pending_title">Non ancora disponibile</string>
+    <string name="step_x_of_y">Passo %1$d di %2$d</string>
+    <string name="stop_reading">Interrompi lettura</string>
+    <string name="strike">Barrato</string>
+    <string name="style_h1">Titolo 1</string>
+    <string name="style_h2">Titolo 2</string>
+    <string name="style_h3">Titolo 3</string>
+    <string name="style_normal">Testo normale</string>
+    <string name="suffix_annotated">annotato</string>
+    <string name="suffix_compressed">compresso</string>
+    <string name="suffix_edited">modificato</string>
+    <string name="suffix_filled">compilato</string>
+    <string name="suffix_organized">organizzato</string>
+    <string name="suffix_protected">protetto</string>
+    <string name="suffix_signed">firmato</string>
+    <string name="suffix_unlocked">senza password</string>
+    <string name="support">Sostieni il progetto</string>
+    <string name="support_body">Questa app è e resterà gratuita e senza pubblicità. Se ti è utile, puoi sostenerla:</string>
+    <string name="support_instagram">Segui su Instagram</string>
+    <string name="support_kofi">Offrimi un caffè su Ko-fi</string>
+    <string name="support_star">Lascia una stella su GitHub</string>
+    <string name="take_photo">Scatta foto</string>
+    <string name="tap_to_add_text">Tocca due volte per aggiungere testo</string>
+    <string name="text_color">Colore del testo</string>
+    <string name="text_size">Dimensione del testo: %1$d%%</string>
+    <string name="text_size_preview">Ecco come apparirà il testo.</string>
+    <string name="theme">Tema</string>
+    <string name="theme_dark">Scuro</string>
+    <string name="theme_light">Chiaro</string>
+    <string name="theme_system">Come il telefono</string>
+    <string name="to_images_hint">Ogni pagina verrà salvata come immagine JPEG in una nuova cartella di I miei documenti.</string>
+    <string name="to_pdf_hint">Il PDF viene creato con l\'impaginazione di questa app. Le pagine possono dividersi diversamente rispetto a Microsoft Office.</string>
+    <string name="tool_compress">Comprimi PDF</string>
+    <string name="tool_compress_simple">Rendi un PDF più leggero</string>
+    <string name="tool_extract_images">Estrai immagini</string>
+    <string name="tool_extract_text">Estrai testo</string>
+    <string name="tool_extract_text_simple">Copia il testo di un PDF</string>
+    <string name="tool_favorites">Preferiti</string>
+    <string name="tool_guides">Aiuto passo passo</string>
+    <string name="tool_guides_simple">Aiutami passo passo</string>
+    <string name="tool_images_to_pdf">Immagini in PDF</string>
+    <string name="tool_images_to_pdf_simple">Trasforma foto in PDF</string>
+    <string name="tool_merge">Unisci PDF</string>
+    <string name="tool_merge_simple">Unisci documenti</string>
+    <string name="tool_my_docs">I miei documenti</string>
+    <string name="tool_new_sheet">Foglio di calcolo</string>
+    <string name="tool_new_slides">Presentazione</string>
+    <string name="tool_new_text">Documento</string>
+    <string name="tool_new_text_simple">Scrivi un documento</string>
+    <string name="tool_open">Apri</string>
+    <string name="tool_open_simple">Apri un documento</string>
+    <string name="tool_organize">Organizza pagine</string>
+    <string name="tool_organize_simple">Cambia le pagine</string>
+    <string name="tool_pdf_to_images">PDF in immagini</string>
+    <string name="tool_pdf_to_images_simple">Trasforma un PDF in foto</string>
+    <string name="tool_print">Stampa</string>
+    <string name="tool_print_simple">Stampa un documento</string>
+    <string name="tool_private">Documenti protetti</string>
+    <string name="tool_protect">Proteggi PDF</string>
+    <string name="tool_protect_simple">Metti una password</string>
+    <string name="tool_read_pdf">Leggi PDF</string>
+    <string name="tool_read_pdf_simple">Leggi un PDF</string>
+    <string name="tool_scan">Scansiona</string>
+    <string name="tool_scan_simple">Scansiona un foglio</string>
+    <string name="tool_send">Invia</string>
+    <string name="tool_send_simple">Invia un file</string>
+    <string name="tool_sign">Firma PDF</string>
+    <string name="tool_sign_simple">Firma un documento</string>
+    <string name="tool_to_pdf">Converti in PDF</string>
+    <string name="tool_to_pdf_simple">Crea un PDF da un documento</string>
+    <string name="tool_trash">Cestino</string>
+    <string name="tool_unlock">Rimuovi password</string>
+    <string name="tool_unlock_simple">Togli una password</string>
+    <string name="tpl_mint">Menta</string>
+    <string name="tpl_sand">Sabbia</string>
+    <string name="tpl_sky">Cielo</string>
+    <string name="tpl_white">Bianco</string>
+    <string name="trash_empty">Il cestino è vuoto.</string>
+    <string name="trash_note">I documenti eliminati restano qui %1$d giorni e poi vengono rimossi del tutto.</string>
+    <string name="underline">Sottolineato</string>
+    <string name="undo">Annulla azione</string>
+    <string name="unfavorite">Rimuovi dai preferiti</string>
+    <string name="unlock_hint">Scrivi la password attuale. Verrà salvata una copia senza password. Non indovina né forza le password.</string>
+    <string name="unlock_now">Rimuovi password</string>
+    <string name="unsaved_body">Se esci senza salvare, le modifiche andranno perse.</string>
+    <string name="unsaved_title">Salvare le modifiche?</string>
+    <string name="unsupported_format">I file %1$s non si possono ancora aprire in questa versione.</string>
+    <string name="unsupported_unknown">Questo tipo di file non è supportato.</string>
+    <string name="update_blocked">Android non ha consentito di installare l\'aggiornamento (bloccato dalla verifica delle app del sistema). La versione attuale continua a funzionare. Puoi scaricare la nuova versione dalla pagina del progetto e installarla tu.</string>
+    <string name="update_cancelled">L\'installazione è stata annullata. Puoi riprovare quando vuoi.</string>
+    <string name="update_channel_missing">Gli aggiornamenti automatici si attiveranno quando il progetto pubblicherà la prima versione ufficiale.</string>
+    <string name="update_check_now">Controlla ora</string>
+    <string name="update_checking">Controllo…</string>
+    <string name="update_downloading">Download e verifica dell\'aggiornamento…</string>
+    <string name="update_err_generic">Impossibile completare l\'aggiornamento. Riprova più tardi.</string>
+    <string name="update_err_network">Impossibile connettersi. Controlla la connessione a internet e riprova.</string>
+    <string name="update_err_untrusted">Il file scaricato non ha superato i controlli di sicurezza ed è stato eliminato. Non è stato installato nulla.</string>
+    <string name="update_installing">Android ora ti chiederà di confermare l\'installazione. Documenti e impostazioni vengono conservati.</string>
+    <string name="update_later">Più tardi</string>
+    <string name="update_manual">Apri la pagina dei download</string>
+    <string name="update_need_permission">Per aggiornarsi, l\'app ha bisogno del permesso di Android per installare app. Tocca il pulsante, attiva «Consenti da questa fonte» e torna indietro.</string>
+    <string name="update_none">Hai già l\'ultima versione.</string>
+    <string name="update_now">Aggiorna ora</string>
+    <string name="update_open_settings">Apri il permesso</string>
+    <string name="update_skip">Salta questa versione</string>
+    <string name="update_title">È disponibile una nuova versione</string>
+    <string name="update_version">Versione %1$s</string>
+    <string name="updates">Aggiornamenti</string>
+    <string name="usage_cleared">Cronologia d\'uso eliminata</string>
+    <string name="use_this_signature">Usa questa firma</string>
+    <string name="version_x">Versione %1$s</string>
+    <string name="view_signed">Vedi il documento firmato</string>
+    <string name="view_zoom">Dimensione del testo sullo schermo</string>
+    <string name="warn_fields">%1$d campi nei paragrafi modificati sono diventati testo normale.</string>
+    <string name="warn_links">%1$d link nei paragrafi modificati sono diventati testo normale.</string>
+    <string name="warn_objects">Sono stati eliminati %1$d paragrafi con immagini o oggetti.</string>
+    <string name="welcome_body">Scrivi, leggi, scansiona, firma e condividi i tuoi documenti. Tutto resta su questo telefono.</string>
+    <string name="welcome_point_free">Gratis, senza pubblicità né abbonamenti</string>
+    <string name="welcome_point_offline">Funziona senza internet</string>
+    <string name="welcome_point_private">Nessun account. I tuoi dati non vengono inviati da nessuna parte</string>
+    <string name="welcome_skip">Salta per ora</string>
+    <string name="welcome_start">Inizia</string>
+    <string name="welcome_title">Benvenuto</string>
+    <string name="whole_photo">Foto intera</string>
+    <string name="will_delete">Verrà eliminata</string>
+    <string name="wipe_all">Cancella tutti i dati</string>
+    <string name="wipe_all_body">Verranno eliminati da questo telefono profilo, impostazioni, I miei documenti, documenti protetti, cestino e firme salvate. I file fuori dall\'app non vengono toccati. Non si può annullare.</string>
+    <string name="wipe_all_q">Cancellare tutto?</string>
+    <string name="word_count">Conteggio parole</string>
+    <string name="working">Elaborazione…</string>
+    <string name="your_signature">La tua firma</string>
+    <string-array name="guide_merge_steps">
+        <item>Scegli due o più PDF.</item>
+        <item>Mettili nell\'ordine che preferisci.</item>
+        <item>Tocca Unisci in un PDF.</item>
+        <item>Apri o invia il risultato.</item>
+    </string-array>
+    <string-array name="guide_photos_pdf_steps">
+        <item>Scegli le foto dalla galleria.</item>
+        <item>Mettile in ordine con le frecce.</item>
+        <item>Tocca Crea PDF.</item>
+        <item>Apri o invia il nuovo PDF.</item>
+    </string-array>
+    <string-array name="guide_print_steps">
+        <item>Scegli il PDF.</item>
+        <item>Android mostra le tue stampanti (o «Salva come PDF»).</item>
+        <item>Scegli copie e pagine e tocca il pulsante di stampa.</item>
+    </string-array>
+    <string-array name="guide_scan_send_steps">
+        <item>Metti il foglio su un tavolo scuro, con buona luce.</item>
+        <item>Inquadra: la foto si scatta da sola quando il foglio è fermo.</item>
+        <item>Controlla gli angoli e scegli l\'aspetto.</item>
+        <item>Aggiungi altre pagine o tocca Fine.</item>
+        <item>Salvalo come PDF e invialo.</item>
+    </string-array>
+    <string-array name="guide_send_steps">
+        <item>Scegli il file.</item>
+        <item>Tocca Invia con WhatsApp o Invia in un altro modo.</item>
+        <item>Scegli la persona o la chat e invia.</item>
+    </string-array>
+    <string-array name="guide_sign_send_steps">
+        <item>Scegli il PDF da firmare.</item>
+        <item>Disegna la firma con il dito.</item>
+        <item>Trascinala dove deve andare.</item>
+        <item>Viene salvata una copia firmata; l\'originale non cambia.</item>
+        <item>Inviala con WhatsApp o un\'altra app.</item>
+    </string-array>
+    <string-array name="status_done">
+        <item>Documenti di testo: aprire, modificare e salvare DOCX e TXT, conservando il contenuto non toccato del file originale</item>
+        <item>Vecchi file .doc: importare il testo e salvare come DOCX</item>
+        <item>Formattazione: grassetto, corsivo, sottolineato, dimensione, colore, evidenziazione, allineamento, elenchi e titoli</item>
+        <item>Tabelle nei documenti (testo delle celle), intestazione, piè di pagina e numeri di pagina</item>
+        <item>Trova e sostituisci, conteggio parole, annulla/ripeti, dettatura e lettura ad alta voce</item>
+        <item>Fogli di calcolo: XLSX, XLS e CSV con formule, formati, ordinamento, filtri, più fogli e grafici come immagine</item>
+        <item>Presentazioni: PPTX con modifica di testi, diapositive, forme, immagini e sfondi; modalità presentazione</item>
+        <item>PDF: leggere, cercare, evidenziare, commentare, aggiungere testo, firma autografa e moduli</item>
+        <item>PDF: unire, organizzare, dividere, ruotare, proteggere, rimuovere password, comprimere, estrarre testo e immagini, da/in immagini</item>
+        <item>Scanner con rilevamento automatico dei bordi, correzione prospettica e filtri</item>
+        <item>Salva come PDF e stampa da tutti gli editor</item>
+        <item>I miei documenti con cartelle, ricerca, preferiti, cestino e documenti protetti</item>
+        <item>Tre modalità di interfaccia, attività guidate, contrasto elevato, dimensione del testo e tema scuro</item>
+        <item>Spagnolo, inglese e italiano</item>
+    </string-array>
+    <string-array name="status_pending">
+        <item>Riconoscimento del testo (OCR) e PDF ricercabili dalle scansioni</item>
+        <item>File ODT, ODS, ODP, RTF e PPT</item>
+        <item>Inserire immagini nei documenti di testo e aggiungere/rimuovere righe di tabelle</item>
+        <item>Impaginazione identica a Microsoft Office (l\'app mostra la propria impaginazione; il file conserva la formattazione originale)</item>
+        <item>Inserire grafici nel file XLSX</item>
+        <item>Riprodurre transizioni e animazioni delle diapositive (vengono conservate nel file)</item>
+        <item>Firma digitale crittografica con certificato</item>
+        <item>Modificare il testo già presente in un PDF</item>
+        <item>Intelligenza artificiale locale facoltativa (riassunti, traduzione, schede di studio)</item>
+        <item>Aprire file Office protetti da password</item>
+    </string-array>
+</resources>

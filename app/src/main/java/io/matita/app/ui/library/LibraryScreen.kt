@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Matita authors
+package io.matita.app.ui.library
+
+import android.content.Intent
+import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.matita.app.AppViewModel
+import io.matita.app.R
+import io.matita.app.MatitaApp
+import io.matita.app.data.DocRef
+import io.matita.app.ui.common.ConfirmDialog
+import io.matita.app.ui.common.MatitaTopBar
+import io.matita.app.ui.common.TextInputDialog
+import io.matita.app.ui.common.friendlyError
+import io.matita.app.ui.common.humanSize
+import io.matita.app.ui.home.DocRow
+import io.matita.app.ui.home.FormatBadge
+import io.matita.app.ui.nav.Screen
+import io.matita.app.ui.theme.Brand
+import io.matita.core.files.LibEntry
+import io.matita.core.files.LibraryRepository
+import io.matita.engine.format.DocFamily
+import io.matita.engine.format.DocFormat
+import kotlinx.coroutines.launch
+
+@Composable
+fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
+    val app = MatitaApp.instance
+    val repo = if (screen.privateDocs) app.privateLibrary else app.library
+    val prefix = if (screen.privateDocs) DocRef.PRIV else DocRef.LIB
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    val version by repo.version.collectAsState()
+    val recents by vm.library.recents.collectAsState()
+    val settings by vm.settings.collectAsState()
+    var family by remember { mutableStateOf(screen.family) }
+    var query by remember { mutableStateOf("") }
+    var entries by remember { mutableStateOf(emptyList<LibEntry>()) }
+    var dialog by remember { mutableStateOf<LibDialog?>(null) }
+
+    fun refOf(e: LibEntry) = DocRef(prefix + e.path, e.name)
+
+    LaunchedEffect(version, family, query, screen.folder) {
+        entries = when {
+            query.isNotBlank() -> repo.search(query)
+            family != null -> repo.allFiles().filter { DocFormat.fromName(it.name).family == family }
+            else -> repo.list(screen.folder)
+        }
+    }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        scope.launch {
+            runCatching { uris.forEach { u -> repo.import(screen.folder, vm.io.displayName(u), ctx.contentResolver.openInputStream(u)!!) } }
+                .onSuccess { if (uris.isNotEmpty()) snack.showSnackbar(ctx.getString(R.string.imported_n, uris.size)) }
+                .onFailure { snack.showSnackbar(friendlyError(ctx, it)) }
+        }
+    }
+    var exporting by remember { mutableStateOf<LibEntry?>(null) }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val e = exporting ?: return@rememberLauncherForActivityResult
+        exporting = null
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { out -> e.file.inputStream().use { it.copyTo(out) } }
+            } }.onSuccess { snack.showSnackbar(ctx.getString(R.string.exported)) }.onFailure { snack.showSnackbar(friendlyError(ctx, it)) }
+        }
+    }
+
+    val title = when {
+        screen.favorites -> stringResource(R.string.tool_favorites)
+        screen.privateDocs -> stringResource(R.string.tool_private)
+        screen.folder.isNotEmpty() -> screen.folder.substringAfterLast('/')
+        else -> stringResource(R.string.tool_my_docs)
+    }
+
+    Scaffold(
+        topBar = { MatitaTopBar(title, onBack = { vm.back() }) },
+        snackbarHost = { SnackbarHost(snack) },
+        floatingActionButton = {
+            if (!screen.favorites) ExtendedFloatingActionButton(
+                onClick = { importer.launch(arrayOf("*/*")) },
+                icon = { Icon(Icons.Outlined.Upload, null) },
+                text = { Text(stringResource(R.string.import_files)) },
+                elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+            )
+        },
+    ) { pad ->
+        if (screen.favorites) {
+            val favs = recents.filter { it.favorite }
+            LazyColumn(contentPadding = pad, modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                if (favs.isEmpty()) item { Empty(stringResource(R.string.favorites_empty)) }
+                items(favs, key = { it.uri }) { DocRow(vm, it) }
+            }
+            return@Scaffold
+        }
+        LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = 96.dp),
+            modifier = Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 840.dp)) {
+            item {
+                androidx.compose.material3.TextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    placeholder = { Text(stringResource(R.string.search_docs)) },
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    colors = androidx.compose.material3.TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                )
+            }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(family == null, { family = null }, { Text(stringResource(R.string.filter_all)) })
+                    listOf(DocFamily.TEXT to R.string.filter_text, DocFamily.SPREADSHEET to R.string.filter_sheets,
+                        DocFamily.PRESENTATION to R.string.filter_slides, DocFamily.PDF to R.string.filter_pdf, DocFamily.IMAGE to R.string.filter_images,
+                    ).forEach { (f, label) -> FilterChip(family == f, { family = if (family == f) null else f }, { Text(stringResource(label)) }) }
+                }
+            }
+            if (family == null && query.isBlank()) item {
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = { dialog = LibDialog.NewFolder }) {
+                        Icon(Icons.Outlined.CreateNewFolder, null); Spacer(Modifier.size(8.dp)); Text(stringResource(R.string.new_folder))
+                    }
+                    if (!screen.privateDocs) TextButton(onClick = { vm.go(Screen.Trash) }) {
+                        Icon(Icons.Outlined.Delete, null); Spacer(Modifier.size(8.dp)); Text(stringResource(R.string.tool_trash))
+                    }
+                }
+            }
+            if (entries.isEmpty()) item { Empty(stringResource(if (screen.privateDocs) R.string.private_empty else R.string.library_empty)) }
+            items(entries, key = { it.path }) { e ->
+                EntryRow(e,
+                    onOpen = {
+                        if (e.isFolder) vm.go(screen.copy(folder = e.path, family = null))
+                        else vm.openDocument(refOf(e))
+                    },
+                    onAction = { action ->
+                        when (action) {
+                            EntryAction.RENAME -> dialog = LibDialog.Rename(e)
+                            EntryAction.DUPLICATE -> scope.launch { repo.duplicate(e.path) }
+                            EntryAction.MOVE -> dialog = LibDialog.Move(e)
+                            EntryAction.SHARE -> ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(refOf(e))), ctx.getString(R.string.share_with)))
+                            EntryAction.EXPORT -> { exporting = e; exporter.launch(e.name) }
+                            EntryAction.FAVORITE -> vm.library.setFavorite(refOf(e).uri, e.name, null, true)
+                            EntryAction.PROTECT -> scope.launch {
+                                // Move between normal and protected storage without leaving a copy in the trash.
+                                val other = if (screen.privateDocs) app.library else app.privateLibrary
+                                runCatching { other.import("", e.name, e.file.inputStream()); repo.deleteNow(e.path) }
+                                    .onSuccess { snack.showSnackbar(ctx.getString(if (screen.privateDocs) R.string.moved_out_private else R.string.moved_private)) }
+                                    .onFailure { snack.showSnackbar(friendlyError(ctx, it)) }
+                            }
+                            EntryAction.DELETE -> if (settings?.confirmDestructive != false) dialog = LibDialog.Delete(e) else scope.launch { deleteWithUndo(repo, e, snack, ctx) }
+                        }
+                    },
+                    privateArea = screen.privateDocs,
+                )
+            }
+        }
+    }
+
+    when (val d = dialog) {
+        null -> {}
+        LibDialog.NewFolder -> TextInputDialog(stringResource(R.string.new_folder), "", stringResource(R.string.name), stringResource(R.string.create),
+            onConfirm = { n -> scope.launch { repo.createFolder(screen.folder, n) } }, onDismiss = { dialog = null })
+        is LibDialog.Rename -> TextInputDialog(stringResource(R.string.rename), d.e.name, stringResource(R.string.name), stringResource(R.string.rename),
+            onConfirm = { n ->
+                // Keep the extension unless the user typed one: renaming must not break the file type.
+                val ext = d.e.name.substringAfterLast('.', "")
+                val name = if (!d.e.isFolder && ext.isNotEmpty() && !n.contains('.')) "$n.$ext" else n
+                scope.launch { runCatching { repo.rename(d.e.path, name) }.onFailure { snack.showSnackbar(friendlyError(ctx, it)) } }
+            }, onDismiss = { dialog = null })
+        is LibDialog.Delete -> ConfirmDialog(
+            stringResource(R.string.delete_q, d.e.name), stringResource(R.string.delete_to_trash_body, LibraryRepository.TRASH_DAYS),
+            stringResource(R.string.move_to_trash), onConfirm = { scope.launch { deleteWithUndo(repo, d.e, snack, ctx) } }, onDismiss = { dialog = null })
+        is LibDialog.Move -> MoveDialog(repo, d.e, onMove = { to -> scope.launch { runCatching { repo.move(d.e.path, to) }.onFailure { snack.showSnackbar(friendlyError(ctx, it)) } } }, onDismiss = { dialog = null })
+    }
+}
+
+private suspend fun deleteWithUndo(repo: LibraryRepository, e: LibEntry, snack: SnackbarHostState, ctx: android.content.Context) {
+    repo.delete(e.path)
+    val r = snack.showSnackbar(ctx.getString(R.string.moved_to_trash, e.name), ctx.getString(R.string.undo), duration = SnackbarDuration.Long)
+    if (r == SnackbarResult.ActionPerformed) repo.trash().firstOrNull { it.originalPath == e.path }?.let { repo.restore(it.id) }
+}
+
+private sealed interface LibDialog {
+    data object NewFolder : LibDialog
+    data class Rename(val e: LibEntry) : LibDialog
+    data class Delete(val e: LibEntry) : LibDialog
+    data class Move(val e: LibEntry) : LibDialog
+}
+
+enum class EntryAction { RENAME, DUPLICATE, MOVE, SHARE, EXPORT, FAVORITE, PROTECT, DELETE }
+
+@Composable
+private fun EntryRow(e: LibEntry, onOpen: () -> Unit, onAction: (EntryAction) -> Unit, privateArea: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    ListItem(
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpen).heightIn(min = 64.dp),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = {
+            if (e.isFolder) Icon(Icons.Outlined.Folder, null, tint = Brand.Files, modifier = Modifier.size(44.dp))
+            else FormatBadge(DocFormat.fromName(e.name))
+        },
+        headlineContent = { Text(e.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Text(listOfNotNull(if (e.isFolder) null else humanSize(e.size), DateUtils.getRelativeTimeSpanString(e.modified).toString()).joinToString(" · "))
+        },
+        trailingContent = {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
+                DropdownMenu(menu, { menu = false }) {
+                    val items = buildList {
+                        add(EntryAction.RENAME to R.string.rename)
+                        if (!e.isFolder) {
+                            add(EntryAction.SHARE to R.string.share)
+                            add(EntryAction.EXPORT to R.string.save_copy_outside)
+                            add(EntryAction.DUPLICATE to R.string.duplicate)
+                            if (!privateArea) add(EntryAction.FAVORITE to R.string.favorite)
+                            add(EntryAction.PROTECT to if (privateArea) R.string.move_out_private else R.string.move_private)
+                        }
+                        add(EntryAction.MOVE to R.string.move_to)
+                        add(EntryAction.DELETE to R.string.delete)
+                    }
+                    items.forEach { (a, label) -> DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; onAction(a) }) }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun MoveDialog(repo: LibraryRepository, e: LibEntry, onMove: (String) -> Unit, onDismiss: () -> Unit) {
+    var folders by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(Unit) { folders = repo.folders().filter { it != e.path && !it.startsWith(e.path + "/") } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.move_to)) },
+        text = {
+            LazyColumn {
+                items(folders) { f ->
+                    ListItem(
+                        headlineContent = { Text(if (f.isEmpty()) stringResource(R.string.tool_my_docs) else f) },
+                        leadingContent = { Icon(Icons.Outlined.Folder, null) },
+                        modifier = Modifier.clickable { onDismiss(); onMove(f) },
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun Empty(text: String) {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
+fun TrashScreen(vm: AppViewModel) {
+    val repo = vm.library
+    val scope = rememberCoroutineScope()
+    val version by repo.version.collectAsState()
+    var items by remember { mutableStateOf(repo.trash()) }
+    var confirmEmpty by remember { mutableStateOf(false) }
+    var confirmOne by remember { mutableStateOf<io.matita.core.files.TrashEntry?>(null) }
+    LaunchedEffect(version) { items = repo.trash() }
+    Scaffold(topBar = {
+        MatitaTopBar(stringResource(R.string.tool_trash), onBack = { vm.back() }) {
+            if (items.isNotEmpty()) TextButton(onClick = { confirmEmpty = true }) { Text(stringResource(R.string.empty_trash)) }
+        }
+    }) { pad ->
+        LazyColumn(contentPadding = pad, modifier = Modifier.fillMaxSize()) {
+            item {
+                Text(stringResource(R.string.trash_note, LibraryRepository.TRASH_DAYS), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+            }
+            if (items.isEmpty()) item { Empty(stringResource(R.string.trash_empty)) }
+            items(items, key = { it.id }) { t ->
+                ListItem(
+                    leadingContent = { if (t.isFolder) Icon(Icons.Outlined.Folder, null, Modifier.size(44.dp)) else FormatBadge(DocFormat.fromName(t.name)) },
+                    headlineContent = { Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(stringResource(R.string.deleted_ago, DateUtils.getRelativeTimeSpanString(t.deletedAt).toString())) },
+                    trailingContent = {
+                        Row {
+                            TextButton(onClick = { scope.launch { repo.restore(t.id) } }) { Text(stringResource(R.string.restore)) }
+                            TextButton(onClick = { confirmOne = t }) { Text(stringResource(R.string.delete_forever)) }
+                        }
+                    },
+                )
+            }
+        }
+    }
+    if (confirmEmpty) ConfirmDialog(stringResource(R.string.empty_trash_q), stringResource(R.string.cannot_undo), stringResource(R.string.empty_trash),
+        onConfirm = { scope.launch { repo.emptyTrash() } }, onDismiss = { confirmEmpty = false })
+    confirmOne?.let { t ->
+        ConfirmDialog(stringResource(R.string.delete_forever_q, t.name), stringResource(R.string.cannot_undo), stringResource(R.string.delete_forever),
+            onConfirm = { scope.launch { repo.purge(t.id) } }, onDismiss = { confirmOne = null })
+    }
+}

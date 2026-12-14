@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Matita authors
+package io.matita.pdf
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+
+@RunWith(AndroidJUnit4::class)
+class PdfToolsTest {
+    @Before fun init() = PdfTools.init(InstrumentationRegistry.getInstrumentation().targetContext)
+
+    private fun textPdf(vararg pages: String): ByteArray = PdfTools.toBytes { out ->
+        PdfTools.textToPdf(pages.joinToString("\n") { it }, out)
+    }.let { single ->
+        // one page per string: build separately and merge
+        if (pages.size == 1) single
+        else PdfTools.toBytes { o -> PdfTools.merge(pages.map { p -> { ByteArrayInputStream(PdfTools.toBytes { PdfTools.textToPdf(p, it) }) } }, o) }
+    }
+
+    private fun s(b: ByteArray) = ByteArrayInputStream(b)
+
+    @Test fun mergeRearrangeRotate() {
+        val pdf = textPdf("Página uno", "Página dos", "Página tres")
+        assertEquals(3, PdfTools.pageCount(s(pdf)))
+        val out = PdfTools.toBytes { PdfTools.rearrange(s(pdf), null, listOf(PagePlan(2), PagePlan(0, 90)), it) }
+        assertEquals(2, PdfTools.pageCount(s(out)))
+        val text = PdfTools.extractText(s(out), null)
+        assertTrue(text.indexOf("tres") < text.indexOf("uno"))
+        PdfTools.load(s(out)).use { assertEquals(90, it.getPage(1).rotation) }
+    }
+
+    @Test fun protectAndUnlock() {
+        val pdf = textPdf("Secreto ñandú")
+        val locked = PdfTools.toBytes { PdfTools.protect(s(pdf), null, "clave123", null, true, false, it) }
+        assertTrue(PdfTools.isEncrypted(s(locked)))
+        try { PdfTools.extractText(s(locked), "mala"); fail("wrong password accepted") } catch (e: WrongPasswordException) {}
+        val open = PdfTools.toBytes { PdfTools.unlock(s(locked), "clave123", it) }
+        assertTrue(!PdfTools.isEncrypted(s(open)))
+        assertTrue(PdfTools.extractText(s(open), null).contains("Secreto ñandú"))
+    }
+
+    @Test fun imagesSignatureAnnotations() {
+        val bmp = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val png = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val pdf = PdfTools.toBytes { PdfTools.imagesToPdf(listOf({ s(png) }, { s(png) }), true, 0.85f, it) }
+        assertEquals(2, PdfTools.pageCount(s(pdf)))
+        var found = 0
+        PdfTools.extractImages(s(pdf), null) { _, _, _ -> found++ }
+        assertEquals(2, found)
+        val signed = PdfTools.toBytes { PdfTools.stampImage(s(pdf), null, 0, PdfRect(50f, 50f, 120f, 60f), png, it) }
+        val withText = PdfTools.toBytes { PdfTools.addText(s(signed), null, 1, 72f, 700f, "Firmado: Ana “Pérez” €", 14f, 0x000000, it) }
+        assertTrue(PdfTools.extractText(s(withText), null).contains("Pérez"))
+        val hl = PdfTools.toBytes { PdfTools.highlight(s(withText), null, 1, listOf(PdfRect(72f, 695f, 200f, 18f)), 0xFFFF00, "nota", it) }
+        val cm = PdfTools.toBytes { PdfTools.addComment(s(hl), null, 0, 300f, 500f, "Revisar", "Ana", it) }
+        PdfTools.load(s(cm)).use { d ->
+            assertEquals(1, d.getPage(1).annotations.size)
+            assertEquals("Revisar", d.getPage(0).annotations.first().contents)
+        }
+        // Photo-like content (noise) to exercise compression realistically.
+        val rnd = java.util.Random(1)
+        val noisy = Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888)
+        val px = IntArray(1600 * 1200) { Color.rgb(rnd.nextInt(256), rnd.nextInt(256), rnd.nextInt(256)) }
+        noisy.setPixels(px, 0, 1600, 0, 0, 1600, 1200)
+        val jpg = ByteArrayOutputStream().also { noisy.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+        val photoPdf = PdfTools.toBytes { PdfTools.imagesToPdf(listOf({ s(jpg) }), true, 0.95f, it) }
+        val small = PdfTools.toBytes { PdfTools.compress(s(photoPdf), null, 800, 0.5f, it) }
+        assertTrue("compress should shrink a photo PDF (${photoPdf.size} -> ${small.size})", small.size < photoPdf.size / 2)
+    }
+}

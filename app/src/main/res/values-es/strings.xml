@@ -1,0 +1,605 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the translation table; keep the three languages in sync. -->
+<resources>
+    <string name="about">Acerca de</string>
+    <string name="about_body">Una suite ofimática gratuita, sin anuncios, suscripciones ni cuentas, pensada para ser fácil a cualquier edad.</string>
+    <string name="about_open">Privacidad, licencias y estado de las funciones</string>
+    <string name="add_another_page">Añadir otra página</string>
+    <string name="add_image">Imagen</string>
+    <string name="add_more">Añadir más</string>
+    <string name="add_shape">Forma</string>
+    <string name="add_sheet">Añadir hoja</string>
+    <string name="add_slide">Nueva diapositiva</string>
+    <string name="add_text">Texto</string>
+    <string name="align_center">Centrar</string>
+    <string name="align_justify">Justificar</string>
+    <string name="align_left">Alinear a la izquierda</string>
+    <string name="align_left_short">Izquierda</string>
+    <string name="align_right">Alinear a la derecha</string>
+    <string name="align_right_short">Derecha</string>
+    <string name="allow_camera">Permitir la cámara</string>
+    <string name="allow_copy">Permitir copiar el texto</string>
+    <string name="allow_print">Permitir imprimir</string>
+    <string name="already_pdf">Este archivo ya es un PDF.</string>
+    <string name="app_licence">Esta aplicación es software libre: puedes redistribuirla y/o modificarla según los términos de la Licencia Pública General de GNU, versión 3 o (a tu elección) cualquier versión posterior. Se distribuye SIN NINGUNA GARANTÍA. Quien la distribuya, modificada o no, debe ofrecer también su código fuente completo bajo la misma licencia.</string>
+    <string name="app_licence_title">Licencia de esta aplicación</string>
+    <string name="app_lock">Bloquear la aplicación</string>
+    <string name="app_lock_desc">Pedir tu huella o el PIN del teléfono al abrir</string>
+    <string name="apply">Aplicar</string>
+    <string name="auto_capture">Hacer la foto automáticamente</string>
+    <string name="auto_update">Buscar actualizaciones automáticamente</string>
+    <string name="auto_update_desc">Una vez al día la aplicación pregunta a la página de versiones del proyecto si hay una nueva. No se envía ningún dato tuyo.</string>
+    <string name="automatic">Automático</string>
+    <string name="autosave">Guardar automáticamente</string>
+    <string name="autosave_desc">Guarda tus cambios cada pocos segundos cuando el archivo lo permite</string>
+    <string name="back">Atrás</string>
+    <string name="background">Fondo</string>
+    <string name="bold">Negrita</string>
+    <string name="bullets">Lista</string>
+    <string name="camera_permission_body">Para escanear papeles la aplicación necesita la cámara. Las fotos se quedan en este teléfono. También puedes elegir una foto de la galería.</string>
+    <string name="cancel">Cancelar</string>
+    <string name="cannot_undo">Esto no se puede deshacer.</string>
+    <string name="cat_convert">Convertir</string>
+    <string name="cat_create">Crear</string>
+    <string name="cat_docs">Documentos</string>
+    <string name="cat_files">Archivos</string>
+    <string name="cat_pdf">PDF</string>
+    <string name="cell_hint">Valor o =fórmula</string>
+    <string name="change">Cambiar</string>
+    <string name="chart">Gráfico</string>
+    <string name="chart_bar">Barras</string>
+    <string name="chart_line">Líneas</string>
+    <string name="chart_no_numbers">Selecciona un rango con números (primera columna: nombres).</string>
+    <string name="chart_note">El gráfico se puede guardar como imagen. Todavía no se puede insertar dentro del archivo de la hoja.</string>
+    <string name="chart_pie">Circular</string>
+    <string name="choose_files">Elegir archivos</string>
+    <string name="choose_files_hint">Elige los archivos que quieres usar.</string>
+    <string name="choose_template">Elige un estilo</string>
+    <string name="clear">Borrar</string>
+    <string name="clear_drawing">Volver a empezar</string>
+    <string name="clear_format">Quitar formato</string>
+    <string name="clear_usage">Olvidar qué herramientas uso</string>
+    <string name="close">Cerrar</string>
+    <string name="comment">Comentar</string>
+    <string name="compress_hint">Reduce el tamaño de las fotos dentro del PDF. Los PDF que solo tienen texto apenas cambian.</string>
+    <string name="compress_light">Ligera (mejor calidad)</string>
+    <string name="compress_medium">Media</string>
+    <string name="compress_now">Comprimir</string>
+    <string name="compress_result">Antes: %1$s · Después: %2$s</string>
+    <string name="compress_strong">Fuerte (archivo más pequeño)</string>
+    <string name="confirm">Confirmar</string>
+    <string name="confirm_delete">Preguntar antes de borrar</string>
+    <string name="confirm_delete_desc">Pide confirmación antes de mover archivos a la papelera</string>
+    <string name="convert_now">Convertir a PDF</string>
+    <string name="copied">Copiado</string>
+    <string name="copy">Copiar</string>
+    <string name="counts_body">Palabras: %1$d\nCaracteres: %2$d\nCaracteres sin espacios: %3$d\nPárrafos: %4$d</string>
+    <string name="create">Crear</string>
+    <string name="create_pdf">Crear PDF</string>
+    <string name="creating_pdf">Creando el PDF…</string>
+    <string name="csv_first_sheet_only">Guardado. CSV solo guarda la primera hoja.</string>
+    <string name="csv_note">Los archivos CSV solo guardan los valores de una hoja: no se guardan formatos ni fórmulas.</string>
+    <string name="current_password">Contraseña actual</string>
+    <string name="default_doc_name">Documento</string>
+    <string name="default_sheet_name">Hoja de cálculo</string>
+    <string name="default_sheet_tab">Hoja</string>
+    <string name="default_slides_name">Presentación</string>
+    <string name="default_slides_subtitle">Subtítulo</string>
+    <string name="default_slides_title">Título</string>
+    <string name="delete">Eliminar</string>
+    <string name="delete_element">Eliminar elemento</string>
+    <string name="delete_forever">Borrar del todo</string>
+    <string name="delete_forever_q">¿Borrar «%1$s» del todo?</string>
+    <string name="delete_q">¿Eliminar «%1$s»?</string>
+    <string name="delete_row">Eliminar fila</string>
+    <string name="delete_sheet">Eliminar hoja</string>
+    <string name="delete_sheet_body">Su contenido se borrará al guardar.</string>
+    <string name="delete_sheet_q">¿Eliminar la hoja «%1$s»?</string>
+    <string name="delete_slide">Eliminar diapositiva</string>
+    <string name="delete_slide_body">Puedes deshacerlo saliendo sin guardar.</string>
+    <string name="delete_slide_q">¿Eliminar la diapositiva %1$d?</string>
+    <string name="delete_to_trash_body">Irá a la papelera. Podrás recuperarlo durante %1$d días.</string>
+    <string name="deleted_ago">Borrado %1$s</string>
+    <string name="dictate">Dictar</string>
+    <string name="dictate_prompt">Habla ahora</string>
+    <string name="discard">Descartar</string>
+    <string name="discard_changes">No guardar</string>
+    <string name="doc_body">Texto del documento</string>
+    <string name="doc_import_note">Archivo de Word antiguo (.doc): solo se importó el texto. Al guardar se crea una copia .docx nueva; el original no cambia.</string>
+    <string name="done">Listo</string>
+    <string name="duplicate">Duplicar</string>
+    <string name="duplicate_slide">Duplicar diapositiva</string>
+    <string name="edit">Editar</string>
+    <string name="edit_text">Editar texto</string>
+    <string name="empty_trash">Vaciar papelera</string>
+    <string name="empty_trash_q">¿Vaciar la papelera?</string>
+    <string name="end_presentation">Terminar presentación</string>
+    <string name="err_empty">El archivo está vacío.</string>
+    <string name="err_generic">Algo ha fallado con este archivo. Puede estar dañado o usar funciones aún no compatibles.</string>
+    <string name="err_memory">Este documento es demasiado grande para la memoria de este teléfono.</string>
+    <string name="err_not_found">No se encuentra el archivo. Puede que se haya movido o borrado.</string>
+    <string name="err_office_encrypted">Este documento tiene contraseña. Todavía no se pueden abrir archivos de Office protegidos con contraseña.</string>
+    <string name="err_password">La contraseña no es correcta. Inténtalo de nuevo.</string>
+    <string name="err_permission">La aplicación ya no tiene permiso para abrir este archivo. Ábrelo de nuevo desde su carpeta.</string>
+    <string name="export_pdf">Guardar como PDF</string>
+    <string name="exported">Copia guardada</string>
+    <string name="exported_to_library">Guardado en Mis documentos: %1$s</string>
+    <string name="extract_images_hint">Las imágenes del PDF se guardarán en una carpeta nueva de Mis documentos.</string>
+    <string name="extract_selected">Extraer %1$d seleccionadas</string>
+    <string name="favorite">Añadir a favoritos</string>
+    <string name="favorites_empty">Toca la estrella junto a un documento para verlo aquí.</string>
+    <string name="fill_color">Color de celda</string>
+    <string name="fill_form">Rellenar formulario</string>
+    <string name="filter">Filtrar</string>
+    <string name="filter_active">Filtro: %1$s contiene «%2$s»</string>
+    <string name="filter_all">Todos</string>
+    <string name="filter_bw">Blanco y negro</string>
+    <string name="filter_contains">Texto</string>
+    <string name="filter_enhanced">Nítido</string>
+    <string name="filter_gray">Gris</string>
+    <string name="filter_images">Imágenes</string>
+    <string name="filter_original">Original</string>
+    <string name="filter_pdf">PDF</string>
+    <string name="filter_remove">Quitar filtro</string>
+    <string name="filter_sheets">Hojas</string>
+    <string name="filter_slides">Presentaciones</string>
+    <string name="filter_text">Textos</string>
+    <string name="filter_title">Mostrar filas donde la columna %1$s contiene</string>
+    <string name="find">Buscar</string>
+    <string name="find_in_pdf">Buscar en este PDF</string>
+    <string name="find_replace">Buscar y reemplazar</string>
+    <string name="finish">Terminar</string>
+    <string name="finish_n">Terminar (%1$d)</string>
+    <string name="fit_a4">Ajustar cada foto a una página A4</string>
+    <string name="footer_hint">Pie de página</string>
+    <string name="formula_invalid">Esta fórmula no es válida. Revisa paréntesis, comas y nombres de celdas (las fórmulas usan nombres en inglés, p. ej. SUM).</string>
+    <string name="frequent">Usas a menudo</string>
+    <string name="from_gallery">De la galería</string>
+    <string name="functions">Funciones</string>
+    <string name="functions_note">Elige una. Si seleccionaste un rango, se añade automáticamente.</string>
+    <string name="gender_female">Mujer</string>
+    <string name="gender_male">Hombre</string>
+    <string name="gender_none">Prefiero no responder</string>
+    <string name="go_home">Volver al inicio</string>
+    <string name="guide_choose_file">Elegir el archivo</string>
+    <string name="guide_choose_pdf">Elegir el PDF</string>
+    <string name="guide_choose_pdfs">Elegir los PDF</string>
+    <string name="guide_choose_photos">Elegir las fotos</string>
+    <string name="guide_how">Cómo se hace</string>
+    <string name="guide_merge">Unir varios PDF en uno</string>
+    <string name="guide_photos_pdf">Convertir fotos en un PDF</string>
+    <string name="guide_print">Imprimir un documento</string>
+    <string name="guide_print_other">Para imprimir un texto, hoja o presentación, ábrelo y elige Imprimir en su menú (⋮).</string>
+    <string name="guide_scan_send">Escanear un papel y enviarlo</string>
+    <string name="guide_send">Enviar un archivo</string>
+    <string name="guide_send_step">Último paso: envíalo</string>
+    <string name="guide_sign_send">Firmar un documento y enviarlo</string>
+    <string name="guide_start_scan">Abrir la cámara</string>
+    <string name="guides_intro">Elige qué quieres hacer. Te mostraremos cada paso.</string>
+    <string name="header_hint">Encabezado</string>
+    <string name="hello_anon">Hola</string>
+    <string name="hello_name">Hola, %1$s</string>
+    <string name="hide">Ocultar</string>
+    <string name="high_contrast">Alto contraste</string>
+    <string name="high_contrast_desc">Negro y blanco puros, bordes más marcados</string>
+    <string name="highlight">Resaltar</string>
+    <string name="hint_compress">Más fácil de enviar</string>
+    <string name="hint_extract_images">Guardar las imágenes de un PDF</string>
+    <string name="hint_extract_text">Copiar, guardar o escuchar</string>
+    <string name="hint_favorites">Documentos marcados con estrella</string>
+    <string name="hint_guides">Tareas guiadas</string>
+    <string name="hint_images_to_pdf">Una página por foto</string>
+    <string name="hint_merge">Varios PDF en uno solo</string>
+    <string name="hint_my_docs">Todo lo que creaste o guardaste aquí</string>
+    <string name="hint_new_sheet">Tablas, cuentas y listas</string>
+    <string name="hint_new_slides">Diapositivas para mostrar</string>
+    <string name="hint_new_text">Una carta, nota o informe nuevo</string>
+    <string name="hint_open">Del teléfono, Descargas o WhatsApp</string>
+    <string name="hint_organize">Eliminar, girar, ordenar o separar páginas</string>
+    <string name="hint_pdf_to_images">Una imagen por página</string>
+    <string name="hint_print">Con tu impresora o como PDF</string>
+    <string name="hint_private">Se abren con tu huella o el PIN del teléfono</string>
+    <string name="hint_protect">Solo quien tenga la contraseña podrá abrirlo</string>
+    <string name="hint_read_pdf">Abrir, ampliar y escuchar en voz alta</string>
+    <string name="hint_scan">Usa la cámara para hacer un PDF</string>
+    <string name="hint_send">Por WhatsApp, correo u otras aplicaciones</string>
+    <string name="hint_sign">Dibuja tu firma con el dedo</string>
+    <string name="hint_to_pdf">Textos, hojas, presentaciones o fotos</string>
+    <string name="hint_trash">Recuperar documentos borrados</string>
+    <string name="hint_unlock">Necesitas saber la contraseña</string>
+    <string name="images">imágenes</string>
+    <string name="images_saved">Se guardaron %1$d imágenes en «%2$s».</string>
+    <string name="import_files">Añadir archivos</string>
+    <string name="imported_n">%1$d archivos añadidos</string>
+    <string name="indexing">Preparando la búsqueda…</string>
+    <string name="ink_black">Tinta negra</string>
+    <string name="ink_blue">Tinta azul</string>
+    <string name="insert_row">Insertar fila encima</string>
+    <string name="italic">Cursiva</string>
+    <string name="lang_en">English</string>
+    <string name="lang_es">Español</string>
+    <string name="lang_it">Italiano</string>
+    <string name="lang_system">Idioma del teléfono</string>
+    <string name="language">Idioma</string>
+    <string name="larger">Más grande</string>
+    <string name="last_sheet">Una hoja de cálculo necesita al menos una hoja.</string>
+    <string name="layout_blank">En blanco</string>
+    <string name="layout_title">Diapositiva de título</string>
+    <string name="layout_title_content">Título y contenido</string>
+    <string name="layout_title_only">Solo título</string>
+    <string name="library_empty">Todavía no hay documentos. Crea uno desde el inicio, escanea un papel o añade archivos.</string>
+    <string name="licences">Licencias de código abierto</string>
+    <string name="licences_body">Esta aplicación usa componentes de código abierto. Sus licencias y avisos se muestran a continuación.</string>
+    <string name="licences_show">Mostrar licencias</string>
+    <string name="lock_subtitle">Usa tu huella o el PIN del teléfono</string>
+    <string name="lock_title">Aplicación bloqueada</string>
+    <string name="lock_unlock">Desbloquear</string>
+    <string name="match_case">Distinguir mayúsculas</string>
+    <string name="merge_now">Unir en un PDF</string>
+    <string name="merged_name">Unidos</string>
+    <string name="mode_advanced">Avanzado</string>
+    <string name="mode_advanced_desc">Todas las herramientas visibles y accesos que puedes fijar</string>
+    <string name="mode_balanced">Equilibrado</string>
+    <string name="mode_balanced_desc">Herramientas habituales, recientes y buscador</string>
+    <string name="mode_comment_hint">Toca donde quieras dejar una nota.</string>
+    <string name="mode_highlight_hint">Arrastra el dedo sobre la zona a resaltar. Se guardará una copia resaltada.</string>
+    <string name="mode_simple">Sencillo</string>
+    <string name="mode_simple_desc">Botones grandes, pocas opciones a la vez, palabras sencillas</string>
+    <string name="mode_text_hint">Toca donde quieras escribir. Esto añade texto nuevo; no modifica el texto que ya tiene el PDF.</string>
+    <string name="more_options">Más opciones</string>
+    <string name="move_down">Bajar</string>
+    <string name="move_left">Mover antes</string>
+    <string name="move_out_private">Quitar protección</string>
+    <string name="move_private">Proteger</string>
+    <string name="move_right">Mover después</string>
+    <string name="move_to">Mover a…</string>
+    <string name="move_to_trash">Mover a la papelera</string>
+    <string name="move_up">Subir</string>
+    <string name="moved_out_private">Movido a Mis documentos</string>
+    <string name="moved_private">Movido a documentos protegidos</string>
+    <string name="moved_to_trash">«%1$s» se movió a la papelera</string>
+    <string name="name">Nombre</string>
+    <string name="new_folder">Nueva carpeta</string>
+    <string name="new_password">Contraseña nueva</string>
+    <string name="next">Siguiente</string>
+    <string name="next_page">Página siguiente</string>
+    <string name="nf_date">Fecha (31/12/2026)</string>
+    <string name="nf_decimal">Dos decimales (1234,50)</string>
+    <string name="nf_euro">Euro (1.234,50 €)</string>
+    <string name="nf_general">General</string>
+    <string name="nf_integer">Entero (1234)</string>
+    <string name="nf_percent" formatted="false">Porcentaje (15 %)</string>
+    <string name="nf_thousands">Separador de miles (1.234,50)</string>
+    <string name="no_form">Este PDF no tiene campos de formulario rellenables.</string>
+    <string name="no_highlight">Sin resaltado</string>
+    <string name="no_images_found">No se encontraron imágenes en este PDF.</string>
+    <string name="no_text_layer">Este PDF no tiene texto seleccionable (probablemente es una imagen escaneada). El reconocimiento de texto (OCR) aún no está disponible en esta versión.</string>
+    <string name="notes">Notas del orador</string>
+    <string name="notes_empty">Esta diapositiva no tiene notas.</string>
+    <string name="number_format">Formato de número</string>
+    <string name="one_line_per_paragraph">Una línea por párrafo o viñeta</string>
+    <string name="opaque_block">[Contenido que aún no se puede editar aquí. Se conserva intacto al guardar.]</string>
+    <string name="open">Abrir</string>
+    <string name="open_with">Abrir con otra aplicación</string>
+    <string name="opened_ago">Abierto %1$s</string>
+    <string name="optional">Opcional</string>
+    <string name="or_draw_new">O dibuja una nueva</string>
+    <string name="order_hint">Se unirán en este orden. Usa las flechas para cambiarlo.</string>
+    <string name="organize_hint">Toca las páginas para seleccionarlas. Usa los botones para mover, girar o eliminar.</string>
+    <string name="page_n">Página %1$d</string>
+    <string name="page_numbers_off">Quitar números de página</string>
+    <string name="page_numbers_on">Añadir números de página</string>
+    <string name="page_x_of_y">Página %1$d de %2$d</string>
+    <string name="pages">Páginas</string>
+    <string name="password_short">Usa al menos 4 caracteres.</string>
+    <string name="passwords_differ">Las contraseñas no coinciden.</string>
+    <string name="pdf_password_body">Este PDF está protegido. Escribe su contraseña para abrirlo.</string>
+    <string name="pdf_password_title">Hace falta la contraseña</string>
+    <string name="photos_name">Fotos</string>
+    <string name="pin_hint">Mantén pulsada una herramienta para fijarla arriba.</string>
+    <string name="pinned">Fijadas</string>
+    <string name="present">Presentar</string>
+    <string name="previous">Anterior</string>
+    <string name="previous_page">Página anterior</string>
+    <string name="print">Imprimir</string>
+    <string name="privacy">Privacidad</string>
+    <string name="privacy_full">La aplicación solo usa internet para buscar y descargar sus propias actualizaciones desde la página pública de versiones del proyecto (como mucho una vez al día, se puede desactivar; no se envía nada sobre ti). No contiene publicidad ni SDK de seguimiento y no recopila estadísticas. Tu perfil (nombre, edad, género) solo se usa en el teléfono para elegir el primer modo de interfaz. Los documentos se leen y escriben solo donde tú eliges. La copia de seguridad en la nube está desactivada para los datos de la aplicación. Las copias temporales (por ejemplo, de PDF descifrados) se borran al cerrarlos y, como mucho, al cabo de un día.</string>
+    <string name="privacy_summary">El perfil, los ajustes, el uso y los documentos se guardan solo en este teléfono. La aplicación solo se conecta para buscar actualizaciones (puedes desactivarlo) y nunca envía tus datos ni tus documentos.</string>
+    <string name="private_empty">Aún no hay nada protegido. En Mis documentos, abre el menú de un archivo y elige «Proteger».</string>
+    <string name="profile_age">Edad</string>
+    <string name="profile_age_less">Un año menos</string>
+    <string name="profile_age_more">Un año más</string>
+    <string name="profile_alias">Nombre o apodo</string>
+    <string name="profile_continue">Continuar</string>
+    <string name="profile_delete">Borrar perfil</string>
+    <string name="profile_delete_body">Se borrarán tu nombre, edad y género de este teléfono. Tus documentos no se tocan.</string>
+    <string name="profile_delete_q">¿Borrar tu perfil?</string>
+    <string name="profile_gender">Género</string>
+    <string name="profile_gender_note">Opcional. No cambia nada en la aplicación.</string>
+    <string name="profile_local_note">Solo se guarda en este teléfono. Puedes cambiarlo o borrarlo cuando quieras en Ajustes.</string>
+    <string name="profile_mode_unchanged">Cambiar la edad no cambia el modo de la interfaz. Eso lo eliges tú en Ajustes.</string>
+    <string name="profile_none">Sin perfil</string>
+    <string name="profile_title">Un poco sobre ti</string>
+    <string name="profile_years">%1$d años</string>
+    <string name="protect_hint">Elige una contraseña. Quien abra el PDF la necesitará.</string>
+    <string name="protect_note">Cifrado AES-256. Las restricciones de imprimir/copiar solo las respetan los lectores que siguen las normas PDF. Si olvidas la contraseña, el archivo no se podrá abrir.</string>
+    <string name="protect_now">Proteger</string>
+    <string name="put_signature_here">Poner la firma aquí</string>
+    <string name="quick_tools">Herramientas rápidas</string>
+    <string name="read_aloud">Leer en voz alta</string>
+    <string name="recent">Recientes</string>
+    <string name="recent_empty">Aquí aparecerán los documentos que abras.</string>
+    <string name="recover">Recuperar</string>
+    <string name="recovery_body">Este documento tiene cambios de %1$s que no se guardaron. ¿Recuperarlos?</string>
+    <string name="recovery_title">Hay cambios sin guardar</string>
+    <string name="redo">Rehacer</string>
+    <string name="reduce_motion">Reducir animaciones</string>
+    <string name="reduce_motion_desc">Las pantallas cambian sin movimiento</string>
+    <string name="remove">Quitar</string>
+    <string name="remove_from_recent">Quitar de recientes</string>
+    <string name="rename">Cambiar nombre</string>
+    <string name="rename_sheet">Cambiar nombre de la hoja</string>
+    <string name="repeat_password">Repite la contraseña</string>
+    <string name="replace">Reemplazar</string>
+    <string name="replace_all">Reemplazar todo</string>
+    <string name="replace_with">Reemplazar por</string>
+    <string name="replaced_n">%1$d reemplazados</string>
+    <string name="restore">Recuperar</string>
+    <string name="retake">Repetir</string>
+    <string name="rotate">Girar</string>
+    <string name="save">Guardar</string>
+    <string name="save_as_image">Guardar como imagen</string>
+    <string name="save_as_pdf">Guardar como PDF</string>
+    <string name="save_as_txt">Guardar como texto</string>
+    <string name="save_copy">Guardar copia</string>
+    <string name="save_copy_outside">Guardar una copia en el teléfono…</string>
+    <string name="saved">Guardado</string>
+    <string name="saved_as_copy">Este archivo no se podía modificar donde está, así que se guardó una copia en Mis documentos: %1$s</string>
+    <string name="saved_copy_named">Guardado como copia nueva: %1$s</string>
+    <string name="saved_signature">Firma guardada</string>
+    <string name="saved_signatures">Usar una firma guardada</string>
+    <string name="saving_signed">Guardando la copia firmada…</string>
+    <string name="scan_adjust_corners">Mueve las esquinas hasta los bordes del papel</string>
+    <string name="scan_hold_still">Papel encontrado. No te muevas…</string>
+    <string name="scan_name">Escaneo</string>
+    <string name="scan_pages_n">%1$d páginas</string>
+    <string name="scan_point_camera">Apunta la cámara al papel</string>
+    <string name="scan_saved">Escaneo guardado</string>
+    <string name="scanned_page">Página escaneada</string>
+    <string name="search_docs">Buscar documentos</string>
+    <string name="search_none">No se encontró nada. Prueba con otra palabra.</string>
+    <string name="search_results">%1$d resultados</string>
+    <string name="select_range">Seleccionar rango</string>
+    <string name="send_other">Enviar de otra forma</string>
+    <string name="send_whatsapp">Enviar por WhatsApp</string>
+    <string name="set_data">Tus datos</string>
+    <string name="set_display">Lectura y accesibilidad</string>
+    <string name="set_documents">Documentos</string>
+    <string name="set_mode">Cómo se ve la aplicación</string>
+    <string name="set_mode_note">Todos los modos pueden hacer lo mismo; solo cambia cómo se muestran las herramientas.</string>
+    <string name="set_profile">Perfil</string>
+    <string name="set_security">Seguridad</string>
+    <string name="settings">Ajustes</string>
+    <string name="shape_ellipse">Elipse</string>
+    <string name="shape_rect">Rectángulo</string>
+    <string name="shape_round">Rectángulo redondeado</string>
+    <string name="share">Compartir</string>
+    <string name="share_as_pdf">Enviar como PDF</string>
+    <string name="share_with">Enviar con…</string>
+    <string name="show_hints">Mostrar ayuda bajo los botones</string>
+    <string name="show_hints_desc">Una explicación breve en el modo sencillo</string>
+    <string name="sign">Firmar</string>
+    <string name="sign_draw_instruction">Dibuja tu firma con el dedo</string>
+    <string name="sign_place_instruction">Arrastra la firma hasta donde debe ir</string>
+    <string name="sign_title">Firmar un documento</string>
+    <string name="sign_visual_note">Esto es una firma manuscrita (una imagen). No es una firma digital con certificado.</string>
+    <string name="signature_size">Tamaño de la firma</string>
+    <string name="signed_done_body">Se guardó una copia firmada en Mis documentos: %1$s. El original no se ha modificado.</string>
+    <string name="signed_done_title">Firmado</string>
+    <string name="smaller">Más pequeño</string>
+    <string name="sort_asc">Ordenar A→Z</string>
+    <string name="sort_desc">Ordenar Z→A</string>
+    <string name="split_done">Se guardaron %1$d archivos en la carpeta «%2$s».</string>
+    <string name="split_pages">Un archivo por página</string>
+    <string name="start">Empezar</string>
+    <string name="state_dirty">Cambios sin guardar</string>
+    <string name="state_readonly">Solo lectura</string>
+    <string name="state_saved">Guardado</string>
+    <string name="state_saving">Guardando…</string>
+    <string name="status_done_title">Lo que funciona en esta versión</string>
+    <string name="status_pending_title">Todavía no disponible</string>
+    <string name="step_x_of_y">Paso %1$d de %2$d</string>
+    <string name="stop_reading">Dejar de leer</string>
+    <string name="strike">Tachado</string>
+    <string name="style_h1">Título 1</string>
+    <string name="style_h2">Título 2</string>
+    <string name="style_h3">Título 3</string>
+    <string name="style_normal">Texto normal</string>
+    <string name="suffix_annotated">anotado</string>
+    <string name="suffix_compressed">comprimido</string>
+    <string name="suffix_edited">editado</string>
+    <string name="suffix_filled">rellenado</string>
+    <string name="suffix_organized">organizado</string>
+    <string name="suffix_protected">protegido</string>
+    <string name="suffix_signed">firmado</string>
+    <string name="suffix_unlocked">sin contraseña</string>
+    <string name="support">Apoya el proyecto</string>
+    <string name="support_body">Esta aplicación es y seguirá siendo gratuita y sin anuncios. Si te ayuda, puedes apoyarla:</string>
+    <string name="support_instagram">Seguir en Instagram</string>
+    <string name="support_kofi">Invítame a un café en Ko-fi</string>
+    <string name="support_star">Dale una estrella en GitHub</string>
+    <string name="take_photo">Hacer foto</string>
+    <string name="tap_to_add_text">Toca dos veces para añadir texto</string>
+    <string name="text_color">Color del texto</string>
+    <string name="text_size">Tamaño del texto: %1$d %%</string>
+    <string name="text_size_preview">Así se verá el texto.</string>
+    <string name="theme">Tema</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_system">Igual que el teléfono</string>
+    <string name="to_images_hint">Cada página se guardará como imagen JPEG en una carpeta nueva de Mis documentos.</string>
+    <string name="to_pdf_hint">El PDF se crea con la maquetación de esta aplicación. Las páginas pueden cortarse distinto que en Microsoft Office.</string>
+    <string name="tool_compress">Comprimir PDF</string>
+    <string name="tool_compress_simple">Hacer un PDF más pequeño</string>
+    <string name="tool_extract_images">Extraer imágenes</string>
+    <string name="tool_extract_text">Extraer texto</string>
+    <string name="tool_extract_text_simple">Copiar el texto de un PDF</string>
+    <string name="tool_favorites">Favoritos</string>
+    <string name="tool_guides">Ayuda paso a paso</string>
+    <string name="tool_guides_simple">Ayúdame paso a paso</string>
+    <string name="tool_images_to_pdf">Imágenes a PDF</string>
+    <string name="tool_images_to_pdf_simple">Convertir fotos en PDF</string>
+    <string name="tool_merge">Unir PDF</string>
+    <string name="tool_merge_simple">Unir documentos</string>
+    <string name="tool_my_docs">Mis documentos</string>
+    <string name="tool_new_sheet">Hoja de cálculo</string>
+    <string name="tool_new_slides">Presentación</string>
+    <string name="tool_new_text">Documento</string>
+    <string name="tool_new_text_simple">Crear un documento</string>
+    <string name="tool_open">Abrir</string>
+    <string name="tool_open_simple">Abrir un documento</string>
+    <string name="tool_organize">Organizar páginas</string>
+    <string name="tool_organize_simple">Cambiar las páginas</string>
+    <string name="tool_pdf_to_images">PDF a imágenes</string>
+    <string name="tool_pdf_to_images_simple">Convertir un PDF en fotos</string>
+    <string name="tool_print">Imprimir</string>
+    <string name="tool_print_simple">Imprimir un documento</string>
+    <string name="tool_private">Documentos protegidos</string>
+    <string name="tool_protect">Proteger PDF</string>
+    <string name="tool_protect_simple">Poner contraseña</string>
+    <string name="tool_read_pdf">Leer PDF</string>
+    <string name="tool_read_pdf_simple">Leer un PDF</string>
+    <string name="tool_scan">Escanear</string>
+    <string name="tool_scan_simple">Escanear un papel</string>
+    <string name="tool_send">Enviar</string>
+    <string name="tool_send_simple">Enviar un archivo</string>
+    <string name="tool_sign">Firmar PDF</string>
+    <string name="tool_sign_simple">Firmar un documento</string>
+    <string name="tool_to_pdf">Convertir a PDF</string>
+    <string name="tool_to_pdf_simple">Hacer un PDF de un documento</string>
+    <string name="tool_trash">Papelera</string>
+    <string name="tool_unlock">Quitar contraseña</string>
+    <string name="tool_unlock_simple">Quitar una contraseña</string>
+    <string name="tpl_mint">Menta</string>
+    <string name="tpl_sand">Arena</string>
+    <string name="tpl_sky">Cielo</string>
+    <string name="tpl_white">Blanco</string>
+    <string name="trash_empty">La papelera está vacía.</string>
+    <string name="trash_note">Los documentos borrados se guardan aquí %1$d días y después se eliminan del todo.</string>
+    <string name="underline">Subrayado</string>
+    <string name="undo">Deshacer</string>
+    <string name="unfavorite">Quitar de favoritos</string>
+    <string name="unlock_hint">Escribe la contraseña actual. Se guardará una copia sin contraseña. Esto no adivina ni rompe contraseñas.</string>
+    <string name="unlock_now">Quitar contraseña</string>
+    <string name="unsaved_body">Si sales sin guardar, se perderán los cambios.</string>
+    <string name="unsaved_title">¿Guardar los cambios?</string>
+    <string name="unsupported_format">Los archivos %1$s todavía no se pueden abrir en esta versión.</string>
+    <string name="unsupported_unknown">Este tipo de archivo no es compatible.</string>
+    <string name="update_blocked">Android no ha permitido instalar la actualización (la ha bloqueado la verificación de aplicaciones del sistema). Tu versión actual sigue funcionando. Puedes descargar la versión nueva desde la página del proyecto e instalarla tú.</string>
+    <string name="update_cancelled">Se canceló la instalación. Puedes intentarlo de nuevo cuando quieras.</string>
+    <string name="update_channel_missing">Las actualizaciones automáticas se activarán cuando el proyecto publique su primera versión oficial.</string>
+    <string name="update_check_now">Buscar ahora</string>
+    <string name="update_checking">Buscando…</string>
+    <string name="update_downloading">Descargando y comprobando la actualización…</string>
+    <string name="update_err_generic">No se pudo completar la actualización. Inténtalo más tarde.</string>
+    <string name="update_err_network">No se pudo conectar. Revisa tu conexión a internet e inténtalo de nuevo.</string>
+    <string name="update_err_untrusted">El archivo descargado no superó las comprobaciones de seguridad y se ha borrado. No se ha instalado nada.</string>
+    <string name="update_installing">Android te pedirá ahora que confirmes la instalación. Tus documentos y ajustes se conservan.</string>
+    <string name="update_later">Más tarde</string>
+    <string name="update_manual">Abrir la página de descargas</string>
+    <string name="update_need_permission">Para actualizarse, la aplicación necesita el permiso de Android para instalar aplicaciones. Toca el botón, activa «Permitir desde esta fuente» y vuelve.</string>
+    <string name="update_none">Ya tienes la última versión.</string>
+    <string name="update_now">Actualizar ahora</string>
+    <string name="update_open_settings">Abrir el permiso</string>
+    <string name="update_skip">Saltar esta versión</string>
+    <string name="update_title">Hay una versión nueva</string>
+    <string name="update_version">Versión %1$s</string>
+    <string name="updates">Actualizaciones</string>
+    <string name="usage_cleared">Historial de uso borrado</string>
+    <string name="use_this_signature">Usar esta firma</string>
+    <string name="version_x">Versión %1$s</string>
+    <string name="view_signed">Ver el documento firmado</string>
+    <string name="view_zoom">Tamaño del texto en pantalla</string>
+    <string name="warn_fields">%1$d campos de párrafos editados pasaron a texto normal.</string>
+    <string name="warn_links">%1$d enlaces de párrafos editados pasaron a texto normal.</string>
+    <string name="warn_objects">Se borraron %1$d párrafos con imágenes u objetos.</string>
+    <string name="welcome_body">Escribe, lee, escanea, firma y comparte tus documentos. Todo se queda en este teléfono.</string>
+    <string name="welcome_point_free">Gratis, sin anuncios ni suscripciones</string>
+    <string name="welcome_point_offline">Funciona sin internet</string>
+    <string name="welcome_point_private">Sin cuentas. Tus datos no se envían a ningún sitio</string>
+    <string name="welcome_skip">Omitir por ahora</string>
+    <string name="welcome_start">Empezar</string>
+    <string name="welcome_title">Te damos la bienvenida</string>
+    <string name="whole_photo">Foto completa</string>
+    <string name="will_delete">Se eliminará</string>
+    <string name="wipe_all">Borrar todos los datos</string>
+    <string name="wipe_all_body">Se borrarán de este teléfono tu perfil, los ajustes, Mis documentos, los documentos protegidos, la papelera y las firmas guardadas. Los archivos fuera de la aplicación no se tocan. No se puede deshacer.</string>
+    <string name="wipe_all_q">¿Borrarlo todo?</string>
+    <string name="word_count">Recuento de palabras</string>
+    <string name="working">Procesando…</string>
+    <string name="your_signature">Tu firma</string>
+    <string-array name="guide_merge_steps">
+        <item>Elige dos o más PDF.</item>
+        <item>Ponlos en el orden que quieras.</item>
+        <item>Toca Unir en un PDF.</item>
+        <item>Abre o envía el resultado.</item>
+    </string-array>
+    <string-array name="guide_photos_pdf_steps">
+        <item>Elige las fotos de tu galería.</item>
+        <item>Ordénalas con las flechas.</item>
+        <item>Toca Crear PDF.</item>
+        <item>Abre o envía el PDF nuevo.</item>
+    </string-array>
+    <string-array name="guide_print_steps">
+        <item>Elige el PDF.</item>
+        <item>Android muestra tus impresoras (o «Guardar como PDF»).</item>
+        <item>Elige copias y páginas y toca el botón de imprimir.</item>
+    </string-array>
+    <string-array name="guide_scan_send_steps">
+        <item>Pon el papel sobre una mesa oscura, con buena luz.</item>
+        <item>Apunta con la cámara: la foto se hace sola cuando el papel está quieto.</item>
+        <item>Revisa las esquinas y elige cómo se ve.</item>
+        <item>Añade más páginas o toca Terminar.</item>
+        <item>Guárdalo como PDF y envíalo.</item>
+    </string-array>
+    <string-array name="guide_send_steps">
+        <item>Elige el archivo.</item>
+        <item>Toca Enviar por WhatsApp o Enviar de otra forma.</item>
+        <item>Elige la persona o el chat y envía.</item>
+    </string-array>
+    <string-array name="guide_sign_send_steps">
+        <item>Elige el PDF que quieres firmar.</item>
+        <item>Dibuja tu firma con el dedo.</item>
+        <item>Arrástrala hasta donde debe ir.</item>
+        <item>Se guarda una copia firmada; el original no cambia.</item>
+        <item>Envíala por WhatsApp u otra aplicación.</item>
+    </string-array>
+    <string-array name="status_done">
+        <item>Documentos de texto: abrir, editar y guardar DOCX y TXT, conservando el contenido no tocado del archivo original</item>
+        <item>Archivos .doc antiguos: importar el texto y guardar como DOCX</item>
+        <item>Formato: negrita, cursiva, subrayado, tamaño, color, resaltado, alineación, listas y títulos</item>
+        <item>Tablas en documentos (texto de celdas), encabezado, pie y números de página</item>
+        <item>Buscar y reemplazar, recuento de palabras, deshacer/rehacer, dictado y lectura en voz alta</item>
+        <item>Hojas de cálculo: XLSX, XLS y CSV con fórmulas, formatos, ordenación, filtros, varias hojas y gráficos como imagen</item>
+        <item>Presentaciones: PPTX con edición de textos, diapositivas, formas, imágenes y fondos; modo presentación</item>
+        <item>PDF: leer, buscar, resaltar, comentar, añadir texto, firma manuscrita y formularios</item>
+        <item>PDF: unir, organizar, separar, girar, proteger, quitar contraseña, comprimir, extraer texto e imágenes, de/a imágenes</item>
+        <item>Escáner con detección automática de bordes, corrección de perspectiva y filtros</item>
+        <item>Guardar como PDF e imprimir desde todos los editores</item>
+        <item>Mis documentos con carpetas, búsqueda, favoritos, papelera y documentos protegidos</item>
+        <item>Tres modos de interfaz, tareas guiadas, alto contraste, tamaño de texto y tema oscuro</item>
+        <item>Español, inglés e italiano</item>
+    </string-array>
+    <string-array name="status_pending">
+        <item>Reconocimiento de texto (OCR) y PDF con texto buscable a partir de escaneos</item>
+        <item>Archivos ODT, ODS, ODP, RTF y PPT</item>
+        <item>Insertar imágenes en documentos de texto y añadir/quitar filas de tablas</item>
+        <item>Maquetación idéntica a Microsoft Office (la aplicación muestra su propia maquetación; el archivo conserva su formato original)</item>
+        <item>Insertar gráficos dentro del archivo XLSX</item>
+        <item>Reproducir transiciones y animaciones de diapositivas (se conservan en el archivo)</item>
+        <item>Firma digital criptográfica con certificado</item>
+        <item>Editar el texto que ya existe en un PDF</item>
+        <item>Inteligencia artificial local opcional (resúmenes, traducción, tarjetas de estudio)</item>
+        <item>Abrir archivos de Office protegidos con contraseña</item>
+    </string-array>
+</resources>

@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Matita authors
+package io.matita.app.ui.pdf
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfDocument
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.matita.app.AppViewModel
+import io.matita.app.R
+import io.matita.app.data.DocRef
+import io.matita.app.ui.common.BusyOverlay
+import io.matita.app.ui.common.MatitaTopBar
+import io.matita.app.ui.common.friendlyError
+import io.matita.app.ui.common.humanSize
+import io.matita.app.ui.editor.rememberTts
+import io.matita.app.ui.editor.slides.SlideRenderer
+import io.matita.app.ui.editor.text.PdfExport
+import io.matita.app.ui.editor.withExtension
+import io.matita.app.ui.home.FormatBadge
+import io.matita.app.ui.home.OPENABLE_MIMES
+import io.matita.app.ui.nav.PdfToolKind
+import io.matita.app.ui.nav.Screen
+import io.matita.engine.format.DocFamily
+import io.matita.engine.format.DocFormat
+import io.matita.engine.sheet.SheetSession
+import io.matita.engine.slides.SlidesSession
+import io.matita.engine.text.PlainText
+import io.matita.engine.word.WordSession
+import io.matita.pdf.PagePlan
+import io.matita.pdf.PdfTools
+import io.matita.pdf.WrongPasswordException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.apache.poi.ss.util.CellRangeAddress
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private data class PageItem(val source: Int, val rotation: Int = 0, val deleted: Boolean = false, val selected: Boolean = false)
+
+@Composable
+fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val kind = screen.kind
+    val inputs = remember { mutableStateListOf<DocRef>().apply { addAll(screen.refs) } }
+    var results by remember { mutableStateOf<List<DocRef>>(emptyList()) }
+    var info by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var password by remember { mutableStateOf<String?>(null) }
+    var askPassword by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val multi = kind == PdfToolKind.MERGE || kind == PdfToolKind.IMAGES_TO_PDF
+    val mimes = when (kind) {
+        PdfToolKind.IMAGES_TO_PDF -> arrayOf("image/*")
+        PdfToolKind.TO_PDF -> OPENABLE_MIMES + "image/*"
+        else -> arrayOf(DocFormat.PDF.mime)
+    }
+    val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> inputs.addAll(uris.map { vm.io.refFor(it) }) }
+    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { inputs.clear(); inputs.add(vm.io.refFor(it)); password = null } }
+    val pick = { if (multi) pickMany.launch(mimes) else pickOne.launch(mimes) }
+    LaunchedEffect(Unit) { if (inputs.isEmpty()) pick() }
+
+    /** Runs a job off the main thread; asks for the PDF password and retries when needed. */
+    fun run(block: suspend () -> List<DocRef>) {
+        job = scope.launch {
+            busy = true
+            try {
+                results = withContext(Dispatchers.IO) { block() }
+                results.forEach { vm.library.recordOpened(it.uri, it.name, it.mime) }
+            } catch (e: WrongPasswordException) {
+                askPassword = { run(block) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                vm.say(friendlyError(ctx, t))
+            } finally { busy = false }
+        }
+    }
+
+    val title = stringResource(when (kind) {
+        PdfToolKind.MERGE -> R.string.tool_merge; PdfToolKind.ORGANIZE -> R.string.tool_organize; PdfToolKind.PROTECT -> R.string.tool_protect
+        PdfToolKind.UNLOCK -> R.string.tool_unlock; PdfToolKind.COMPRESS -> R.string.tool_compress; PdfToolKind.IMAGES_TO_PDF -> R.string.tool_images_to_pdf
+        PdfToolKind.PDF_TO_IMAGES -> R.string.tool_pdf_to_images; PdfToolKind.EXTRACT_TEXT -> R.string.tool_extract_text
+        PdfToolKind.EXTRACT_IMAGES -> R.string.tool_extract_images; PdfToolKind.TO_PDF -> R.string.tool_to_pdf
+    })
+
+    Scaffold(topBar = { MatitaTopBar(title, onBack = { vm.back() }) }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp)) {
+            if (results.isNotEmpty()) { Results(vm, results, info); return@Column }
+            if (inputs.isEmpty()) {
+                Spacer(Modifier.size(24.dp))
+                Text(stringResource(R.string.choose_files_hint), style = MaterialTheme.typography.bodyLarge)
+                Button(onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp)) { Text(stringResource(R.string.choose_files)) }
+                return@Column
+            }
+            when (kind) {
+                PdfToolKind.MERGE, PdfToolKind.IMAGES_TO_PDF -> {
+                    var fitA4 by remember { mutableStateOf(true) }
+                    Text(stringResource(R.string.order_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    LazyColumn(Modifier.weight(1f)) {
+                        itemsIndexed(inputs, key = { i, r -> "$i${r.uri}" }) { i, r ->
+                            ListItem(
+                                leadingContent = { FormatBadge(r.format) },
+                                headlineContent = { Text("${i + 1}. ${r.name}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                trailingContent = {
+                                    Row {
+                                        IconButton(onClick = { if (i > 0) { val x = inputs.removeAt(i); inputs.add(i - 1, x) } }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) }
+                                        IconButton(onClick = { if (i < inputs.size - 1) { val x = inputs.removeAt(i); inputs.add(i + 1, x) } }, enabled = i < inputs.size - 1) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down)) }
+                                        IconButton(onClick = { inputs.removeAt(i) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    if (kind == PdfToolKind.IMAGES_TO_PDF) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(fitA4, { fitA4 = it }); Text(stringResource(R.string.fit_a4)) }
+                    OutlinedButton(onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.add_more)) }
+                    Button(enabled = inputs.size >= (if (kind == PdfToolKind.MERGE) 2 else 1), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), onClick = {
+                        val list = inputs.toList()
+                        run {
+                            val stamp = SimpleDateFormat("d MMM HH.mm", Locale.getDefault()).format(Date())
+                            val name = ctx.getString(if (kind == PdfToolKind.MERGE) R.string.merged_name else R.string.photos_name) + " $stamp.pdf"
+                            val e = vm.library.createFile("", name) { out ->
+                                if (kind == PdfToolKind.MERGE) PdfTools.merge(list.map { r -> { vm.io.open(r) } }, out)
+                                else PdfTools.imagesToPdf(list.map { r -> { vm.io.open(r) } }, fitA4, 0.85f, out)
+                            }
+                            listOf(DocRef(e.uri, e.name, DocFormat.PDF.mime))
+                        }
+                    }) { Text(stringResource(if (kind == PdfToolKind.MERGE) R.string.merge_now else R.string.create_pdf)) }
+                }
+                PdfToolKind.ORGANIZE -> Organize(vm, inputs.first(), password, onNeedPassword = { retry -> askPassword = retry }) { plans, split ->
+                    run {
+                        val src = inputs.first()
+                        if (split) {
+                            val base = src.name.substringBeforeLast('.')
+                            val folder = vm.library.createFolder("", base).path
+                            val out = mutableListOf<DocRef>()
+                            PdfTools.load(vm.io.open(src), password).use { d -> d.numberOfPages }.let { n ->
+                                for (p in plans) {
+                                    val e = vm.library.createFile(folder, "$base - ${ctx.getString(R.string.page_n, p.sourcePage + 1)}.pdf") { o -> PdfTools.rearrange(vm.io.open(src), password, listOf(p), o) }
+                                    out += DocRef(e.uri, e.name, DocFormat.PDF.mime)
+                                }
+                                check(n > 0)
+                            }
+                            info = ctx.getString(R.string.split_done, out.size, folder)
+                            out.take(1)
+                        } else listOf(pdfCopy(vm, src, ctx.getString(R.string.suffix_organized)) { i, o -> PdfTools.rearrange(i, password, plans, o) })
+                    }
+                }
+                PdfToolKind.PROTECT -> {
+                    var p1 by remember { mutableStateOf("") }; var p2 by remember { mutableStateOf("") }
+                    var print by remember { mutableStateOf(true) }; var copy by remember { mutableStateOf(false) }
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        SourceLine(inputs.first(), pick)
+                        Text(stringResource(R.string.protect_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        PasswordField(p1, { p1 = it }, stringResource(R.string.new_password))
+                        PasswordField(p2, { p2 = it }, stringResource(R.string.repeat_password))
+                        if (p2.isNotEmpty() && p1 != p2) Text(stringResource(R.string.passwords_differ), color = MaterialTheme.colorScheme.error)
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(print, { print = it }); Text(stringResource(R.string.allow_print)) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(copy, { copy = it }); Text(stringResource(R.string.allow_copy)) }
+                        Text(stringResource(R.string.protect_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(enabled = p1.length >= 4 && p1 == p2, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp), onClick = {
+                            run { listOf(pdfCopy(vm, inputs.first(), ctx.getString(R.string.suffix_protected)) { i, o -> PdfTools.protect(i, password, p1, null, print, copy, o) }) }
+                        }) { Text(stringResource(R.string.protect_now)) }
+                        if (p1.isNotEmpty() && p1.length < 4) Text(stringResource(R.string.password_short), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                PdfToolKind.UNLOCK -> {
+                    var p by remember { mutableStateOf("") }
+                    SourceLine(inputs.first(), pick)
+                    Text(stringResource(R.string.unlock_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    PasswordField(p, { p = it }, stringResource(R.string.current_password))
+                    Button(enabled = p.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp), onClick = {
+                        run { listOf(pdfCopy(vm, inputs.first(), ctx.getString(R.string.suffix_unlocked)) { i, o -> PdfTools.unlock(i, p, o) }) }
+                    }) { Text(stringResource(R.string.unlock_now)) }
+                }
+                PdfToolKind.COMPRESS -> {
+                    var level by remember { mutableStateOf(1) }
+                    SourceLine(inputs.first(), pick)
+                    Text(stringResource(R.string.compress_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    listOf(R.string.compress_light, R.string.compress_medium, R.string.compress_strong).forEachIndexed { i, l ->
+                        FilterChip(level == i, { level = i }, { Text(stringResource(l)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
+                    }
+                    Button(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp), onClick = {
+                        val (side, q) = listOf(2000 to 0.8f, 1400 to 0.65f, 1000 to 0.5f)[level]
+                        run {
+                            val src = inputs.first()
+                            val before = vm.io.size(src)
+                            val r = pdfCopy(vm, src, ctx.getString(R.string.suffix_compressed)) { i, o -> PdfTools.compress(i, password, side, q, o) }
+                            val after = vm.io.size(r)
+                            info = ctx.getString(R.string.compress_result, humanSize(before), humanSize(after))
+                            listOf(r)
+                        }
+                    }) { Text(stringResource(R.string.compress_now)) }
+                }
+                PdfToolKind.PDF_TO_IMAGES, PdfToolKind.EXTRACT_IMAGES -> {
+                    SourceLine(inputs.first(), pick)
+                    Text(stringResource(if (kind == PdfToolKind.PDF_TO_IMAGES) R.string.to_images_hint else R.string.extract_images_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    Button(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
+                        run {
+                            val src = inputs.first()
+                            val base = src.name.substringBeforeLast('.')
+                            val folder = vm.library.createFolder("", "$base - ${ctx.getString(R.string.images)}").path
+                            var count = 0
+                            if (kind == PdfToolKind.PDF_TO_IMAGES) {
+                                PdfDoc.open(vm.io, src, password).use { d ->
+                                    for (i in 0 until d.pageCount) {
+                                        val bmp = d.render(i, 1240) // ~150 dpi on A4
+                                        vm.library.createFile(folder, "$base ${i + 1}.jpg") { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                                        count++
+                                    }
+                                }
+                            } else {
+                                val bitmaps = mutableListOf<Pair<Int, Bitmap>>()
+                                PdfTools.extractImages(vm.io.open(src), password) { page, _, b -> bitmaps += page to b }
+                                bitmaps.forEachIndexed { i, (page, b) -> vm.library.createFile(folder, "$base p${page + 1}-${i + 1}.png") { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; b.recycle(); count++ }
+                            }
+                            info = ctx.getString(R.string.images_saved, count, folder)
+                            if (count == 0) emptyList<DocRef>().also { withContext(Dispatchers.Main) { vm.say(ctx.getString(R.string.no_images_found)) } }
+                            else listOf(DocRef("lib:$folder", folder))
+                        }
+                    }) { Text(stringResource(R.string.start)) }
+                }
+                PdfToolKind.EXTRACT_TEXT -> ExtractText(vm, inputs.first(), password, onNeedPassword = { retry -> askPassword = retry }, pick)
+                PdfToolKind.TO_PDF -> {
+                    SourceLine(inputs.first(), pick)
+                    val f = inputs.first().format
+                    Text(stringResource(R.string.to_pdf_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    if (f == DocFormat.PDF) Text(stringResource(R.string.already_pdf))
+                    else if (!(f.canOpen && f.family != DocFamily.OTHER)) Text(stringResource(R.string.unsupported_format, f.extension.uppercase()))
+                    else Button(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
+                        run { listOf(convertToPdf(ctx, vm, inputs.first())) }
+                    }) { Text(stringResource(R.string.convert_now)) }
+                }
+            }
+        }
+    }
+    askPassword?.let { retry ->
+        PasswordDialog(wrong = password != null, onOk = { password = it; askPassword = null; retry() }, onCancel = { askPassword = null })
+    }
+    if (busy) BusyOverlay(stringResource(R.string.working), onCancel = { job?.cancel(); busy = false })
+}
+
+@Composable
+private fun SourceLine(ref: DocRef, change: () -> Unit) {
+    ListItem(leadingContent = { FormatBadge(ref.format) }, headlineContent = { Text(ref.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        trailingContent = { androidx.compose.material3.TextButton(onClick = change) { Text(stringResource(R.string.change)) } })
+}
+
+@Composable
+private fun PasswordField(v: String, on: (String) -> Unit, label: String) =
+    OutlinedTextField(v, on, label = { Text(label) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+
+@Composable
+private fun Results(vm: AppViewModel, results: List<DocRef>, info: String?) {
+    val ctx = LocalContext.current
+    Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.done), style = MaterialTheme.typography.headlineSmall)
+        info?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        val single = results.singleOrNull()?.takeIf { !it.name.endsWith("/") && it.format != DocFormat.UNKNOWN }
+        if (single != null) {
+            Text(single.name, style = MaterialTheme.typography.titleMedium)
+            Button(onClick = { vm.replace(Screen.Editor(single)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.open)) }
+            OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(single)), ctx.getString(R.string.share_with))) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.share)) }
+        }
+        OutlinedButton(onClick = { vm.go(Screen.Library()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.tool_my_docs)) }
+    }
+}
+
+@Composable
+private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPassword: (() -> Unit) -> Unit, onSave: (List<PagePlan>, Boolean) -> Unit) {
+    var doc by remember { mutableStateOf<PdfDoc?>(null) }
+    val pages = remember { mutableStateListOf<PageItem>() }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(ref, password, reload) {
+        try {
+            doc = withContext(Dispatchers.IO) { PdfDoc.open(vm.io, ref, password) }
+            pages.clear(); pages.addAll((0 until doc!!.pageCount).map { PageItem(it) })
+        } catch (e: NeedsPasswordException) { onNeedPassword { reload++ } }
+    }
+    DisposableEffect(Unit) { onDispose { doc?.close() } }
+    val d = doc ?: return
+    Column {
+        Text(stringResource(R.string.organize_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+        LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(pages, key = { i, p -> "${p.source}-$i" }) { i, p ->
+                var bmp by remember(p.source) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(p.source) { bmp = withContext(Dispatchers.IO) { d.render(p.source, 300) } }
+                Surface(shape = MaterialTheme.shapes.medium, color = if (p.selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                    onClick = { pages[i] = p.copy(selected = !p.selected) }) {
+                    Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(0.75f).background(Color.White).border(1.dp, MaterialTheme.colorScheme.outlineVariant), contentAlignment = Alignment.Center) {
+                            bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, p.source + 1), Modifier.fillMaxSize().rotate(p.rotation.toFloat())) }
+                            if (p.deleted) Box(Modifier.fillMaxSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) { Text(stringResource(R.string.will_delete), color = Color.White) }
+                        }
+                        Text(stringResource(R.string.page_n, p.source + 1), style = MaterialTheme.typography.labelMedium)
+                        Row {
+                            IconButton(onClick = { if (i > 0) { val x = pages.removeAt(i); pages.add(i - 1, x) } }, Modifier.size(36.dp)) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) }
+                            IconButton(onClick = { pages[i] = p.copy(rotation = (p.rotation + 90) % 360) }, Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.rotate)) }
+                            IconButton(onClick = { pages[i] = p.copy(deleted = !p.deleted) }, Modifier.size(36.dp)) {
+                                Icon(if (p.deleted) Icons.Filled.RestoreFromTrash else Icons.Filled.Delete, stringResource(if (p.deleted) R.string.restore else R.string.delete))
+                            }
+                            IconButton(onClick = { if (i < pages.size - 1) { val x = pages.removeAt(i); pages.add(i + 1, x) } }, Modifier.size(36.dp)) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down)) }
+                        }
+                    }
+                }
+            }
+        }
+        val kept = pages.filter { !it.deleted }
+        val selected = pages.filter { it.selected && !it.deleted }
+        Button(enabled = kept.isNotEmpty(), onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, false) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 8.dp)) {
+            Text(stringResource(R.string.save_copy))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = selected.isNotEmpty(), onClick = { onSave(selected.map { PagePlan(it.source, it.rotation) }, false) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                Text(stringResource(R.string.extract_selected, selected.size))
+            }
+            OutlinedButton(enabled = kept.size > 1, onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, true) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                Text(stringResource(R.string.split_pages))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtractText(vm: AppViewModel, ref: DocRef, password: String?, onNeedPassword: (() -> Unit) -> Unit, pick: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val tts = rememberTts()
+    var text by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(ref, password, reload) {
+        try { text = withContext(Dispatchers.IO) { PdfTools.extractText(vm.io.open(ref), password) } }
+        catch (e: WrongPasswordException) { onNeedPassword { reload++ } }
+        catch (t: Throwable) { vm.say(friendlyError(ctx, t)); text = "" }
+    }
+    Column {
+        SourceLine(ref, pick)
+        val t = text
+        when {
+            t == null -> Text(stringResource(R.string.working))
+            t.isBlank() -> Text(stringResource(R.string.no_text_layer), style = MaterialTheme.typography.bodyLarge)
+            else -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("text", t))
+                        vm.say(ctx.getString(R.string.copied))
+                    }) { Text(stringResource(R.string.copy)) }
+                    OutlinedButton(onClick = { scope.launch {
+                        val e = vm.library.createFile("", withExtension(ref.name, "txt")) { PlainText.write(it, t, null) }
+                        vm.say(ctx.getString(R.string.exported_to_library, e.name))
+                    } }) { Text(stringResource(R.string.save_as_txt)) }
+                    OutlinedButton(onClick = { if (tts.speaking) tts.stop() else tts.speak(t) }) { Text(stringResource(if (tts.speaking) R.string.stop_reading else R.string.read_aloud)) }
+                }
+                SelectionContainer(Modifier.weight(1f).padding(top = 8.dp)) {
+                    Text(t, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+}
+
+/** Converts a supported document to PDF with this app's own layout engines. */
+private suspend fun convertToPdf(ctx: Context, vm: AppViewModel, src: DocRef): DocRef = withContext(Dispatchers.IO) {
+    val format = vm.io.detect(src)
+    val e = vm.library.createFile("", withExtension(src.name, "pdf")) { out ->
+        when (format) {
+            DocFormat.DOCX -> vm.io.open(src).use { WordSession.open(it) }.use { s -> val c = s.read(); PdfExport.write(PdfExport.fromContent(c), c.header, c.footer, c.hasPageNumbers, out) }
+            DocFormat.DOC -> vm.io.open(src).use { WordSession.importDoc(it) }.use { s -> val c = s.read(); PdfExport.write(PdfExport.fromContent(c), "", "", true, out) }
+            DocFormat.TXT -> PdfTools.textToPdf(vm.io.open(src).use { PlainText.read(it) }.text, out)
+            DocFormat.XLSX, DocFormat.XLS, DocFormat.CSV -> {
+                val s = if (format == DocFormat.CSV) vm.io.open(src).use { SheetSession.openCsv(it) } else vm.io.open(src).use { SheetSession.open(it) }
+                s.use {
+                    val areas = s.sheetNames.indices.map { i -> val (r, c) = s.usedSize(i); s.displayRange(i, CellRangeAddress(0, r - 1, 0, c - 1)) }
+                    PdfExport.write(areas, "", "", true, out)
+                }
+            }
+            DocFormat.PPTX -> vm.io.open(src).use { SlidesSession.open(it) }.use { s ->
+                val (sw, sh) = s.size
+                val w = 842; val h = (842.0 * sh / sw).toInt()
+                val doc = PdfDocument()
+                for (i in 0 until s.slideCount) {
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, i + 1).create())
+                    SlideRenderer.draw(page.canvas, s.slide(i), sw, sh, w, h)
+                    doc.finishPage(page)
+                }
+                doc.writeTo(out); doc.close()
+            }
+            DocFormat.JPEG, DocFormat.PNG -> PdfTools.imagesToPdf(listOf { vm.io.open(src) }, true, 0.85f, out)
+            else -> error("unsupported")
+        }
+    }
+    DocRef(e.uri, e.name, DocFormat.PDF.mime)
+}

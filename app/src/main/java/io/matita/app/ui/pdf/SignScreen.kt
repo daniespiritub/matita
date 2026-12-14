@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Matita authors
+package io.matita.app.ui.pdf
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import io.matita.app.AppViewModel
+import io.matita.app.R
+import io.matita.app.data.DocRef
+import io.matita.app.ui.common.BusyOverlay
+import io.matita.app.ui.common.MatitaTopBar
+import io.matita.app.ui.common.friendlyError
+import io.matita.app.ui.editor.text.ErrorBox
+import io.matita.app.ui.nav.Screen
+import io.matita.pdf.PdfRect
+import io.matita.pdf.PdfTools
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.roundToInt
+
+/**
+ * Handwritten signature: draw with a finger, place it on a page, save a
+ * signed copy. This is a visual signature (an image), NOT a cryptographic
+ * digital signature; the screen says so.
+ */
+@Composable
+fun SignScreen(vm: AppViewModel, ref: DocRef, guided: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sigDir = remember { File(ctx.filesDir, "signatures").apply { mkdirs() } }
+    var step by remember { mutableIntStateOf(0) } // 0 draw/pick, 1 place, 2 done
+    var signature by remember { mutableStateOf<Bitmap?>(null) }
+    var result by remember { mutableStateOf<DocRef?>(null) }
+    var doc by remember { mutableStateOf<PdfDoc?>(null) }
+    var password by remember { mutableStateOf<String?>(null) }
+    var askPassword by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Throwable?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(ref, password) {
+        doc?.close(); doc = null
+        try { doc = withContext(Dispatchers.IO) { PdfDoc.open(vm.io, ref, password) } }
+        catch (e: NeedsPasswordException) { askPassword = true }
+        catch (t: Throwable) { error = t }
+    }
+    DisposableEffect(Unit) { onDispose { doc?.close() } }
+
+    val totalSteps = if (guided) 5 else 3
+    val stepOffset = if (guided) 1 else 0 // in the guide, step 1 was choosing the document
+
+    Scaffold(topBar = { MatitaTopBar(stringResource(R.string.sign_title), onBack = { if (step > 0 && step < 2) step-- else vm.back() }) }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
+            LinearProgressIndicator(progress = { (if (step == 2) totalSteps else step + 1 + stepOffset) / totalSteps.toFloat() }, modifier = Modifier.fillMaxWidth())
+            Text(stringResource(R.string.step_x_of_y, if (step == 2) totalSteps else step + 1 + stepOffset, totalSteps), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 8.dp))
+            when {
+                error != null -> ErrorBox(friendlyError(error!!)) { vm.back() }
+                step == 0 -> DrawStep(sigDir, onDone = { signature = it; step = 1 })
+                step == 1 -> doc?.let { d ->
+                    PlaceStep(d, signature!!) { page, rect ->
+                        busy = true
+                        scope.launch {
+                            val png = ByteArrayOutputStream().also { signature!!.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                            runCatching { pdfCopy(vm, ref, ctx.getString(R.string.suffix_signed)) { input, out -> PdfTools.stampImage(input, password, page, rect, png, out) } }
+                                .onSuccess { result = it; vm.library.recordOpened(it.uri, it.name, it.mime); step = 2 }
+                                .onFailure { vm.say(friendlyError(ctx, it)) }
+                            busy = false
+                        }
+                    }
+                } ?: CircularProgressIndicator()
+                else -> DoneStep(vm, result!!, guided)
+            }
+        }
+    }
+    if (askPassword) PasswordDialog(wrong = password != null, onOk = { askPassword = false; password = it }, onCancel = { askPassword = false; vm.back() })
+    if (busy) BusyOverlay(stringResource(R.string.saving_signed))
+}
+
+@Composable
+private fun DrawStep(dir: File, onDone: (Bitmap) -> Unit) {
+    val strokes = remember { mutableStateListOf<List<Offset>>() }
+    var current by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    var color by remember { mutableStateOf(Color(0xFF0B1F5C)) }
+    var saved by remember { mutableStateOf(dir.listFiles()?.filter { it.extension == "png" }?.sortedByDescending { it.lastModified() }.orEmpty()) }
+    var size by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text(stringResource(R.string.sign_draw_instruction), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.sign_visual_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.size(12.dp))
+        if (saved.isNotEmpty()) {
+            Text(stringResource(R.string.saved_signatures), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(saved, key = { it.name }) { f ->
+                    val bmp = remember(f) { BitmapFactory.decodeFile(f.path) }
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(bmp.asImageBitmap(), stringResource(R.string.saved_signature), Modifier.width(140.dp).height(70.dp).clickable { onDone(bmp) }.padding(6.dp))
+                            IconButton(onClick = { f.delete(); saved = saved - f }) { Icon(Icons.Filled.Delete, stringResource(R.string.delete)) }
+                        }
+                    }
+                }
+            }
+        }
+        if (saved.isNotEmpty()) Text(stringResource(R.string.or_draw_new), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        // Pad height adapts to the screen so the buttons stay reachable in landscape.
+        val padHeight = (LocalConfiguration.current.screenHeightDp * 0.38f).coerceIn(140f, 240f).dp
+        Box(Modifier.fillMaxWidth().height(padHeight).clipToBounds().background(Color.White, RoundedCornerShape(12.dp)).border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))) {
+            Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { current = listOf(it) },
+                    onDrag = { c, _ -> c.consume(); current = current + c.position },
+                    onDragEnd = { strokes.add(current); current = emptyList() },
+                )
+            }) {
+                size = this.size
+                clipRect {
+                (strokes + listOf(current)).forEach { pts ->
+                    if (pts.size > 1) drawPath(Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }, color, style = Stroke(6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                drawLine(Color(0x33000000), Offset(24f, this.size.height * 0.75f), Offset(this.size.width - 24f, this.size.height * 0.75f), 2f)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+            FilterChip(color == Color(0xFF0B1F5C), { color = Color(0xFF0B1F5C) }, { Text(stringResource(R.string.ink_blue)) })
+            Spacer(Modifier.size(8.dp))
+            FilterChip(color == Color.Black, { color = Color.Black }, { Text(stringResource(R.string.ink_black)) })
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { strokes.clear() }) { Text(stringResource(R.string.clear_drawing)) }
+        }
+        Button(onClick = {
+            val bmp = toBitmap(strokes, size, color)
+            if (bmp != null) {
+                File(dir, "firma-${System.currentTimeMillis()}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                onDone(bmp)
+            }
+        }, enabled = strokes.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.use_this_signature)) }
+
+    }
+}
+
+/** Transparent PNG cropped to the drawn strokes. */
+private fun toBitmap(strokes: List<List<Offset>>, size: androidx.compose.ui.geometry.Size, color: Color): Bitmap? {
+    val pts = strokes.flatten()
+    if (pts.isEmpty() || size.width <= 0) return null
+    val pad = 8f
+    val minX = (pts.minOf { it.x } - pad).coerceAtLeast(0f); val minY = (pts.minOf { it.y } - pad).coerceAtLeast(0f)
+    val maxX = (pts.maxOf { it.x } + pad).coerceAtMost(size.width); val maxY = (pts.maxOf { it.y } + pad).coerceAtMost(size.height)
+    val w = (maxX - minX).roundToInt().coerceAtLeast(2); val h = (maxY - minY).roundToInt().coerceAtLeast(2)
+    val scale = 2f // render at 2x for print quality
+    val bmp = Bitmap.createBitmap((w * scale).toInt(), (h * scale).toInt(), Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE; strokeWidth = 6f * scale; strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+        this.color = android.graphics.Color.argb(255, (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt())
+    }
+    strokes.forEach { s ->
+        if (s.size < 2) return@forEach
+        val path = android.graphics.Path().apply { moveTo((s[0].x - minX) * scale, (s[0].y - minY) * scale); s.drop(1).forEach { lineTo((it.x - minX) * scale, (it.y - minY) * scale) } }
+        c.drawPath(path, p)
+    }
+    return bmp
+}
+
+@Composable
+private fun PlaceStep(d: PdfDoc, sig: Bitmap, onPlace: (Int, PdfRect) -> Unit) {
+    var page by remember { mutableIntStateOf(d.pageCount - 1) } // signatures usually go on the last page
+    var pos by remember { mutableStateOf(Offset(0.55f, 0.78f)) } // fraction of page
+    var widthFrac by remember { mutableFloatStateOf(0.32f) }
+    val density = LocalDensity.current
+
+    val preview: @Composable (Modifier) -> Unit = { mod ->
+        BoxWithConstraints(mod, contentAlignment = Alignment.Center) {
+            val ratio = d.ratio(page)
+            // Fit the page inside the available space in both orientations.
+            val w = minOf(maxWidth, maxHeight / ratio)
+            BoxWithConstraints(Modifier.size(w, w * ratio).background(Color.White).border(1.dp, MaterialTheme.colorScheme.outlineVariant).clipToBounds()) {
+                val wPx = constraints.maxWidth.toFloat(); val hPx = constraints.maxHeight.toFloat()
+                var bmp by remember(page) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(page, wPx) { bmp = withContext(Dispatchers.IO) { d.render(page, wPx.toInt()) } }
+                bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, page + 1), Modifier.fillMaxSize()) }
+                val sw = wPx * widthFrac; val sh = sw * sig.height / sig.width
+                Image(sig.asImageBitmap(), stringResource(R.string.your_signature),
+                    Modifier.offset { IntOffset((pos.x * wPx - sw / 2).roundToInt(), (pos.y * hPx - sh / 2).roundToInt()) }
+                        .size(with(density) { sw.toDp() }, with(density) { sh.toDp() })
+                        .border(2.dp, MaterialTheme.colorScheme.primary)
+                        .pointerInput(Unit) {
+                            detectDragGestures { c, amount -> c.consume(); pos = Offset((pos.x + amount.x / wPx).coerceIn(0f, 1f), (pos.y + amount.y / hPx).coerceIn(0f, 1f)) }
+                        })
+            }
+        }
+    }
+    val controls: @Composable () -> Unit = {
+        Text(stringResource(R.string.sign_place_instruction), style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { if (page > 0) page-- }, enabled = page > 0) { Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.previous_page)) }
+            Text(stringResource(R.string.page_x_of_y, page + 1, d.pageCount), style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = { if (page < d.pageCount - 1) page++ }, enabled = page < d.pageCount - 1) { Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(R.string.next_page)) }
+        }
+        Text(stringResource(R.string.signature_size), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+        Slider(widthFrac, { widthFrac = it }, valueRange = 0.12f..0.7f)
+        Button(onClick = {
+            val ratio = d.ratio(page)
+            val hFrac = widthFrac * sig.height / sig.width / ratio
+            onPlace(page, d.toPdfRect(page, pos.x - widthFrac / 2, pos.y - hFrac / 2, pos.x + widthFrac / 2, pos.y + hFrac / 2))
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.put_signature_here)) }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth > maxHeight) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            preview(Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { controls() }
+        } else Column {
+            preview(Modifier.weight(1f).fillMaxWidth())
+            controls()
+        }
+    }
+}
+
+@Composable
+private fun DoneStep(vm: AppViewModel, result: DocRef, guided: Boolean) {
+    val ctx = LocalContext.current
+    val wa = remember { vm.io.whatsappPackage() }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.signed_done_title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.signed_done_body, result.name), style = MaterialTheme.typography.bodyLarge)
+        if (guided) Text(stringResource(R.string.guide_send_step), style = MaterialTheme.typography.titleMedium)
+        if (wa != null) Button(onClick = { ctx.startActivity(vm.io.shareIntent(listOf(result), wa)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+            Text(stringResource(R.string.send_whatsapp))
+        }
+        OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(result)), ctx.getString(R.string.share_with))) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+            Text(stringResource(R.string.send_other))
+        }
+        OutlinedButton(onClick = { vm.replace(Screen.Editor(result)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(stringResource(R.string.view_signed)) }
+        TextButton(onClick = { vm.home() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.go_home)) }
+    }
+}

@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Matita authors
+package io.matita.app.ui.home
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MergeType
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.TextSnippet
+import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Slideshow
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material.icons.outlined.CropFree
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Transform
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import io.matita.app.AppViewModel
+import io.matita.app.R
+import io.matita.app.data.DocRef
+import io.matita.app.ui.common.friendlyError
+import io.matita.app.ui.nav.PdfToolKind
+import io.matita.app.ui.nav.Screen
+import io.matita.app.ui.theme.Brand
+import io.matita.engine.format.DocFormat
+import io.matita.engine.sheet.SheetSession
+import io.matita.engine.slides.SlidesSession
+import io.matita.engine.word.WordSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class ToolCategory(val title: Int) { CREATE(R.string.cat_create), DOCS(R.string.cat_docs), PDF(R.string.cat_pdf), CONVERT(R.string.cat_convert), FILES(R.string.cat_files) }
+
+/**
+ * Every tool, defined once. The three interface modes only differ in which
+ * tools they show first and how (labels/size); they all run the same code.
+ * [simpleTitle] is the plain-language label ("Extract text from a photo"
+ * rather than "OCR").
+ */
+enum class Tool(val title: Int, val simpleTitle: Int, val hint: Int, val icon: ImageVector, val color: Color, val category: ToolCategory) {
+    OPEN(R.string.tool_open, R.string.tool_open_simple, R.string.hint_open, Icons.Outlined.FileOpen, Brand.Neutral, ToolCategory.FILES),
+    NEW_TEXT(R.string.tool_new_text, R.string.tool_new_text_simple, R.string.hint_new_text, Icons.Outlined.Description, Brand.Text, ToolCategory.CREATE),
+    NEW_SHEET(R.string.tool_new_sheet, R.string.tool_new_sheet, R.string.hint_new_sheet, Icons.Outlined.GridOn, Brand.Sheet, ToolCategory.CREATE),
+    NEW_SLIDES(R.string.tool_new_slides, R.string.tool_new_slides, R.string.hint_new_slides, Icons.Outlined.Slideshow, Brand.Slides, ToolCategory.CREATE),
+    SCAN(R.string.tool_scan, R.string.tool_scan_simple, R.string.hint_scan, Icons.Outlined.CropFree, Brand.Neutral, ToolCategory.CONVERT),
+    SIGN(R.string.tool_sign, R.string.tool_sign_simple, R.string.hint_sign, Icons.Outlined.Draw, Brand.Neutral, ToolCategory.PDF),
+    READ_PDF(R.string.tool_read_pdf, R.string.tool_read_pdf_simple, R.string.hint_read_pdf, Icons.Outlined.AutoStories, Brand.Neutral, ToolCategory.PDF),
+    SEND(R.string.tool_send, R.string.tool_send_simple, R.string.hint_send, Icons.AutoMirrored.Outlined.Send, Brand.Neutral, ToolCategory.FILES),
+    MY_DOCS(R.string.tool_my_docs, R.string.tool_my_docs, R.string.hint_my_docs, Icons.Outlined.Folder, Brand.Neutral, ToolCategory.FILES),
+    MERGE_PDF(R.string.tool_merge, R.string.tool_merge_simple, R.string.hint_merge, Icons.AutoMirrored.Outlined.MergeType, Brand.Neutral, ToolCategory.PDF),
+    ORGANIZE_PDF(R.string.tool_organize, R.string.tool_organize_simple, R.string.hint_organize, Icons.Outlined.ViewQuilt, Brand.Neutral, ToolCategory.PDF),
+    PROTECT_PDF(R.string.tool_protect, R.string.tool_protect_simple, R.string.hint_protect, Icons.Outlined.Lock, Brand.Neutral, ToolCategory.PDF),
+    UNLOCK_PDF(R.string.tool_unlock, R.string.tool_unlock_simple, R.string.hint_unlock, Icons.Outlined.LockOpen, Brand.Neutral, ToolCategory.PDF),
+    COMPRESS_PDF(R.string.tool_compress, R.string.tool_compress_simple, R.string.hint_compress, Icons.Outlined.Compress, Brand.Neutral, ToolCategory.PDF),
+    IMAGES_TO_PDF(R.string.tool_images_to_pdf, R.string.tool_images_to_pdf_simple, R.string.hint_images_to_pdf, Icons.Outlined.PhotoLibrary, Brand.Neutral, ToolCategory.CONVERT),
+    TO_PDF(R.string.tool_to_pdf, R.string.tool_to_pdf_simple, R.string.hint_to_pdf, Icons.Outlined.Article, Brand.Neutral, ToolCategory.CONVERT),
+    PDF_TO_IMAGES(R.string.tool_pdf_to_images, R.string.tool_pdf_to_images_simple, R.string.hint_pdf_to_images, Icons.Outlined.Image, Brand.Neutral, ToolCategory.CONVERT),
+    EXTRACT_TEXT(R.string.tool_extract_text, R.string.tool_extract_text_simple, R.string.hint_extract_text, Icons.AutoMirrored.Outlined.TextSnippet, Brand.Neutral, ToolCategory.CONVERT),
+    EXTRACT_IMAGES(R.string.tool_extract_images, R.string.tool_extract_images, R.string.hint_extract_images, Icons.Outlined.Transform, Brand.Neutral, ToolCategory.CONVERT),
+    PRINT(R.string.tool_print, R.string.tool_print_simple, R.string.hint_print, Icons.Outlined.Print, Brand.Neutral, ToolCategory.FILES),
+    FAVORITES(R.string.tool_favorites, R.string.tool_favorites, R.string.hint_favorites, Icons.Outlined.Star, Brand.Neutral, ToolCategory.FILES),
+    PRIVATE(R.string.tool_private, R.string.tool_private, R.string.hint_private, Icons.Outlined.Shield, Brand.Neutral, ToolCategory.FILES),
+    TRASH(R.string.tool_trash, R.string.tool_trash, R.string.hint_trash, Icons.Outlined.Delete, Brand.Neutral, ToolCategory.FILES),
+    GUIDES(R.string.tool_guides, R.string.tool_guides_simple, R.string.hint_guides, Icons.Outlined.HelpOutline, Brand.Neutral, ToolCategory.FILES),
+}
+
+val OPENABLE_MIMES = arrayOf(
+    DocFormat.DOCX.mime, DocFormat.DOC.mime, DocFormat.TXT.mime, DocFormat.XLSX.mime, DocFormat.XLS.mime,
+    DocFormat.CSV.mime, "text/comma-separated-values", DocFormat.PPTX.mime, DocFormat.PDF.mime,
+    // ODF and others are listed so they can be picked and get an honest "not supported yet" screen.
+    DocFormat.ODT.mime, DocFormat.ODS.mime, DocFormat.ODP.mime, DocFormat.RTF.mime, DocFormat.PPT.mime,
+    "application/octet-stream",
+)
+
+/**
+ * Holds the system file pickers and runs a tool. Pickers go through the
+ * Storage Access Framework: the app never needs broad storage permissions.
+ */
+class ToolRunner(val run: (Tool) -> Unit, val newSlides: Boolean, val dismissSlides: () -> Unit, val createSlides: (Int?) -> Unit)
+
+@Composable
+fun rememberToolRunner(vm: AppViewModel): ToolRunner {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingSign by remember { mutableStateOf(false) }
+    var showSlides by remember { mutableStateOf(false) }
+
+    val openDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri ?: return@rememberLauncherForActivityResult
+        vm.io.persist(uri, write = true)
+        val ref = vm.io.refFor(uri)
+        if (pendingSign) vm.go(Screen.Sign(ref)) else vm.openDocument(ref)
+        pendingSign = false
+    }
+    val pickToSend = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val refs = uris.map { vm.io.refFor(it) }
+        ctx.startActivity(Intent.createChooser(vm.io.shareIntent(refs), ctx.getString(R.string.share_with)))
+    }
+    val pickToPrint = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        io.matita.app.ui.common.Printing.printPdf(ctx, vm.io.refFor(uri), vm.io)
+    }
+
+    fun create(tool: Tool, slidesBg: Int? = null) = scope.launch {
+        val date = SimpleDateFormat("d MMM yyyy HH.mm", Locale.getDefault()).format(Date())
+        try {
+            val entry = withContext(Dispatchers.IO) {
+                when (tool) {
+                    Tool.NEW_TEXT -> vm.library.createFile("", "${ctx.getString(R.string.default_doc_name)} $date.docx") { out ->
+                        WordSession.createNew().use { it.save(out) }
+                    }
+                    Tool.NEW_SHEET -> vm.library.createFile("", "${ctx.getString(R.string.default_sheet_name)} $date.xlsx") { out ->
+                        SheetSession.createNew(ctx.getString(R.string.default_sheet_tab)).use { it.save(out) }
+                    }
+                    else -> vm.library.createFile("", "${ctx.getString(R.string.default_slides_name)} $date.pptx") { out ->
+                        SlidesSession.createNew(ctx.getString(R.string.default_slides_title), ctx.getString(R.string.default_slides_subtitle), slidesBg).use { it.save(out) }
+                    }
+                }
+            }
+            vm.openDocument(DocRef(entry.uri, entry.name))
+        } catch (t: Throwable) {
+            vm.say(friendlyError(ctx, t))
+        }
+    }
+
+    val run: (Tool) -> Unit = { tool ->
+        vm.use(tool.name)
+        when (tool) {
+            Tool.OPEN -> { pendingSign = false; openDoc.launch(OPENABLE_MIMES) }
+            Tool.NEW_TEXT, Tool.NEW_SHEET -> create(tool)
+            Tool.NEW_SLIDES -> showSlides = true
+            Tool.SCAN -> vm.go(Screen.Scanner())
+            Tool.SIGN -> { pendingSign = true; openDoc.launch(arrayOf(DocFormat.PDF.mime)) }
+            Tool.READ_PDF -> { pendingSign = false; openDoc.launch(arrayOf(DocFormat.PDF.mime)) }
+            Tool.SEND -> pickToSend.launch(arrayOf("*/*"))
+            Tool.MY_DOCS -> vm.go(Screen.Library())
+            Tool.FAVORITES -> vm.go(Screen.Library(favorites = true))
+            Tool.PRIVATE -> (ctx as io.matita.app.MainActivity).authenticate { vm.go(Screen.Library(privateDocs = true)) }
+            Tool.TRASH -> vm.go(Screen.Trash)
+            Tool.MERGE_PDF -> vm.go(Screen.PdfTool(PdfToolKind.MERGE))
+            Tool.ORGANIZE_PDF -> vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE))
+            Tool.PROTECT_PDF -> vm.go(Screen.PdfTool(PdfToolKind.PROTECT))
+            Tool.UNLOCK_PDF -> vm.go(Screen.PdfTool(PdfToolKind.UNLOCK))
+            Tool.COMPRESS_PDF -> vm.go(Screen.PdfTool(PdfToolKind.COMPRESS))
+            Tool.IMAGES_TO_PDF -> vm.go(Screen.PdfTool(PdfToolKind.IMAGES_TO_PDF))
+            Tool.TO_PDF -> vm.go(Screen.PdfTool(PdfToolKind.TO_PDF))
+            Tool.PDF_TO_IMAGES -> vm.go(Screen.PdfTool(PdfToolKind.PDF_TO_IMAGES))
+            Tool.EXTRACT_TEXT -> vm.go(Screen.PdfTool(PdfToolKind.EXTRACT_TEXT))
+            Tool.EXTRACT_IMAGES -> vm.go(Screen.PdfTool(PdfToolKind.EXTRACT_IMAGES))
+            Tool.PRINT -> pickToPrint.launch(arrayOf(DocFormat.PDF.mime))
+            Tool.GUIDES -> vm.go(Screen.Guides)
+        }
+    }
+    return ToolRunner(run, showSlides, { showSlides = false }, { bg -> showSlides = false; create(Tool.NEW_SLIDES, bg) })
+}
+
+/** Templates for new presentations: light backgrounds that keep the default dark text readable. */
+val SLIDE_TEMPLATES = listOf(
+    R.string.tpl_white to null,
+    R.string.tpl_sand to 0xF4EDE0,
+    R.string.tpl_sky to 0xE3EEF8,
+    R.string.tpl_mint to 0xE2F2EA,
+)

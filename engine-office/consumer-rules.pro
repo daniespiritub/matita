@@ -1,0 +1,45 @@
+# Apache POI / XMLBeans load schema types and handlers reflectively.
+-keep class org.apache.poi.** { *; }
+-keep class org.apache.xmlbeans.** { *; }
+-keep class org.openxmlformats.schemas.** { *; }
+-keep class com.microsoft.schemas.** { *; }
+-keep class org.etsi.uri.** { *; }
+-keep class org.w3.x2000.** { *; }
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn javax.xml.stream.**
+-dontwarn javax.xml.crypto.**
+-dontwarn org.apache.batik.**
+-dontwarn org.apache.pdfbox.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn org.osgi.**
+-dontwarn aQute.bnd.annotation.**
+-dontwarn edu.umd.cs.findbugs.annotations.**
+-dontwarn com.github.javaparser.**
+-dontwarn de.rototor.**
+-dontwarn org.bouncycastle.**
+-dontwarn net.sf.saxon.**
+-dontwarn org.apache.xml.security.**
+-dontwarn org.apache.commons.compress.**
+-dontwarn com.graphbuilder.**
+-dontwarn org.slf4j.**
+-dontwarn org.brotli.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.tukaani.xz.**
+-dontwarn org.objectweb.asm.**
+-dontwarn com.zaxxer.sparsebits.**
+# poi-ooxml-lite only ships the schema classes POI uses at run time; generated
+# accessors still reference the rest (and some build-tool classes). Never executed.
+-dontwarn org.openxmlformats.schemas.**
+-dontwarn com.microsoft.schemas.**
+-dontwarn org.etsi.uri.**
+-dontwarn org.w3.x2000.**
+-dontwarn org.apache.tools.ant.**
+-dontwarn org.apache.maven.**
+-dontwarn org.apache.jcp.xml.**
+-dontwarn org.w3c.dom.events.**
+-dontwarn org.w3c.dom.traversal.**
+-dontwarn org.w3c.dom.svg.**
+-dontwarn com.sun.org.apache.**
+-dontwarn org.ietf.jgss.**
+-dontwarn javax.swing.**
