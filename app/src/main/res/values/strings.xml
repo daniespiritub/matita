@@ -195,6 +195,7 @@
     <string name="hint_new_sheet">Tables, accounts and lists</string>
     <string name="hint_new_slides">Slides to show to others</string>
     <string name="hint_new_text">A new letter, note or report</string>
+    <string name="hint_ocr">Read the text of a photographed paper</string>
     <string name="hint_open">From your phone, Downloads or WhatsApp</string>
     <string name="hint_organize">Delete, turn, order or split pages</string>
     <string name="hint_pdf_to_images">One picture per page</string>
@@ -274,10 +275,19 @@
     <string name="no_form">This PDF has no fillable form fields.</string>
     <string name="no_highlight">No highlight</string>
     <string name="no_images_found">No images were found in this PDF.</string>
-    <string name="no_text_layer">This PDF has no selectable text (it is probably a scanned image). Text recognition (OCR) is not available yet in this version.</string>
+    <string name="no_text_layer">This PDF has no selectable text: it is probably a scanned image. You can recognise its text below.</string>
     <string name="notes">Speaker notes</string>
     <string name="notes_empty">This slide has no notes.</string>
     <string name="number_format">Number format</string>
+    <string name="ocr_choose_photos">Choose photos</string>
+    <string name="ocr_file_name">Text from photo</string>
+    <string name="ocr_intro">Choose one or more photos of a paper. The text is recognised on this phone, without internet.</string>
+    <string name="ocr_low_confidence">The photo is not very clear, so some words may be wrong. Check the text.</string>
+    <string name="ocr_make_searchable">Save a copy with searchable text</string>
+    <string name="ocr_nothing">No text was found. Try a sharper photo, with good light and the paper straight.</string>
+    <string name="ocr_recognise_pdf">Recognise the text (OCR)</string>
+    <string name="ocr_this_photo">Extract the text from this photo</string>
+    <string name="ocr_working">Recognising the text…</string>
     <string name="one_line_per_paragraph">One line per paragraph or bullet</string>
     <string name="opaque_block">[Content that cannot be edited here yet. It is kept unchanged when saving.]</string>
     <string name="open">Open</string>
@@ -349,6 +359,7 @@
     <string name="retake">Repeat</string>
     <string name="rotate">Rotate</string>
     <string name="save">Save</string>
+    <string name="save_as_docx">Save as document</string>
     <string name="save_as_image">Save as image</string>
     <string name="save_as_pdf">Save as PDF</string>
     <string name="save_as_txt">Save as text file</string>
@@ -365,6 +376,8 @@
     <string name="scan_name">Scan</string>
     <string name="scan_pages_n">%1$d pages</string>
     <string name="scan_point_camera">Point the camera at the paper</string>
+    <string name="scan_recognise">Recognise the text</string>
+    <string name="scan_recognise_desc">The PDF will have selectable, searchable text (on this phone, without internet)</string>
     <string name="scan_saved">Scan saved</string>
     <string name="scanned_page">Scanned page</string>
     <string name="search_docs">Search documents</string>
@@ -422,6 +435,7 @@
     <string name="suffix_filled">filled</string>
     <string name="suffix_organized">organised</string>
     <string name="suffix_protected">protected</string>
+    <string name="suffix_searchable">searchable</string>
     <string name="suffix_signed">signed</string>
     <string name="suffix_unlocked">unlocked</string>
     <string name="support">Support the project</string>
@@ -457,6 +471,8 @@
     <string name="tool_new_slides">Presentation</string>
     <string name="tool_new_text">Document</string>
     <string name="tool_new_text_simple">Write a document</string>
+    <string name="tool_ocr">Text from photo</string>
+    <string name="tool_ocr_simple">Extract text from a photo</string>
     <string name="tool_open">Open</string>
     <string name="tool_open_simple">Open a document</string>
     <string name="tool_organize">Organise pages</string>
@@ -589,10 +605,10 @@
         <item>Save as PDF and print from every editor</item>
         <item>My documents with folders, search, favourites, bin and protected documents</item>
         <item>Three interface modes, guided tasks, high contrast, text size, dark theme</item>
+        <item>Text recognition (OCR) from photos and scanned PDFs, and searchable scanned PDFs</item>
         <item>Spanish, English and Italian</item>
     </string-array>
     <string-array name="status_pending">
-        <item>Text recognition (OCR) and searchable PDFs from scans</item>
         <item>ODT, ODS, ODP, RTF and PPT files</item>
         <item>Inserting images into text documents and adding/removing table rows</item>
         <item>Exact Microsoft Office layout (the app shows its own layout; the file keeps its original formatting)</item>

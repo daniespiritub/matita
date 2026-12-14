@@ -410,7 +410,45 @@ private fun ExtractText(vm: AppViewModel, ref: DocRef, password: String?, onNeed
         val t = text
         when {
             t == null -> Text(stringResource(R.string.working))
-            t.isBlank() -> Text(stringResource(R.string.no_text_layer), style = MaterialTheme.typography.bodyLarge)
+            t.isBlank() -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.no_text_layer), style = MaterialTheme.typography.bodyLarge)
+                var ocrBusy by remember { mutableStateOf(false) }
+                Button(enabled = !ocrBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
+                    ocrBusy = true
+                    scope.launch {
+                        text = runCatching {
+                            withContext(Dispatchers.Default) {
+                                PdfDoc.open(vm.io, ref, password).use { d ->
+                                    io.matita.ocr.OcrEngine.open(ctx).use { ocr ->
+                                        (0 until d.pageCount).joinToString("\n\n") { i -> ocr.recognize(d.render(i, 2000)) }
+                                    }
+                                }
+                            }
+                        }.getOrElse { vm.say(friendlyError(ctx, it)); "" }
+                        ocrBusy = false
+                    }
+                }) { Text(stringResource(if (ocrBusy) R.string.ocr_working else R.string.ocr_recognise_pdf)) }
+                OutlinedButton(enabled = !ocrBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
+                    ocrBusy = true
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                val dir = java.io.File(ctx.cacheDir, "tmp/ocrpdf-${System.nanoTime()}").apply { mkdirs() }
+                                try {
+                                    val files = PdfDoc.open(vm.io, ref, password).use { d ->
+                                        (0 until d.pageCount).map { i -> java.io.File(dir, "p$i.jpg").also { f -> f.outputStream().use { d.render(i, 1754).compress(Bitmap.CompressFormat.JPEG, 85, it) } } }
+                                    }
+                                    val pdf = java.io.File(dir, "out.pdf")
+                                    io.matita.ocr.OcrEngine.open(ctx).use { it.searchablePdf(files, pdf, ref.name) }
+                                    pdfCopy(vm, ref, ctx.getString(R.string.suffix_searchable)) { _, out -> pdf.inputStream().use { it.copyTo(out) } }
+                                } finally { dir.deleteRecursively() }
+                            }
+                        }.onSuccess { vm.library.recordOpened(it.uri, it.name, it.mime); vm.say(ctx.getString(R.string.saved_copy_named, it.name)); vm.replace(Screen.Editor(it)) }
+                            .onFailure { vm.say(friendlyError(ctx, it)) }
+                        ocrBusy = false
+                    }
+                }) { Text(stringResource(R.string.ocr_make_searchable)) }
+            }
             else -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.AutoStories
@@ -84,6 +85,7 @@ enum class Tool(val title: Int, val simpleTitle: Int, val hint: Int, val icon: I
     IMAGES_TO_PDF(R.string.tool_images_to_pdf, R.string.tool_images_to_pdf_simple, R.string.hint_images_to_pdf, Icons.Outlined.PhotoLibrary, Brand.Neutral, ToolCategory.CONVERT),
     TO_PDF(R.string.tool_to_pdf, R.string.tool_to_pdf_simple, R.string.hint_to_pdf, Icons.Outlined.Article, Brand.Neutral, ToolCategory.CONVERT),
     PDF_TO_IMAGES(R.string.tool_pdf_to_images, R.string.tool_pdf_to_images_simple, R.string.hint_pdf_to_images, Icons.Outlined.Image, Brand.Neutral, ToolCategory.CONVERT),
+    OCR(R.string.tool_ocr, R.string.tool_ocr_simple, R.string.hint_ocr, Icons.Outlined.ImageSearch, Brand.Neutral, ToolCategory.CONVERT),
     EXTRACT_TEXT(R.string.tool_extract_text, R.string.tool_extract_text_simple, R.string.hint_extract_text, Icons.AutoMirrored.Outlined.TextSnippet, Brand.Neutral, ToolCategory.CONVERT),
     EXTRACT_IMAGES(R.string.tool_extract_images, R.string.tool_extract_images, R.string.hint_extract_images, Icons.Outlined.Transform, Brand.Neutral, ToolCategory.CONVERT),
     PRINT(R.string.tool_print, R.string.tool_print_simple, R.string.hint_print, Icons.Outlined.Print, Brand.Neutral, ToolCategory.FILES),
@@ -176,6 +178,7 @@ fun rememberToolRunner(vm: AppViewModel): ToolRunner {
             Tool.TO_PDF -> vm.go(Screen.PdfTool(PdfToolKind.TO_PDF))
             Tool.PDF_TO_IMAGES -> vm.go(Screen.PdfTool(PdfToolKind.PDF_TO_IMAGES))
             Tool.EXTRACT_TEXT -> vm.go(Screen.PdfTool(PdfToolKind.EXTRACT_TEXT))
+            Tool.OCR -> vm.go(Screen.Ocr())
             Tool.EXTRACT_IMAGES -> vm.go(Screen.PdfTool(PdfToolKind.EXTRACT_IMAGES))
             Tool.PRINT -> pickToPrint.launch(arrayOf(DocFormat.PDF.mime))
             Tool.GUIDES -> vm.go(Screen.Guides)

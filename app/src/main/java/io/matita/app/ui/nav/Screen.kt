@@ -20,6 +20,7 @@ sealed interface Screen {
     data class PdfTool(val kind: PdfToolKind, val refs: List<DocRef> = emptyList()) : Screen
     data class Sign(val ref: DocRef, val guided: Boolean = false) : Screen
     data class Scanner(val sendAfter: Boolean = false) : Screen
+    data class Ocr(val refs: List<DocRef> = emptyList()) : Screen
     data object Guides : Screen
     data class Guide(val kind: GuideKind) : Screen
 }

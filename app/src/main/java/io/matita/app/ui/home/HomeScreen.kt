@@ -156,7 +156,7 @@ private fun RichHome(vm: AppViewModel, runner: ToolRunner, advanced: Boolean) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(query) { libraryHits = if (query.isBlank()) emptyList() else vm.library.search(query) }
 
-    val quick = if (advanced) emptyList() else listOf(Tool.OPEN, Tool.SCAN, Tool.SIGN, Tool.MERGE_PDF, Tool.TO_PDF, Tool.IMAGES_TO_PDF, Tool.SEND, Tool.PRINT)
+    val quick = if (advanced) emptyList() else listOf(Tool.OPEN, Tool.SCAN, Tool.SIGN, Tool.MERGE_PDF, Tool.TO_PDF, Tool.OCR, Tool.SEND, Tool.PRINT)
     // Frequently used: local counts only, shown in a separate row so the main grid never moves.
     val frequent = usage.entries.filter { it.value >= 3 }.sortedByDescending { it.value }
         .mapNotNull { e -> Tool.entries.firstOrNull { it.name == e.key } }

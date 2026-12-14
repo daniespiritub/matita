@@ -169,6 +169,7 @@ private fun AppContent(vm: AppViewModel) {
                 is Screen.PdfTool -> PdfToolScreen(vm, screen)
                 is Screen.Sign -> SignScreen(vm, screen.ref, screen.guided)
                 is Screen.Scanner -> ScannerScreen(vm, screen.sendAfter)
+                is Screen.Ocr -> io.matita.app.ui.ocr.OcrScreen(vm, screen.refs)
                 Screen.Guides -> io.matita.app.ui.guide.GuideListScreen(vm)
                 is Screen.Guide -> GuideScreen(vm, screen.kind)
             }

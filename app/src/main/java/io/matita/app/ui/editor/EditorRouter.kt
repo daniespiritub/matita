@@ -99,9 +99,14 @@ private fun ImageScreen(vm: AppViewModel, ref: DocRef) {
         Column(Modifier.fillMaxSize().padding(pad).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             bmp?.let { androidx.compose.foundation.Image(it.asImageBitmapCompat(), ref.name, Modifier.weight(1f).fillMaxWidth()) }
                 ?: Box(Modifier.weight(1f)) { CircularProgressIndicator(Modifier.align(Alignment.Center)) }
-            Button(onClick = { vm.go(Screen.PdfTool(PdfToolKind.IMAGES_TO_PDF, listOf(ref))) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Button(onClick = { vm.go(Screen.Ocr(listOf(ref))) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text(stringResource(R.string.ocr_this_photo))
+            }
+            Spacer(Modifier.size(8.dp))
+            OutlinedButton(onClick = { vm.go(Screen.PdfTool(PdfToolKind.IMAGES_TO_PDF, listOf(ref))) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(stringResource(R.string.tool_images_to_pdf_simple))
             }
+            Spacer(Modifier.size(8.dp))
             OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(ref)), ctx.getString(R.string.share_with))) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.share)) }
         }

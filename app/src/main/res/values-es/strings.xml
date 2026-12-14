@@ -194,6 +194,7 @@
     <string name="hint_new_sheet">Tablas, cuentas y listas</string>
     <string name="hint_new_slides">Diapositivas para mostrar</string>
     <string name="hint_new_text">Una carta, nota o informe nuevo</string>
+    <string name="hint_ocr">Lee el texto de un papel fotografiado</string>
     <string name="hint_open">Del teléfono, Descargas o WhatsApp</string>
     <string name="hint_organize">Eliminar, girar, ordenar o separar páginas</string>
     <string name="hint_pdf_to_images">Una imagen por página</string>
@@ -273,10 +274,19 @@
     <string name="no_form">Este PDF no tiene campos de formulario rellenables.</string>
     <string name="no_highlight">Sin resaltado</string>
     <string name="no_images_found">No se encontraron imágenes en este PDF.</string>
-    <string name="no_text_layer">Este PDF no tiene texto seleccionable (probablemente es una imagen escaneada). El reconocimiento de texto (OCR) aún no está disponible en esta versión.</string>
+    <string name="no_text_layer">Este PDF no tiene texto seleccionable: probablemente es una imagen escaneada. Puedes reconocer su texto aquí abajo.</string>
     <string name="notes">Notas del orador</string>
     <string name="notes_empty">Esta diapositiva no tiene notas.</string>
     <string name="number_format">Formato de número</string>
+    <string name="ocr_choose_photos">Elegir fotos</string>
+    <string name="ocr_file_name">Texto de foto</string>
+    <string name="ocr_intro">Elige una o más fotos de un papel. El texto se reconoce en este teléfono, sin internet.</string>
+    <string name="ocr_low_confidence">La foto no se ve muy clara: puede haber palabras mal reconocidas. Revisa el texto.</string>
+    <string name="ocr_make_searchable">Guardar una copia con texto buscable</string>
+    <string name="ocr_nothing">No se encontró texto. Prueba con una foto más nítida, con buena luz y el papel recto.</string>
+    <string name="ocr_recognise_pdf">Reconocer el texto (OCR)</string>
+    <string name="ocr_this_photo">Extraer el texto de esta foto</string>
+    <string name="ocr_working">Reconociendo el texto…</string>
     <string name="one_line_per_paragraph">Una línea por párrafo o viñeta</string>
     <string name="opaque_block">[Contenido que aún no se puede editar aquí. Se conserva intacto al guardar.]</string>
     <string name="open">Abrir</string>
@@ -348,6 +358,7 @@
     <string name="retake">Repetir</string>
     <string name="rotate">Girar</string>
     <string name="save">Guardar</string>
+    <string name="save_as_docx">Guardar como documento</string>
     <string name="save_as_image">Guardar como imagen</string>
     <string name="save_as_pdf">Guardar como PDF</string>
     <string name="save_as_txt">Guardar como texto</string>
@@ -364,6 +375,8 @@
     <string name="scan_name">Escaneo</string>
     <string name="scan_pages_n">%1$d páginas</string>
     <string name="scan_point_camera">Apunta la cámara al papel</string>
+    <string name="scan_recognise">Reconocer el texto</string>
+    <string name="scan_recognise_desc">El PDF tendrá texto seleccionable y buscable (en este teléfono, sin internet)</string>
     <string name="scan_saved">Escaneo guardado</string>
     <string name="scanned_page">Página escaneada</string>
     <string name="search_docs">Buscar documentos</string>
@@ -421,6 +434,7 @@
     <string name="suffix_filled">rellenado</string>
     <string name="suffix_organized">organizado</string>
     <string name="suffix_protected">protegido</string>
+    <string name="suffix_searchable">con texto</string>
     <string name="suffix_signed">firmado</string>
     <string name="suffix_unlocked">sin contraseña</string>
     <string name="support">Apoya el proyecto</string>
@@ -456,6 +470,8 @@
     <string name="tool_new_slides">Presentación</string>
     <string name="tool_new_text">Documento</string>
     <string name="tool_new_text_simple">Crear un documento</string>
+    <string name="tool_ocr">Texto de una foto</string>
+    <string name="tool_ocr_simple">Extraer texto de una foto</string>
     <string name="tool_open">Abrir</string>
     <string name="tool_open_simple">Abrir un documento</string>
     <string name="tool_organize">Organizar páginas</string>
@@ -588,10 +604,10 @@
         <item>Guardar como PDF e imprimir desde todos los editores</item>
         <item>Mis documentos con carpetas, búsqueda, favoritos, papelera y documentos protegidos</item>
         <item>Tres modos de interfaz, tareas guiadas, alto contraste, tamaño de texto y tema oscuro</item>
+        <item>Reconocimiento de texto (OCR) de fotos y PDF escaneados, y PDF escaneados con texto buscable</item>
         <item>Español, inglés e italiano</item>
     </string-array>
     <string-array name="status_pending">
-        <item>Reconocimiento de texto (OCR) y PDF con texto buscable a partir de escaneos</item>
         <item>Archivos ODT, ODS, ODP, RTF y PPT</item>
         <item>Insertar imágenes en documentos de texto y añadir/quitar filas de tablas</item>
         <item>Maquetación idéntica a Microsoft Office (la aplicación muestra su propia maquetación; el archivo conserva su formato original)</item>

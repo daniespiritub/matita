@@ -103,6 +103,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":engine-office"))
     implementation(project(":engine-pdf"))
+    implementation(project(":engine-ocr"))
 
     val bom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(bom)

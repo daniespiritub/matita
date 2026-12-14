@@ -122,6 +122,7 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
     val pages = remember { mutableStateListOf<Bitmap>() }
     var busy by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<DocRef?>(null) }
+    var recognise by remember { mutableStateOf(true) }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -200,15 +201,34 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                             }
                         }
                         Spacer(Modifier.weight(1f))
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.scan_recognise), style = MaterialTheme.typography.bodyLarge)
+                                Text(stringResource(R.string.scan_recognise_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(recognise, { recognise = it })
+                        }
                         OutlinedButton(onClick = { stage = Stage.CAMERA }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.add_another_page)) }
                         Button(enabled = pages.isNotEmpty(), onClick = {
                             busy = ctx.getString(R.string.creating_pdf)
                             scope.launch {
+                                if (recognise) busy = ctx.getString(R.string.ocr_working)
                                 runCatching {
                                     withContext(Dispatchers.IO) {
                                         val jpgs = pages.map { p -> ByteArrayOutputStream().also { p.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray() }
                                         val name = ctx.getString(R.string.scan_name) + " " + SimpleDateFormat("d MMM yyyy HH.mm", Locale.getDefault()).format(Date()) + ".pdf"
-                                        val e = vm.library.createFile("", name) { out -> PdfTools.imagesToPdf(jpgs.map { b -> { ByteArrayInputStream(b) } }, true, 0.88f, out) }
+                                        // With recognition: Tesseract writes the page images plus an invisible,
+                                        // searchable text layer. Any OCR failure falls back to an image-only PDF.
+                                        val searchable = if (!recognise) null else runCatching {
+                                            val dir = java.io.File(ctx.cacheDir, "tmp/scan-${System.nanoTime()}").apply { mkdirs() }
+                                            try {
+                                                val files = jpgs.mapIndexed { i, b -> java.io.File(dir, "p$i.jpg").also { it.writeBytes(b) } }
+                                                val pdf = java.io.File(dir, "scan.pdf")
+                                                io.matita.ocr.OcrEngine.open(ctx).use { it.searchablePdf(files, pdf, name) }
+                                                vm.library.createFile("", name) { out -> pdf.inputStream().use { it.copyTo(out) } }
+                                            } finally { dir.deleteRecursively() }
+                                        }.getOrNull()
+                                        val e = searchable ?: vm.library.createFile("", name) { out -> PdfTools.imagesToPdf(jpgs.map { b -> { ByteArrayInputStream(b) } }, true, 0.88f, out) }
                                         DocRef(e.uri, e.name, DocFormat.PDF.mime)
                                     }
                                 }.onSuccess { result = it; vm.library.recordOpened(it.uri, it.name, it.mime) }.onFailure { vm.say(friendlyError(ctx, it)) }
