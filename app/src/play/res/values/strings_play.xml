@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play flavor: no network permission, updates come from Play. -->
+<resources>
+    <string name="update_channel_missing">Updates arrive through Google Play.</string>
+    <string name="privacy_summary">Profile, settings, usage counts and documents are stored only on this phone. This version of the app has no internet permission at all.</string>
+    <string name="privacy_full">The app has no internet permission: it cannot send anything anywhere. It contains no advertising or tracking SDKs and collects no statistics. Your profile (name, age, gender) is only used on the phone to choose the first interface mode. Documents are read and written only where you choose. Cloud backup is disabled for app data. Temporary copies (for example of decrypted PDFs) are deleted when closed and, at the latest, after one day. Updates are delivered by Google Play.</string>
+</resources>

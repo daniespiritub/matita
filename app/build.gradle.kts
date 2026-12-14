@@ -16,12 +16,12 @@ fun secret(key: String, env: String): String? = signing.getProperty(key) ?: Syst
 
 android {
     namespace = "io.matita.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "io.github.daniespiritub.matita"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Overridable from the command line for release builds and update tests:
         //   ./gradlew assembleRelease -Pmatita.versionCode=2 -Pmatita.versionName=0.1.1
         versionCode = (findProperty("matita.versionCode") as String?)?.toInt() ?: 1
@@ -53,6 +53,20 @@ android {
         }
     }
 
+    // Two distributions of the same app:
+    //  github → APKs from GitHub releases, with the built-in updater (needs INTERNET
+    //           and REQUEST_INSTALL_PACKAGES, declared only in src/github).
+    //  play   → Google Play; Play delivers updates, so no updater and no network
+    //           permission at all (Play policy restricts REQUEST_INSTALL_PACKAGES).
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") { dimension = "store" }
+        create("play") {
+            dimension = "store"
+            buildConfigField("String", "UPDATE_URL", "\"\"")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -63,7 +77,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             // Debug builds test updates against a local server: adb reverse tcp:8765 tcp:8765
-            buildConfigField("String", "UPDATE_URL", "\"http://127.0.0.1:8765/update.json\"")
+            // (github flavor only; see androidComponents below).
         }
     }
 
@@ -98,6 +112,12 @@ val copyNotices by tasks.registering(Copy::class) {
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/notices"))
 tasks.named("preBuild") { dependsOn(copyNotices) }
+
+androidComponents {
+    onVariants(selector().withFlavor("store" to "github").withBuildType("debug")) { v ->
+        v.buildConfigFields.put("UPDATE_URL", com.android.build.api.variant.BuildConfigField("String", "\"http://127.0.0.1:8765/update.json\"", "local update test server"))
+    }
+}
 
 dependencies {
     implementation(project(":core"))

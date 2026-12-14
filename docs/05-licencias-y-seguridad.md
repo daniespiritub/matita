@@ -9,6 +9,7 @@ Fuente: dependencias resueltas del *runtime* de la APK release (`./gradlew :app:
 | Apache-2.0 | Apache POI, XMLBeans, Commons, Log4j API, SparseBitSet, PdfBox-Android, AndroidX/Compose/Material Icons, Kotlin, coroutines, Okio, Guava ListenableFuture, AutoValue annotations | Incluir el texto de la licencia y **los NOTICE** (hecho: `LICENSES/Apache-2.0.txt`, `THIRD_PARTY_NOTICES.md`, pantalla *Acerca de › Licencias*); indicar cambios en archivos modificados (no hay modificaciones). |
 | BSD-3-Clause | curvesapi | Conservar aviso de copyright y licencia (hecho). |
 | MIT (Bouncy Castle) | bcprov, bcpkix, bcutil | Conservar aviso (hecho). |
+| Apache-2.0 / BSD-2 / IJG / libpng / zlib | OCR: Tesseract4Android, Tesseract, Leptonica y librerías de imagen incluidas; modelos tessdata_fast | Avisos incluidos en `THIRD_PARTY_NOTICES.md` (hecho). |
 | SIL OFL 1.1 | Fuente Figtree | Incluir copyright y licencia (hecho); no vender la fuente sola; compatible con GPL al ir incrustada. |
 
 **No hay** componentes GPL, LGPL, AGPL, MPL ni licencias comerciales en la APK actual. No se incluyen fuentes, iconos ni imágenes de terceros propietarios: el icono y los gráficos son propios; los iconos de interfaz son Material Icons (Apache-2.0).

@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "io.matita.engine"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

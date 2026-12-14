@@ -1,0 +1,36 @@
+Matita is a complete, free office suite for Android: no ads, no subscriptions, no accounts and no paid features. It works offline and your documents never leave your phone.
+
+TEXT DOCUMENTS
+• Open, edit and save DOCX and TXT, keeping the file's original formatting
+• Bold, italic, colours, sizes, lists, headings, tables, header, footer and page numbers
+• Find and replace, word count, voice dictation and read aloud
+• Autosave and recovery after an unexpected close
+
+SPREADSHEETS
+• XLSX, XLS and CSV with formulas, formats, sorting, filters, several sheets and charts
+
+PRESENTATIONS
+• PPTX: text, slides, shapes, images, backgrounds and slideshow
+
+PDF
+• Read, search, highlight, comment, add text and fill in forms
+• Handwritten signature with your finger
+• Merge, split, reorder, rotate, compress and password-protect
+• Convert documents and photos to PDF
+
+SCANNER AND TEXT FROM PHOTOS
+• Automatic edge detection, perspective correction and filters
+• Offline text recognition (OCR): PDFs with searchable text
+• Extract the text from any photo of a paper
+
+FOR ALL AGES
+• Three modes: simple (large buttons, plain words), balanced and advanced
+• Step-by-step help: sign and send by WhatsApp, scan, merge PDFs, print
+• Large text, high contrast, dark theme and TalkBack support
+
+PRIVACY
+• This version has no internet permission
+• No ads, no trackers, no statistics
+• The (optional) profile stays on your phone
+
+Free software under the GPL-3.0 licence. Source code: https://github.com/daniespiritub/matita

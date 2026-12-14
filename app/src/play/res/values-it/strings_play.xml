@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play flavor: no network permission, updates come from Play. -->
+<resources>
+    <string name="update_channel_missing">Gli aggiornamenti arrivano tramite Google Play.</string>
+    <string name="privacy_summary">Profilo, impostazioni, dati d\'uso e documenti sono salvati solo su questo telefono. Questa versione dell\'app non ha alcun permesso di accesso a internet.</string>
+    <string name="privacy_full">L\'app non ha il permesso di accedere a internet: non può inviare nulla da nessuna parte. Non contiene pubblicità né SDK di tracciamento e non raccoglie statistiche. Il tuo profilo (nome, età, genere) è usato solo sul telefono per scegliere la prima modalità dell\'interfaccia. I documenti vengono letti e scritti solo dove scegli tu. Il backup nel cloud è disattivato per i dati dell\'app. Le copie temporanee (ad esempio di PDF decifrati) vengono eliminate alla chiusura e al massimo dopo un giorno. Gli aggiornamenti sono forniti da Google Play.</string>
+</resources>

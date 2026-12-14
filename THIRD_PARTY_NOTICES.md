@@ -17,6 +17,8 @@ remains under its own licence; the full licence texts are in `LICENSES/`.
 | Kotlin standard library, kotlinx.coroutines | 2.0.21 / 1.8.1 | Apache-2.0 | Copyright JetBrains s.r.o. and contributors. |
 | Okio | 3.4.0 | Apache-2.0 | Copyright Square, Inc. |
 | Guava ListenableFuture, AutoValue annotations | 1.0 / 1.6.3 | Apache-2.0 | Copyright Google LLC. |
+| Tesseract4Android (Tesseract OCR 5.5 + Leptonica, native) | 4.9.0 | Apache-2.0 (Tesseract4Android, Tesseract); BSD-2-Clause (Leptonica); IJG/BSD-style (libjpeg-turbo), libpng licence, zlib licence | Copyright Adaptech s.r.o., Google LLC and the Tesseract contributors; Dan Bloomberg (Leptonica); the libjpeg-turbo, libpng and zlib authors. |
+| tessdata_fast language models (spa, ita, eng) | 4.1 | Apache-2.0 | Copyright Google LLC / Tesseract contributors. Bundled in `engine-ocr/src/main/assets/tessdata/`. |
 | Figtree (font, variable weight) | 2.x | SIL Open Font License 1.1 | Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree). Bundled in `app/src/main/res/font/figtree.ttf`; licence in `LICENSES/OFL-1.1-Figtree.txt`. |
 
 No proprietary code, fonts or images from other office suites are included.

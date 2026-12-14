@@ -1,0 +1,1 @@
+First release: documents, spreadsheets, presentations, PDF, scanner with OCR and three interface modes.
