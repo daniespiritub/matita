@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -34,12 +36,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.RotateRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -156,12 +158,17 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
     })
 
     Scaffold(topBar = { MatitaTopBar(title, onBack = { vm.back() }) }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).wrapContentWidth().widthIn(max = 840.dp).padding(horizontal = 16.dp)) {
             if (results.isNotEmpty()) { Results(vm, results, info); return@Column }
             if (inputs.isEmpty()) {
-                Spacer(Modifier.size(24.dp))
-                Text(stringResource(R.string.choose_files_hint), style = MaterialTheme.typography.bodyLarge)
-                Button(onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp)) { Text(stringResource(R.string.choose_files)) }
+                val tool = when (kind) {
+                    PdfToolKind.MERGE -> io.matita.app.ui.home.Tool.MERGE_PDF; PdfToolKind.ORGANIZE -> io.matita.app.ui.home.Tool.ORGANIZE_PDF
+                    PdfToolKind.PROTECT -> io.matita.app.ui.home.Tool.PROTECT_PDF; PdfToolKind.UNLOCK -> io.matita.app.ui.home.Tool.UNLOCK_PDF
+                    PdfToolKind.COMPRESS -> io.matita.app.ui.home.Tool.COMPRESS_PDF; PdfToolKind.IMAGES_TO_PDF -> io.matita.app.ui.home.Tool.IMAGES_TO_PDF
+                    PdfToolKind.PDF_TO_IMAGES -> io.matita.app.ui.home.Tool.PDF_TO_IMAGES; PdfToolKind.EXTRACT_TEXT -> io.matita.app.ui.home.Tool.EXTRACT_TEXT
+                    PdfToolKind.EXTRACT_IMAGES -> io.matita.app.ui.home.Tool.EXTRACT_IMAGES; PdfToolKind.TO_PDF -> io.matita.app.ui.home.Tool.TO_PDF
+                }
+                io.matita.app.ui.common.ToolStart(tool.icon, title, stringResource(tool.hint), stringResource(R.string.choose_files), onAction = pick)
                 return@Column
             }
             when (kind) {
@@ -175,9 +182,9 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                                 headlineContent = { Text("${i + 1}. ${r.name}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                 trailingContent = {
                                     Row {
-                                        IconButton(onClick = { if (i > 0) { val x = inputs.removeAt(i); inputs.add(i - 1, x) } }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) }
-                                        IconButton(onClick = { if (i < inputs.size - 1) { val x = inputs.removeAt(i); inputs.add(i + 1, x) } }, enabled = i < inputs.size - 1) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down)) }
-                                        IconButton(onClick = { inputs.removeAt(i) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
+                                        IconButton(onClick = { if (i > 0) { val x = inputs.removeAt(i); inputs.add(i - 1, x) } }, enabled = i > 0) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.move_up)) }
+                                        IconButton(onClick = { if (i < inputs.size - 1) { val x = inputs.removeAt(i); inputs.add(i + 1, x) } }, enabled = i < inputs.size - 1) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.move_down)) }
+                                        IconButton(onClick = { inputs.removeAt(i) }) { Icon(Icons.Outlined.Close, stringResource(R.string.remove)) }
                                     }
                                 },
                             )
@@ -366,12 +373,12 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
                         }
                         Text(stringResource(R.string.page_n, p.source + 1), style = MaterialTheme.typography.labelMedium)
                         Row {
-                            IconButton(onClick = { if (i > 0) { val x = pages.removeAt(i); pages.add(i - 1, x) } }, Modifier.size(36.dp)) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) }
-                            IconButton(onClick = { pages[i] = p.copy(rotation = (p.rotation + 90) % 360) }, Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.rotate)) }
+                            IconButton(onClick = { if (i > 0) { val x = pages.removeAt(i); pages.add(i - 1, x) } }, Modifier.size(36.dp)) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.move_up)) }
+                            IconButton(onClick = { pages[i] = p.copy(rotation = (p.rotation + 90) % 360) }, Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Outlined.RotateRight, stringResource(R.string.rotate)) }
                             IconButton(onClick = { pages[i] = p.copy(deleted = !p.deleted) }, Modifier.size(36.dp)) {
-                                Icon(if (p.deleted) Icons.Filled.RestoreFromTrash else Icons.Filled.Delete, stringResource(if (p.deleted) R.string.restore else R.string.delete))
+                                Icon(if (p.deleted) Icons.Outlined.RestoreFromTrash else Icons.Outlined.Delete, stringResource(if (p.deleted) R.string.restore else R.string.delete))
                             }
-                            IconButton(onClick = { if (i < pages.size - 1) { val x = pages.removeAt(i); pages.add(i + 1, x) } }, Modifier.size(36.dp)) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down)) }
+                            IconButton(onClick = { if (i < pages.size - 1) { val x = pages.removeAt(i); pages.add(i + 1, x) } }, Modifier.size(36.dp)) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.move_down)) }
                         }
                     }
                 }

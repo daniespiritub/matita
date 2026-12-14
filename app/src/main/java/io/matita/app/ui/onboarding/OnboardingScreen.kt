@@ -18,8 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -160,7 +160,7 @@ fun AgePicker(age: Int, onAge: (Int) -> Unit) {
     val yearsLabel = stringResource(R.string.profile_years, age)
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         FilledTonalIconButton(onClick = { onAge((age - 1).coerceAtLeast(min)) }, modifier = Modifier.size(64.dp)) {
-            Icon(Icons.Filled.Remove, stringResource(R.string.profile_age_less), Modifier.size(32.dp))
+            Icon(Icons.Outlined.Remove, stringResource(R.string.profile_age_less), Modifier.size(32.dp))
         }
         Text(
             age.toString(),
@@ -169,7 +169,7 @@ fun AgePicker(age: Int, onAge: (Int) -> Unit) {
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         FilledTonalIconButton(onClick = { onAge((age + 1).coerceAtMost(max)) }, modifier = Modifier.size(64.dp)) {
-            Icon(Icons.Filled.Add, stringResource(R.string.profile_age_more), Modifier.size(32.dp))
+            Icon(Icons.Outlined.Add, stringResource(R.string.profile_age_more), Modifier.size(32.dp))
         }
     }
     Slider(

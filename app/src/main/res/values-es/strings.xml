@@ -7,6 +7,7 @@
     <string name="add_another_page">Añadir otra página</string>
     <string name="add_image">Imagen</string>
     <string name="add_more">Añadir más</string>
+    <string name="add_row">Añadir fila</string>
     <string name="add_shape">Forma</string>
     <string name="add_sheet">Añadir hoja</string>
     <string name="add_slide">Nueva diapositiva</string>
@@ -53,7 +54,6 @@
     <string name="chart_note">El gráfico se puede guardar como imagen. Todavía no se puede insertar dentro del archivo de la hoja.</string>
     <string name="chart_pie">Circular</string>
     <string name="choose_files">Elegir archivos</string>
-    <string name="choose_files_hint">Elige los archivos que quieres usar.</string>
     <string name="choose_template">Elige un estilo</string>
     <string name="clear">Borrar</string>
     <string name="clear_drawing">Volver a empezar</string>
@@ -215,8 +215,10 @@
     <string name="indexing">Preparando la búsqueda…</string>
     <string name="ink_black">Tinta negra</string>
     <string name="ink_blue">Tinta azul</string>
+    <string name="insert_picture">Insertar imagen</string>
     <string name="insert_row">Insertar fila encima</string>
     <string name="italic">Cursiva</string>
+    <string name="just_now">Hace un momento</string>
     <string name="lang_en">English</string>
     <string name="lang_es">Español</string>
     <string name="lang_it">Italiano</string>
@@ -306,6 +308,8 @@
     <string name="pdf_password_body">Este PDF está protegido. Escribe su contraseña para abrirlo.</string>
     <string name="pdf_password_title">Hace falta la contraseña</string>
     <string name="photos_name">Fotos</string>
+    <string name="picture_inserted">Imagen insertada</string>
+    <string name="picture_unreadable">No se ha podido abrir esta imagen</string>
     <string name="pin_hint">Mantén pulsada una herramienta para fijarla arriba.</string>
     <string name="pinned">Fijadas</string>
     <string name="present">Presentar</string>
@@ -347,6 +351,8 @@
     <string name="reduce_motion_desc">Las pantallas cambian sin movimiento</string>
     <string name="remove">Quitar</string>
     <string name="remove_from_recent">Quitar de recientes</string>
+    <string name="remove_row">Quitar la última fila</string>
+    <string name="remove_row_confirm">La última fila tiene texto. Se quitará del documento.</string>
     <string name="rename">Cambiar nombre</string>
     <string name="rename_sheet">Cambiar nombre de la hoja</string>
     <string name="repeat_password">Repite la contraseña</string>
@@ -438,7 +444,7 @@
     <string name="suffix_signed">firmado</string>
     <string name="suffix_unlocked">sin contraseña</string>
     <string name="support">Apoya el proyecto</string>
-    <string name="support_body">Esta aplicación es y seguirá siendo gratuita y sin anuncios. Si te ayuda, puedes apoyarla:</string>
+    <string name="support_body">Esta aplicación es y seguirá siendo gratuita y sin anuncios. Apoyarla es opcional y no cambia nada dentro de la aplicación.</string>
     <string name="support_instagram">Seguir en Instagram</string>
     <string name="support_kofi">Invítame a un café en Ko-fi</string>
     <string name="support_star">Dale una estrella en GitHub</string>
@@ -594,7 +600,7 @@
         <item>Documentos de texto: abrir, editar y guardar DOCX y TXT, conservando el contenido no tocado del archivo original</item>
         <item>Archivos .doc antiguos: importar el texto y guardar como DOCX</item>
         <item>Formato: negrita, cursiva, subrayado, tamaño, color, resaltado, alineación, listas y títulos</item>
-        <item>Tablas en documentos (texto de celdas), encabezado, pie y números de página</item>
+        <item>Tablas en documentos (texto de celdas, añadir y quitar filas), imágenes, encabezado, pie y números de página</item>
         <item>Buscar y reemplazar, recuento de palabras, deshacer/rehacer, dictado y lectura en voz alta</item>
         <item>Hojas de cálculo: XLSX, XLS y CSV con fórmulas, formatos, ordenación, filtros, varias hojas y gráficos como imagen</item>
         <item>Presentaciones: PPTX con edición de textos, diapositivas, formas, imágenes y fondos; modo presentación</item>
@@ -609,7 +615,7 @@
     </string-array>
     <string-array name="status_pending">
         <item>Archivos ODT, ODS, ODP, RTF y PPT</item>
-        <item>Insertar imágenes en documentos de texto y añadir/quitar filas de tablas</item>
+        <item>Añadir o quitar columnas de tablas y cambiar el tamaño de las imágenes en documentos de texto</item>
         <item>Maquetación idéntica a Microsoft Office (la aplicación muestra su propia maquetación; el archivo conserva su formato original)</item>
         <item>Insertar gráficos dentro del archivo XLSX</item>
         <item>Reproducir transiciones y animaciones de diapositivas (se conservan en el archivo)</item>

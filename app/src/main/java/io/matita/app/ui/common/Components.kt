@@ -19,11 +19,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,7 +71,7 @@ fun MatitaTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -
         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             if (onBack != null) IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back))
             }
         },
         actions = { actions() },
@@ -115,12 +116,12 @@ fun BigActionRow(icon: ImageVector, title: String, hint: String?, tint0: Color, 
 
 /** A set of rows on one white surface with inset hairline dividers, like a settings group. */
 @Composable
-fun ActionGroup(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>) {
+fun ActionGroup(modifier: Modifier = Modifier, dividerInset: androidx.compose.ui.unit.Dp = 84.dp, rows: List<@Composable () -> Unit>) {
     Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest, modifier = modifier.fillMaxWidth()) {
         Column {
             rows.forEachIndexed { i, row ->
                 row()
-                if (i < rows.lastIndex) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 84.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                if (i < rows.lastIndex) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = dividerInset), color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }
@@ -129,7 +130,7 @@ fun ActionGroup(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit
 /** Single action card (kept for places that show one action alone). */
 @Composable
 fun BigAction(icon: ImageVector, title: String, hint: String?, tint0: Color, onClick: () -> Unit, modifier: Modifier = Modifier) =
-    ActionGroup(modifier, listOf { BigActionRow(icon, title, hint, tint0, onClick) })
+    ActionGroup(modifier, rows = listOf { BigActionRow(icon, title, hint, tint0, onClick) })
 
 /** Quick tool in balanced/advanced grids: tinted icon square with the label underneath. */
 @Composable
@@ -244,7 +245,7 @@ fun BusyOverlay(text: String, onCancel: (() -> Unit)? = null) {
 fun LockScreen(onUnlock: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(Unit) { onUnlock() }
     Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(Icons.Filled.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(Icons.Outlined.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.size(16.dp))
         Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.size(24.dp))
@@ -285,3 +286,34 @@ fun friendlyError(ctx: android.content.Context, t: Throwable): String = ctx.getS
     is org.apache.poi.EncryptedDocumentException -> R.string.err_office_encrypted
     else -> R.string.err_generic
 })
+
+/** "5 minutes ago"-style time; under a minute it says "just now" instead of "0 minutes ago". */
+@Composable
+fun relativeTime(time: Long): String =
+    if (System.currentTimeMillis() - time in 0 until 60_000) stringResource(R.string.just_now)
+    else android.text.format.DateUtils.getRelativeTimeSpanString(time).toString()
+
+/**
+ * First state of a tool that needs a file: what the tool does, in one sentence, and
+ * the one button that starts it. Centred, never wider than a comfortable reading line.
+ */
+@Composable
+fun ToolStart(icon: ImageVector, title: String, body: String, action: String, onAction: () -> Unit, secondary: (@Composable () -> Unit)? = null) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 48.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.widthIn(max = 480.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconSquare(icon, io.matita.app.ui.theme.Brand.Neutral, 72.dp)
+            Spacer(Modifier.height(20.dp))
+            Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(8.dp))
+            Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(28.dp))
+            Button(onClick = onAction, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(action) }
+            if (secondary != null) { Spacer(Modifier.height(8.dp)); secondary() }
+        }
+    }
+}

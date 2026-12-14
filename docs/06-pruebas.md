@@ -1,4 +1,4 @@
-# 06 · Pruebas (2026-12-14)
+# 06 · Pruebas (actualizado 2026-12-14)
 
 Dispositivo: Samsung Galaxy S21 (SM-G991B), Android 15. Todas las pruebas de interfaz se hicieron **en vertical y en horizontal**, en la APK debug y en la **APK release (R8)**.
 
@@ -8,7 +8,8 @@ Dispositivo: Samsung Galaxy S21 (SM-G991B), Android 15. Todas las pruebas de int
 |---|---|---|
 | `core` · `ModePolicyTest` (límites de edad, omitir, valores configurables) | JVM | 3/3 ✅ |
 | `core` · `LibraryRepositoryTest` (nombres únicos, renombrar sigue en recientes, papelera y restaurar, búsqueda sin acentos, rutas `../` bloqueadas, recientes persistentes, *writer* que cierra el flujo) | JVM | 5/5 ✅ |
-| `engine-office` · `EnginePocTest` (DOCX/XLSX/PPTX reales: abrir, editar, guardar, reabrir; DOCX nuevo; CSV) | S21 | 5/5 ✅ |
+| `engine-office` · `EnginePocTest` (DOCX/XLSX/PPTX reales: abrir, editar, guardar, reabrir; DOCX nuevo; CSV; **imágenes y filas de tabla** insertar/borrar; **listas por estilo** desactivar/reactivar con `numId 0`) | S21 | 7/7 ✅ |
+| `engine-ocr` · `OcrEngineTest` (texto de una imagen; PDF buscable A4 con capa de texto) | S21 | 2/2 ✅ |
 | `engine-pdf` · `PdfToolsTest` (unir, reordenar, girar, proteger AES-256, contraseña errónea, quitar contraseña, imágenes→PDF, extraer imágenes, firma, texto Unicode, resaltado, comentario, compresión de foto) | S21 | 3/3 ✅ |
 
 Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con python-docx, openpyxl y python-pptx; los PDF exportados y firmados, con pypdf (texto seleccionable intacto, imagen de firma incrustada).
@@ -25,6 +26,13 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 | Guardar como PDF desde el editor | ✅ | — | — |
 | **Asistente «Firmar y enviar»** (elegir PDF con el selector del sistema → dibujar firma → colocarla → copia firmada → botones de envío) | ✅ | ✅ | ✅ |
 | Visor PDF | ✅ | ✅ | ✅ |
+| OCR: texto de una foto (carta en español), copiar/guardar | ✅ | ✅ | — |
+| Variante Play: sin permiso de Internet, textos de actualización por Play | ✅ | ✅ | ✅ |
+| DOCX: insertar imagen desde el selector, guardar, reabrir | ✅ | ✅ | ✅ |
+| DOCX: añadir fila y escribir en ella; quitar fila con texto pide confirmación | ✅ | ✅ | — |
+| DOCX: lista con estilo «List Bullet» se ve con viñetas y se puede desactivar | ✅ | ✅ | — |
+| Ajustes rediseñados, estados iniciales de herramientas, hoja con cuadrícula fina | ✅ | ✅ | — |
+| Smoke test de todas las pantallas sin cierres | ✅ | ✅ | — |
 
 ## Fallos encontrados por las pruebas y corregidos
 
@@ -38,6 +46,10 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 8. **Todas las operaciones PDF guardadas en «Mis documentos» fallaban**: PdfBox cierra el flujo y el `fsync` posterior fallaba. Corregido con un flujo protegido + test de regresión.
 9. Firma en horizontal: panel demasiado alto, trazo fuera del panel, colocación sin diseño apaisado.
 10. Bouncy Castle 1.72 con CVE → forzado a 1.80.
+11. OCR: la confianza se leía después de liberar la imagen (siempre 0) y las páginas del PDF buscable salían de 45 cm (sin DPI en el JPEG).
+12. Tras insertar una imagen el editor no se redibujaba (vista de Android reutilizada): ahora se reconstruye con el documento nuevo.
+13. Imágenes demasiado altas en horizontal: altura limitada al 60 % de la pantalla.
+14. «Hace 0 minutos» → «Hace un momento».
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

@@ -118,9 +118,10 @@ fun OcrScreen(vm: AppViewModel, initial: List<DocRef>) {
         ) {
             val t = text
             when {
-                refs.isEmpty() -> {
-                    Text(stringResource(R.string.ocr_intro), style = MaterialTheme.typography.bodyLarge)
-                    Button(onClick = { pick.launch(arrayOf("image/*")) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.ocr_choose_photos)) }
+                refs.isEmpty() -> io.matita.app.ui.common.ToolStart(
+                    io.matita.app.ui.home.Tool.OCR.icon, stringResource(R.string.tool_ocr_simple), stringResource(R.string.ocr_intro),
+                    stringResource(R.string.ocr_choose_photos), onAction = { pick.launch(arrayOf("image/*")) },
+                ) {
                     OutlinedButton(onClick = { vm.replace(Screen.Scanner()) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.tool_scan_simple)) }
                 }
                 running -> {

@@ -31,13 +31,13 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -121,7 +121,7 @@ private fun SimpleHome(vm: AppViewModel, runner: ToolRunner) {
                 io.matita.app.ui.common.ContinueCard(
                     badge = { FormatBadge(fmt) }, name = last.name,
                     // "Abierto hace 28 minutos": the relative phrase is lower-cased after the verb.
-                    supporting = stringResource(R.string.opened_ago, DateUtils.getRelativeTimeSpanString(last.lastOpened).toString().replaceFirstChar { it.lowercase() }),
+                    supporting = stringResource(R.string.opened_ago, io.matita.app.ui.common.relativeTime(last.lastOpened).replaceFirstChar { it.lowercase() }),
                     onClick = { vm.openDocument(DocRef(last.uri, last.name, last.mime)) },
                 )
             }
@@ -290,12 +290,12 @@ fun DocRow(vm: AppViewModel, doc: RecentDoc) {
         leadingContent = { FormatBadge(fmt) },
         headlineContent = { Text(doc.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
-            if (doc.lastOpened > 0) Text(DateUtils.getRelativeTimeSpanString(doc.lastOpened).toString())
+            if (doc.lastOpened > 0) Text(io.matita.app.ui.common.relativeTime(doc.lastOpened))
         },
         trailingContent = {
             Row {
                 IconButton(onClick = { vm.library.setFavorite(doc.uri, doc.name, doc.mime, !doc.favorite) }) {
-                    Icon(if (doc.favorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                    Icon(if (doc.favorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
                         stringResource(if (doc.favorite) R.string.unfavorite else R.string.favorite),
                         tint = if (doc.favorite) Brand.Amber else MaterialTheme.colorScheme.outline)
                 }

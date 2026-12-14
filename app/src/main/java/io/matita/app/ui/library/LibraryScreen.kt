@@ -32,11 +32,11 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -271,7 +271,7 @@ private fun EntryRow(e: LibEntry, onOpen: () -> Unit, onAction: (EntryAction) ->
         },
         headlineContent = { Text(e.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
-            Text(listOfNotNull(if (e.isFolder) null else humanSize(e.size), DateUtils.getRelativeTimeSpanString(e.modified).toString()).joinToString(" · "))
+            Text(listOfNotNull(if (e.isFolder) null else humanSize(e.size), io.matita.app.ui.common.relativeTime(e.modified)).joinToString(" · "))
         },
         trailingContent = {
             Box {
@@ -351,7 +351,7 @@ fun TrashScreen(vm: AppViewModel) {
                 ListItem(
                     leadingContent = { if (t.isFolder) Icon(Icons.Outlined.Folder, null, Modifier.size(44.dp)) else FormatBadge(DocFormat.fromName(t.name)) },
                     headlineContent = { Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(stringResource(R.string.deleted_ago, DateUtils.getRelativeTimeSpanString(t.deletedAt).toString())) },
+                    supportingContent = { Text(stringResource(R.string.deleted_ago, io.matita.app.ui.common.relativeTime(t.deletedAt))) },
                     trailingContent = {
                         Row {
                             TextButton(onClick = { scope.launch { repo.restore(t.id) } }) { Text(stringResource(R.string.restore)) }

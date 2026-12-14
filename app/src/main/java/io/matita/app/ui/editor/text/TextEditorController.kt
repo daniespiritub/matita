@@ -4,13 +4,18 @@ package io.matita.app.ui.editor.text
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.InputType
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.util.TypedValue
@@ -27,6 +32,7 @@ import io.matita.engine.word.Align
 import io.matita.engine.word.RunStyle
 import io.matita.engine.word.WordBlock
 import io.matita.engine.word.WordContent
+import io.matita.engine.word.WordSession
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** EditText that reports selection changes (to reset the pending style and update the toolbar). */
@@ -106,14 +112,19 @@ class TextEditorController(
     zoom: Float,
     private val labels: Labels,
 ) {
-    data class Labels(val header: String, val footer: String, val opaque: String, val body: String)
+    data class Labels(
+        val header: String, val footer: String, val opaque: String, val body: String,
+        val addRow: String = "+", val removeRow: String = "−",
+    )
 
     val dirty = MutableStateFlow(false)
+    /** A destructive step waiting for the person's confirmation (shown by the screen). */
+    val confirmRemoveRow = MutableStateFlow<(() -> Unit)?>(null)
     /** Bumped when the toolbar should re-read the current style. */
     val selectionTick = MutableStateFlow(0)
 
     private val textBlocks = mutableListOf<DocEditText>()
-    private val tableCells = mutableListOf<List<List<EditText>>>()
+    private val tableCells = mutableListOf<MutableList<List<EditText>>>()
     private val histories = HashMap<EditText, History>()
     var header: EditText? = null; private set
     var footer: EditText? = null; private set
@@ -170,7 +181,7 @@ class TextEditorController(
         et.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
         et.minLines = 3
         et.contentDescription = labels.body
-        et.setText(if (plainOnly) SpannableStringBuilder(b.paragraphs.joinToString("\n") { it.text }) else RichText.toSpannable(b.paragraphs), TextView.BufferType.EDITABLE)
+        et.setText(if (plainOnly) SpannableStringBuilder(b.paragraphs.joinToString("\n") { it.text }) else RichText.toSpannable(b.paragraphs).also { showPictures(it, b) }, TextView.BufferType.EDITABLE)
         et.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         val h = History(et) { markDirty() }
         histories[et] = h
@@ -192,34 +203,121 @@ class TextEditorController(
         return et
     }
 
-    private fun table(b: WordBlock.Table): View {
-        val t = TableLayout(context)
-        t.isStretchAllColumns = true
-        t.setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
-        val cells = b.cells.map { row ->
-            val tr = TableRow(context)
-            val fields = row.map { text ->
-                EditText(context).apply {
-                    setText(text)
-                    setTextColor(Color.BLACK)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.9f)
-                    background = GradientDrawable().apply { setColor(Color.WHITE); setStroke(1, 0xFF9E9E9E.toInt()) }
-                    setPadding((6 * dp).toInt(), (4 * dp).toInt(), (6 * dp).toInt(), (4 * dp).toInt())
-                    minHeight = (44 * dp).toInt()
-                    imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
-                    addTextChangedListener(object : TextWatcher {
-                        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                        override fun afterTextChanged(s: Editable?) { markDirty() }
-                    })
+    /** Shows the document's pictures in place of their object characters (U+FFFC). */
+    private fun showPictures(sb: SpannableStringBuilder, b: WordBlock.Text) {
+        if (original.pictures.isEmpty()) return
+        val maxW = (context.resources.displayMetrics.widthPixels - 80 * dp).toInt().coerceAtLeast(200)
+        var offset = 0
+        b.paragraphs.forEach { p ->
+            val pics = original.pictures[p.sourceIndex].orEmpty()
+            var k = 0
+            p.text.forEachIndexed { i, ch ->
+                if (ch == WordSession.PICTURE) {
+                    val d = pictureDrawable(pics.getOrNull(k++), maxW)
+                    sb.setSpan(ImageSpan(d, ImageSpan.ALIGN_BOTTOM), offset + i, offset + i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
+            offset += p.text.length + 1
+        }
+    }
+
+    private fun pictureDrawable(data: ByteArray?, maxW: Int): Drawable {
+        val bmp = data?.let { bytes ->
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            var sample = 1
+            while (o.outWidth / sample > maxW * 2) sample *= 2
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) }.getOrNull()
+        }
+        if (bmp == null) {
+            // Formats Android cannot draw (EMF/WMF): a neutral box, the picture itself is kept in the file.
+            return GradientDrawable().apply { setColor(0xFFEDEFF3.toInt()); setStroke(1, 0xFFC4C8D0.toInt()); setBounds(0, 0, maxW / 2, (64 * dp).toInt()) }
+        }
+        // As wide as it would be on the page, but never taller than ~60 % of the screen (landscape).
+        val dm = context.resources.displayMetrics
+        val maxH = (minOf(dm.widthPixels, dm.heightPixels) * 0.6f).toInt()
+        var w = minOf(maxW, (bmp.width * dp / 2).toInt().coerceAtLeast(bmp.width.coerceAtMost(maxW / 3)))
+        var h = (w.toFloat() * bmp.height / bmp.width).toInt().coerceAtLeast(1)
+        if (h > maxH) { w = (w.toFloat() * maxH / h).toInt().coerceAtLeast(1); h = maxH }
+        return BitmapDrawable(context.resources, bmp).apply { setBounds(0, 0, w, h) }
+    }
+
+    /** Where the cursor is: (text block index, paragraph index inside it). */
+    fun cursorParagraph(): Pair<Int, Int> {
+        val et = focused ?: textBlocks.firstOrNull() ?: return 0 to 0
+        val pos = et.selectionStart.coerceAtLeast(0)
+        return textBlocks.indexOf(et).coerceAtLeast(0) to et.text.subSequence(0, pos).count { it == '\n' }
+    }
+
+    /** Scrolls to the first picture after paragraph [para] of text block [block] (after an insertion). */
+    fun reveal(block: Int, para: Int) {
+        val et = textBlocks.getOrNull(block) ?: return
+        val text = et.text.toString()
+        var line = 0; var pos = 0
+        while (line < para + 1 && pos >= 0) { pos = text.indexOf('\n', pos).let { if (it < 0) -1 else it + 1 }; line++ }
+        if (pos < 0) pos = text.length
+        et.post {
+            et.requestFocus(); et.setSelection(pos.coerceIn(0, et.length()))
+            et.layout?.let { l -> root.smoothScrollTo(0, (et.top + paper.top + l.getLineTop(l.getLineForOffset(pos.coerceIn(0, et.length()))) - 80 * dp).toInt().coerceAtLeast(0)) }
+        }
+    }
+
+    private fun cell(text: String) = EditText(context).apply {
+        setText(text)
+        setTextColor(Color.BLACK)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.9f)
+        background = GradientDrawable().apply { setColor(Color.WHITE); setStroke(1, 0xFF9E9E9E.toInt()) }
+        setPadding((6 * dp).toInt(), (4 * dp).toInt(), (6 * dp).toInt(), (4 * dp).toInt())
+        minHeight = (44 * dp).toInt()
+        imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { markDirty() }
+        })
+    }
+
+    private fun table(b: WordBlock.Table): View {
+        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val t = TableLayout(context)
+        t.isStretchAllColumns = true
+        t.setPadding(0, (8 * dp).toInt(), 0, (4 * dp).toInt())
+        val cells = mutableListOf<List<EditText>>()
+        fun addRow(texts: List<String>) {
+            val tr = TableRow(context)
+            val fields = texts.map { cell(it) }
             fields.forEach { tr.addView(it, TableRow.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
             t.addView(tr)
-            fields
+            cells += fields
         }
+        b.cells.forEach { addRow(it) }
         tableCells += cells
-        return t
+        box.addView(t)
+        if (!plainOnly) {
+            val bar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+            fun button(label: String, onClick: () -> Unit) = android.widget.Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+                text = label; isAllCaps = false; setTextColor(0xFF3451D1.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                minHeight = (48 * dp).toInt()
+                setOnClickListener { onClick() }
+            }
+            val remove = button(labels.removeRow) {}
+            fun refresh() { remove.isEnabled = cells.size > 1; remove.alpha = if (cells.size > 1) 1f else 0.4f }
+            remove.setOnClickListener {
+                if (cells.size <= 1) return@setOnClickListener
+                val drop = { cells.removeAt(cells.lastIndex); t.removeViewAt(t.childCount - 1); refresh(); markDirty() }
+                if (cells.last().all { it.text.isBlank() }) drop() else confirmRemoveRow.value = drop
+            }
+            bar.addView(button(labels.addRow) {
+                addRow(List(cells.lastOrNull()?.size ?: 1) { "" })
+                refresh(); markDirty()
+                cells.last().firstOrNull()?.requestFocus()
+            })
+            bar.addView(remove)
+            refresh()
+            box.addView(bar)
+        }
+        return box
     }
 
     private fun smallField(text: String, hint: String) = EditText(context).apply {

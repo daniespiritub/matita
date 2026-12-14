@@ -34,20 +34,20 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Interests
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FormatColorFill
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Interests
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -215,12 +215,12 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                navigationIcon = { IconButton(onClick = { if (state == SaveState.DIRTY) confirmLeave = true else vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = { if (state == SaveState.DIRTY) confirmLeave = true else vm.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
-                    IconButton(onClick = { presenting = true }, enabled = s != null) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.present)) }
-                    IconButton(onClick = { scope.launch { save(false) } }, enabled = s != null && state != SaveState.SAVING) { Icon(Icons.Filled.Save, stringResource(R.string.save)) }
+                    IconButton(onClick = { presenting = true }, enabled = s != null) { Icon(Icons.Outlined.PlayArrow, stringResource(R.string.present)) }
+                    IconButton(onClick = { scope.launch { save(false) } }, enabled = s != null && state != SaveState.SAVING) { Icon(Icons.Outlined.Save, stringResource(R.string.save)) }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.notes)) }, onClick = { menu = false; dialog = "notes" })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_pdf)) }, onClick = { menu = false; exportPdf { f -> scope.launch { val e = vm.library.import("", f.name, f.inputStream()); vm.say(ctx.getString(R.string.exported_to_library, e.name)) } } })
@@ -242,23 +242,23 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                             Box(Modifier.alpha(if (enabled) 1f else 0.38f)) {
                                 io.matita.app.ui.editor.text.ToolbarButton(icon, stringResource(label), simple) { if (enabled) onClick() }
                             }
-                        b(Icons.Filled.Add, R.string.add_slide) { dialog = "layout" }
-                        b(Icons.Filled.TextFields, R.string.add_text) {
+                        b(Icons.Outlined.Add, R.string.add_slide) { dialog = "layout" }
+                        b(Icons.Outlined.TextFields, R.string.add_text) {
                             val (sw, sh) = s.size
                             selected = s.addTextBox(current, EmuBox(sw / 6, sh * 2 / 5, sw * 2 / 3, sh / 6), ""); changed()
                             editText = selected!! to ""
                         }
-                        b(Icons.Filled.Interests, R.string.add_shape) { dialog = "shape" }
-                        b(Icons.Filled.Image, R.string.add_image) { pickImage.launch("image/*") }
-                        b(Icons.Filled.FormatColorFill, R.string.background) { dialog = "bg" }
-                        b(Icons.Filled.Edit, R.string.edit_text, enabled = selected != null && view?.shapes?.firstOrNull { it.id == selected }?.kind.let { it == ShapeKind.TEXT || it == ShapeKind.SHAPE }) {
+                        b(Icons.Outlined.Interests, R.string.add_shape) { dialog = "shape" }
+                        b(Icons.Outlined.Image, R.string.add_image) { pickImage.launch("image/*") }
+                        b(Icons.Outlined.FormatColorFill, R.string.background) { dialog = "bg" }
+                        b(Icons.Outlined.Edit, R.string.edit_text, enabled = selected != null && view?.shapes?.firstOrNull { it.id == selected }?.kind.let { it == ShapeKind.TEXT || it == ShapeKind.SHAPE }) {
                             view?.shapes?.firstOrNull { it.id == selected }?.let { editText = it.id to it.paragraphs.joinToString("\n") }
                         }
-                        b(Icons.Filled.Delete, R.string.delete_element, enabled = selected != null) { s.deleteShape(current, selected!!); selected = null; changed() }
-                        b(Icons.Filled.ContentCopy, R.string.duplicate_slide) { current = s.duplicateSlide(current); changed() }
-                        b(Icons.AutoMirrored.Filled.ArrowBack, R.string.move_left, enabled = current > 0) { s.moveSlide(current, current - 1); current--; changed() }
-                        b(Icons.AutoMirrored.Filled.ArrowForward, R.string.move_right, enabled = current < s.slideCount - 1) { s.moveSlide(current, current + 1); current++; changed() }
-                        b(Icons.Filled.Close, R.string.delete_slide, enabled = s.slideCount > 1) { dialog = "deleteSlide" }
+                        b(Icons.Outlined.Delete, R.string.delete_element, enabled = selected != null) { s.deleteShape(current, selected!!); selected = null; changed() }
+                        b(Icons.Outlined.ContentCopy, R.string.duplicate_slide) { current = s.duplicateSlide(current); changed() }
+                        b(Icons.AutoMirrored.Outlined.ArrowBack, R.string.move_left, enabled = current > 0) { s.moveSlide(current, current - 1); current--; changed() }
+                        b(Icons.AutoMirrored.Outlined.ArrowForward, R.string.move_right, enabled = current < s.slideCount - 1) { s.moveSlide(current, current + 1); current++; changed() }
+                        b(Icons.Outlined.Close, R.string.delete_slide, enabled = s.slideCount > 1) { dialog = "deleteSlide" }
                     }
                 }
                 Thumbnails(s, version, current, initialRef.uri) { current = it; selected = null }
@@ -342,7 +342,7 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
     }
     askRecovery?.let { f ->
         AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.recovery_title)) },
-            text = { Text(stringResource(R.string.recovery_body, android.text.format.DateUtils.getRelativeTimeSpanString(f.lastModified()).toString())) },
+            text = { Text(stringResource(R.string.recovery_body, io.matita.app.ui.common.relativeTime(f.lastModified()))) },
             confirmButton = { Button(onClick = { askRecovery = null; scope.launch { runCatching { load(f) }.onFailure { error = it } } }) { Text(stringResource(R.string.recover)) } },
             dismissButton = { TextButton(onClick = { askRecovery = null; Recovery.clear(ctx, initialRef.uri, "pptx"); scope.launch { runCatching { load(null) }.onFailure { error = it } } }) { Text(stringResource(R.string.discard)) } })
     }
@@ -401,7 +401,7 @@ private fun Presenter(s: SlidesSession, key: String, start: Int, onExit: () -> U
                 }
             }
             Text("${i + 1} / ${s.slideCount}", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
-            IconButton(onClick = onExit, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Filled.Close, stringResource(R.string.end_presentation), tint = Color.White) }
+            IconButton(onClick = onExit, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Outlined.Close, stringResource(R.string.end_presentation), tint = Color.White) }
         }
     }
 }

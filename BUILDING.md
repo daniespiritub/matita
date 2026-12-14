@@ -3,7 +3,7 @@
 ## Requisitos
 
 - JDK 17 (probado con Temurin 17.0.20)
-- Android SDK con `platforms;android-35` y `build-tools;35.0.0`
+- Android SDK con `platforms;android-36` y `build-tools;35.0.0` o posterior
 - Android Studio Ladybug o posterior (opcional)
 - ~3 GB libres para la caché de Gradle
 
@@ -16,14 +16,15 @@ El *wrapper* descarga Gradle 8.9; AGP 8.6.1, Kotlin 2.0.21.
 echo "sdk.dir=/ruta/al/Android/Sdk" > local.properties
 
 # 2. APK de prueba (debug), una por ABI más una universal
-./gradlew :app:assembleDebug
-#    -> app/build/outputs/apk/debug/app-universal-debug.apk
+#    Variantes: "github" (con actualizador automático) y "play" (sin permiso de Internet)
+./gradlew :app:assembleGithubDebug
+#    -> app/build/outputs/apk/github/debug/app-github-universal-debug.apk
 
 # 3. Pruebas unitarias (JVM)
 ./gradlew :core:testDebugUnitTest
 
-# 4. Pruebas en dispositivo (motor Office y motor PDF)
-./gradlew :engine-office:connectedDebugAndroidTest :engine-pdf:connectedDebugAndroidTest
+# 4. Pruebas en dispositivo (motores Office, PDF y OCR)
+./gradlew :engine-office:connectedDebugAndroidTest :engine-pdf:connectedDebugAndroidTest :engine-ocr:connectedDebugAndroidTest
 ```
 
 ## Release firmada
@@ -40,8 +41,11 @@ keyPassword=...
 o definir `MATITA_KEYSTORE_FILE`, `MATITA_KEYSTORE_PASSWORD`, `MATITA_KEY_ALIAS`, `MATITA_KEY_PASSWORD`. Luego:
 
 ```bash
-./gradlew :app:assembleRelease
+./gradlew :app:assembleGithubRelease   # APK para GitHub Releases (con actualizador)
+./gradlew :app:bundlePlayRelease       # AAB para Google Play (docs/09)
 ```
+
+**Guarda una copia de seguridad del keystore y de su contraseña fuera del PC.** Si se pierde, las versiones de GitHub ya instaladas no podrán actualizarse (Android exige la misma firma) y en Google Play habrá que pedir el cambio de clave de subida.
 
 Sin firma, la release se genera sin firmar. R8 (minificación) está activado; las reglas de los motores van en `engine-*/consumer-rules.pro`.
 

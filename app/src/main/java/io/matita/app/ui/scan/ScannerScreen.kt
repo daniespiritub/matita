@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -43,9 +44,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.RotateRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -139,10 +140,13 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
             when (stage) {
                 Stage.CAMERA -> {
                     if (!granted) {
-                        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
-                            Text(stringResource(R.string.camera_permission_body), style = MaterialTheme.typography.bodyLarge)
-                            Button(onClick = { ask.launch(Manifest.permission.CAMERA) }, Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp)) { Text(stringResource(R.string.allow_camera)) }
-                            OutlinedButton(onClick = { gallery.launch("image/*") }, Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 8.dp)) { Text(stringResource(R.string.from_gallery)) }
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                            io.matita.app.ui.common.ToolStart(
+                                io.matita.app.ui.home.Tool.SCAN.icon, stringResource(R.string.tool_scan), stringResource(R.string.camera_permission_body),
+                                stringResource(R.string.allow_camera), onAction = { ask.launch(Manifest.permission.CAMERA) },
+                            ) {
+                                OutlinedButton(onClick = { gallery.launch("image/*") }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.from_gallery)) }
+                            }
                         }
                     } else CameraStage(
                         pageCount = pages.size,
@@ -179,7 +183,7 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                         IconButton(onClick = { scope.launch {
                             cropped = withContext(Dispatchers.Default) { ScanImage.rotate(cropped!!, 90) }
                             filtered = withContext(Dispatchers.Default) { ScanImage.apply(cropped!!, filter) }
-                        } }) { Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.rotate)) }
+                        } }) { Icon(Icons.AutoMirrored.Outlined.RotateRight, stringResource(R.string.rotate)) }
                     }
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { pages.add(f); stage = Stage.CAMERA }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.add_another_page)) }
@@ -195,7 +199,7 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                                 Box {
                                     Image(p.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.size(110.dp, 150.dp).background(Color.White))
                                     IconButton(onClick = { pages.removeAt(i) }, Modifier.align(Alignment.TopEnd).background(Color(0x88000000), CircleShape).size(36.dp)) {
-                                        Icon(Icons.Filled.Close, stringResource(R.string.remove), tint = Color.White)
+                                        Icon(Icons.Outlined.Close, stringResource(R.string.remove), tint = Color.White)
                                     }
                                 }
                             }
@@ -336,7 +340,7 @@ private fun CameraStage(pageCount: Int, onCaptured: (Bitmap) -> Unit, onGallery:
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     TextButton(onClick = onGallery) { Text(stringResource(R.string.from_gallery), color = Color.White) }
                     Surface(onClick = { take() }, shape = CircleShape, color = Color.White, modifier = Modifier.size(76.dp).semantics { contentDescription = ctx.getString(R.string.take_photo) }) {
-                        Box(contentAlignment = Alignment.Center) { if (capturing) CircularProgressIndicator() else Icon(Icons.Filled.PhotoCamera, null, tint = Color.Black, modifier = Modifier.size(36.dp)) }
+                        Box(contentAlignment = Alignment.Center) { if (capturing) CircularProgressIndicator() else Icon(Icons.Outlined.PhotoCamera, null, tint = Color.Black, modifier = Modifier.size(36.dp)) }
                     }
                     if (pageCount > 0) TextButton(onClick = onFinish) { Text(stringResource(R.string.finish_n, pageCount), color = Color.White) }
                     else Spacer(Modifier.size(64.dp))

@@ -45,6 +45,22 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     private var bulletNumId: BigInteger? = null
     private val styleNames: Map<String, String> by lazy { readStyleNames() }
 
+    /** Paragraph styles that carry their own numbering (e.g. Word's "List Bullet"), including inherited. */
+    private val numberedStyles: Set<String> by lazy {
+        val styles = doc.styles ?: return@lazy emptySet()
+        runCatching {
+            val list = styles.packagePart.inputStream.use { StylesDocument.Factory.parse(it) }.styles.styleList
+            val byId = list.associateBy { it.styleId }
+            fun numbered(id: String?, depth: Int = 0): Boolean {
+                val st = byId[id] ?: return false
+                val num = st.pPr?.numPr?.numId
+                if (num != null) return num.`val`.toInt() != 0
+                return depth < 10 && numbered(st.basedOn?.`val`, depth + 1)
+            }
+            list.filter { it.type == STStyleType.PARAGRAPH && numbered(it.styleId) }.map { it.styleId }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
     /** Reads the current state of the document for the editor. */
     fun read(): WordContent {
         val blocks = mutableListOf<WordBlock>()
@@ -60,16 +76,19 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             current = mutableListOf()
         }
 
+        val pictures = mutableMapOf<Int, List<ByteArray>>()
         doc.bodyElements.forEachIndexed { index, element ->
             when (element.elementType) {
                 BodyElementType.PARAGRAPH -> {
                     val p = element as XWPFParagraph
                     current += p to toModel(index, p)
+                    val pics = p.runs.flatMap { r -> r.embeddedPictures.mapNotNull { runCatching { it.pictureData.data }.getOrNull() } }
+                    if (pics.isNotEmpty()) pictures[index] = pics
                 }
                 BodyElementType.TABLE -> {
                     flush()
                     val t = element as XWPFTable
-                    val cells = t.rows.map { row -> row.tableCells.map { cellText(it) } }
+                    val cells = rowsOf(t).map { row -> row.tableCells.map { cellText(it) } }
                     tables += t to cells
                     blocks += WordBlock.Table(index, cells)
                     lastNonParagraph = t
@@ -98,6 +117,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             footer = footer?.let { headerFooterText(it, skipPageField = true) }.orEmpty(),
             hasPageNumbers = footer?.let { hasPageField(it) } ?: false,
             paragraphStyles = availableStyles(),
+            pictures = pictures,
         )
     }
 
@@ -120,6 +140,21 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         return warnings.map { SaveWarning(it.key, it.value) }
     }
 
+    /**
+     * Inserts a picture as a new paragraph after paragraph [paragraph] of text block
+     * [block] (as numbered in the last [read]). Size in points; call [read] again after.
+     */
+    fun insertPicture(block: Int, paragraph: Int, data: ByteArray, png: Boolean, widthPt: Double, heightPt: Double) {
+        val ref = textRefs[block]
+        val anchor = ref.paragraphs.getOrNull(paragraph)?.first ?: ref.paragraphs.lastOrNull()?.first
+        val p = insertParagraphAfter(anchor, ref)
+        p.alignment = ParagraphAlignment.CENTER
+        p.createRun().addPicture(java.io.ByteArrayInputStream(data),
+            if (png) org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_PNG else org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_JPEG,
+            if (png) "image.png" else "image.jpg",
+            org.apache.poi.util.Units.toEMU(widthPt), org.apache.poi.util.Units.toEMU(heightPt))
+    }
+
     fun save(out: OutputStream) {
         doc.write(out)
     }
@@ -128,7 +163,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     fun plainText(): String = doc.bodyElements.joinToString("\n") { e ->
         when (e) {
             is XWPFParagraph -> e.text
-            is XWPFTable -> e.rows.joinToString("\n") { r -> r.tableCells.joinToString("\t") { it.text } }
+            is XWPFTable -> rowsOf(e).joinToString("\n") { r -> r.tableCells.joinToString("\t") { it.text } }
             else -> ""
         }
     }
@@ -142,6 +177,8 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         val runs = mutableListOf<TextRun>()
         for (r in p.runs) {
             if (r is XWPFHyperlinkRun || r is XWPFFieldRun || isObjectRun(r)) hasObjects = true
+            val pics = r.embeddedPictures.size
+            if (pics > 0) runs += TextRun(PICTURE.toString().repeat(pics), styleOf(r))
             val text = runText(r)
             if (text.isNotEmpty()) runs += TextRun(text, styleOf(r))
         }
@@ -157,7 +194,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             },
             styleId = p.style,
             headingLevel = headingLevel(p.style),
-            isList = p.numID != null,
+            isList = p.numID.let { n -> if (n == null) p.style in numberedStyles else n != BigInteger.ZERO },
             hasObjects = hasObjects,
         )
     }
@@ -288,6 +325,13 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             writeParagraphProps(p, after)
         }
         if (before.runs == after.runs) return // byte-identical runs: nothing to do
+        // Pictures the user deleted in the editor (fewer object characters) are removed, last first.
+        var toRemove = before.text.count { it == PICTURE } - after.text.count { it == PICTURE }
+        var k = p.runs.size - 1
+        while (toRemove > 0 && k >= 0) {
+            if (p.runs[k].embeddedPictures.isNotEmpty()) { p.removeRun(k); toRemove-- }
+            k--
+        }
         val hyperlinks = p.runs.count { it is XWPFHyperlinkRun }
         val fields = p.runs.count { it is XWPFFieldRun }
         if (hyperlinks > 0) warnings.merge("hyperlink_flattened", hyperlinks, Int::plus)
@@ -317,14 +361,25 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         }
         if (m.styleId != null) p.style = m.styleId
         else if (p.ctp.isSetPPr && p.ctp.pPr.isSetPStyle) p.ctp.pPr.unsetPStyle()
-        val hasList = p.numID != null
-        if (m.isList && !hasList) p.numID = bulletNumbering()
-        if (!m.isList && hasList) p.ctp.pPr.unsetNumPr()
+        val byStyle = p.style in numberedStyles
+        // A list switched off earlier with numId 0 comes back from its style.
+        if (m.isList && byStyle && p.numID == BigInteger.ZERO) p.ctp.pPr.unsetNumPr()
+        val direct = p.numID != null && p.numID != BigInteger.ZERO
+        if (m.isList && !direct && !byStyle) p.numID = bulletNumbering()
+        if (!m.isList && direct) p.ctp.pPr.unsetNumPr()
+        // A list that comes from the paragraph style is switched off with numId 0, as Word does.
+        if (!m.isList && byStyle) {
+            val ppr = if (p.ctp.isSetPPr) p.ctp.pPr else p.ctp.addNewPPr()
+            val np = if (ppr.isSetNumPr) ppr.numPr else ppr.addNewNumPr()
+            (np.numId ?: np.addNewNumId()).`val` = BigInteger.ZERO
+        }
     }
 
     private fun writeRuns(p: XWPFParagraph, runs: List<TextRun>, base: CTRPr?, startPos: Int) {
         var pos = startPos
-        for (run in runs) {
+        for (run0 in runs) {
+            val run = run0.copy(text = run0.text.replace(PICTURE.toString(), "")) // pictures stay as their own runs
+            if (run.text.isEmpty()) continue
             val r = p.insertNewRun(pos++)
             if (base != null) r.ctr.rPr = base.copy() as CTRPr
             applyStyle(r, run.style, base)
@@ -383,14 +438,29 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     }
 
     private fun applyTable(t: XWPFTable, before: List<List<String>>, after: List<List<String>>) {
+        // Rows added in the editor copy the formatting of the last row; removed rows go from the end.
+        // Done on the XML directly (POI's row helpers keep detached copies), then re-wrapped.
+        val ct = t.ctTbl
+        while (ct.sizeOfTrArray() > after.size && ct.sizeOfTrArray() > 1) ct.removeTr(ct.sizeOfTrArray() - 1)
+        while (ct.sizeOfTrArray() < after.size && ct.sizeOfTrArray() > 0) {
+            val last = ct.getTrArray(ct.sizeOfTrArray() - 1).copy()
+            ct.addNewTr().set(last)
+        }
+        val rows = rowsOf(t)
         after.forEachIndexed { r, row ->
+            val known = r < before.size
             row.forEachIndexed { c, text ->
-                if (before.getOrNull(r)?.getOrNull(c) == text) return@forEachIndexed
-                val cell = t.getRow(r)?.getCell(c) ?: return@forEachIndexed
+                if (known && before[r].getOrNull(c) == text) return@forEachIndexed
+                val cell = rows.getOrNull(r)?.getCell(c) ?: return@forEachIndexed
                 setCellText(cell, text)
             }
+            // New rows start from a copy of the last one: clear the cells the editor left out.
+            if (!known) rows.getOrNull(r)?.tableCells?.drop(row.size)?.forEach { setCellText(it, "") }
         }
     }
+
+    /** Rows of [t] read from its XML, so rows added or removed above are always seen. */
+    private fun rowsOf(t: XWPFTable) = XWPFTable(t.ctTbl, t.body).rows
 
     private fun setCellText(cell: XWPFTableCell, text: String) {
         val lines = text.split('\n')
@@ -522,6 +592,9 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     companion object {
         /** In-paragraph line break as represented in the editor. */
         const val LINE_BREAK = ' '
+
+        /** A picture inside a paragraph, as seen by the editor (Unicode OBJECT REPLACEMENT CHARACTER). */
+        const val PICTURE = '\uFFFC'
 
         private val HIGHLIGHTS = mapOf(
             "yellow" to 0xFFFF00, "green" to 0x00FF00, "cyan" to 0x00FFFF, "magenta" to 0xFF00FF,

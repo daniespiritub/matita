@@ -4,6 +4,8 @@ package io.matita.app.ui.editor.text
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,30 +29,31 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
-import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FormatAlignCenter
-import androidx.compose.material.icons.filled.FormatAlignJustify
-import androidx.compose.material.icons.filled.FormatBold
-import androidx.compose.material.icons.filled.FormatClear
-import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material.icons.filled.FormatColorText
-import androidx.compose.material.icons.filled.FormatItalic
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.FormatStrikethrough
-import androidx.compose.material.icons.filled.FormatUnderlined
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.TextDecrease
-import androidx.compose.material.icons.filled.TextIncrease
-import androidx.compose.material.icons.filled.Title
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.FormatAlignJustify
+import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatClear
+import androidx.compose.material.icons.outlined.FormatColorFill
+import androidx.compose.material.icons.outlined.FormatColorText
+import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.FormatStrikethrough
+import androidx.compose.material.icons.outlined.FormatUnderlined
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.TextDecrease
+import androidx.compose.material.icons.outlined.TextIncrease
+import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -122,6 +125,8 @@ private class Loaded(
     val decoded: PlainText.Decoded?,
     val content: WordContent,
     val fromRecovery: Boolean,
+    /** Opened with changes not yet saved (recovered copy, or after inserting a picture). */
+    val startDirty: Boolean = fromRecovery,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -140,7 +145,9 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var state by remember { mutableStateOf(SaveState.SAVED) }
     val mutex = remember { Mutex() }
     var zoom by remember { mutableFloatStateOf(1f) }
-    val labels = TextEditorController.Labels(stringResource(R.string.header_hint), stringResource(R.string.footer_hint), stringResource(R.string.opaque_block), stringResource(R.string.doc_body))
+    val labels = TextEditorController.Labels(stringResource(R.string.header_hint), stringResource(R.string.footer_hint), stringResource(R.string.opaque_block), stringResource(R.string.doc_body),
+        stringResource(R.string.add_row), stringResource(R.string.remove_row))
+    var reveal by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     suspend fun load(fromRecovery: java.io.File?) {
         loaded = withContext(Dispatchers.IO) {
@@ -168,7 +175,43 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val controller = remember(l) { l?.let { TextEditorController(ctx, it.content, isTxt, zoom, labels) } }
     val dirty by (controller?.dirty ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsState()
     LaunchedEffect(dirty) { if (dirty && state != SaveState.SAVING) state = SaveState.DIRTY }
-    LaunchedEffect(controller) { if (l?.fromRecovery == true) controller?.dirty?.value = true }
+    LaunchedEffect(controller) {
+        if (l?.startDirty == true) controller?.dirty?.value = true
+        reveal?.let { (b, p) -> controller?.reveal(b, p); reveal = null }
+    }
+
+    fun warningText(warnings: List<io.matita.engine.word.SaveWarning>) = warnings.joinToString(" ") { w ->
+        when (w.code) {
+            "hyperlink_flattened" -> ctx.getString(R.string.warn_links, w.count)
+            "field_flattened" -> ctx.getString(R.string.warn_fields, w.count)
+            else -> ctx.getString(R.string.warn_objects, w.count)
+        }
+    }
+
+    // Insert picture: the edits so far go into the document model, the picture is added after
+    // the paragraph with the cursor, and the editor is rebuilt from the model.
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val c = controller; val data = loaded
+        if (uri == null || c == null || data?.session == null) return@rememberLauncherForActivityResult
+        val (block, para) = c.cursorParagraph()
+        scope.launch {
+            try {
+                val (content, warnings) = mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val pic = preparePicture(ctx, vm, uri) ?: error(ctx.getString(R.string.picture_unreadable))
+                        val w = data.session.apply(c.content())
+                        data.session.insertPicture(block, para, pic.bytes, pic.png, pic.widthPt, pic.heightPt)
+                        data.session.read() to w
+                    }
+                }
+                reveal = block to para + 1
+                loaded = Loaded(data.session, null, content, data.fromRecovery, startDirty = true)
+                state = SaveState.DIRTY
+                vm.say(if (warnings.isNotEmpty()) warningText(warnings) else ctx.getString(R.string.picture_inserted))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (t: Throwable) { vm.say(friendlyError(ctx, t)) }
+        }
+    }
 
     /** Writes the document; read-only sources (e.g. WhatsApp) get a copy in My documents. */
     suspend fun save(silent: Boolean): Boolean {
@@ -197,13 +240,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 }
             }
             c.markSaved(); state = SaveState.SAVED
-            if (warnings.isNotEmpty()) vm.say(warnings.joinToString(" ") { w ->
-                when (w.code) {
-                    "hyperlink_flattened" -> ctx.getString(R.string.warn_links, w.count)
-                    "field_flattened" -> ctx.getString(R.string.warn_fields, w.count)
-                    else -> ctx.getString(R.string.warn_objects, w.count)
-                }
-            }) else if (!silent) vm.say(ctx.getString(R.string.saved))
+            if (warnings.isNotEmpty()) vm.say(warningText(warnings)) else if (!silent) vm.say(ctx.getString(R.string.saved))
             true
         } catch (t: Throwable) {
             state = SaveState.DIRTY
@@ -274,17 +311,17 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 },
                 navigationIcon = {
                     IconButton(onClick = { if (state == SaveState.DIRTY) confirmLeave = true else vm.back() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
                     }
                 },
                 actions = {
                     if (controller != null) {
-                        IconButton(onClick = { controller.undo() }, enabled = tick >= 0 && controller.canUndo()) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
-                        IconButton(onClick = { controller.redo() }, enabled = tick >= 0 && controller.canRedo()) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo)) }
+                        IconButton(onClick = { controller.undo() }, enabled = tick >= 0 && controller.canUndo()) { Icon(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.undo)) }
+                        IconButton(onClick = { controller.redo() }, enabled = tick >= 0 && controller.canRedo()) { Icon(Icons.AutoMirrored.Outlined.Redo, stringResource(R.string.redo)) }
                         if (simple) FilledTonalButton(onClick = { scope.launch { save(false) } }, enabled = state != SaveState.SAVING) { Text(stringResource(R.string.save)) }
-                        else IconButton(onClick = { scope.launch { save(false) } }, enabled = state != SaveState.SAVING) { Icon(Icons.Filled.Save, stringResource(R.string.save)) }
+                        else IconButton(onClick = { scope.launch { save(false) } }, enabled = state != SaveState.SAVING) { Icon(Icons.Outlined.Save, stringResource(R.string.save)) }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                             DropdownMenu(menu, { menu = false }) {
                                 @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
                                 item(R.string.find_replace) { findOpen = true }
@@ -319,7 +356,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 },
             )
         },
-        bottomBar = { if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, onColor = { colorFor = it }) },
+        bottomBar = { if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, onColor = { colorFor = it }, onPicture = { pickPicture.launch(arrayOf("image/*")) }) },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
             when {
@@ -328,7 +365,10 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 else -> Column {
                     if (format == DocFormat.DOC && ref == null) Notice(stringResource(R.string.doc_import_note))
                     if (findOpen) FindBar(controller) { findOpen = false }
-                    AndroidView(factory = { controller.root.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } }, modifier = Modifier.fillMaxSize().imePadding())
+                    // Keyed: inserting a picture rebuilds the controller, and the new views must replace the old ones.
+                    androidx.compose.runtime.key(controller) {
+                        AndroidView(factory = { controller.root.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } }, modifier = Modifier.fillMaxSize().imePadding())
+                    }
                 }
             }
         }
@@ -338,7 +378,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
         AlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.recovery_title)) },
-            text = { Text(stringResource(R.string.recovery_body, android.text.format.DateUtils.getRelativeTimeSpanString(f.lastModified()).toString())) },
+            text = { Text(stringResource(R.string.recovery_body, io.matita.app.ui.common.relativeTime(f.lastModified()))) },
             confirmButton = { Button(onClick = { askRecovery = null; scope.launch { runCatching { load(f) }.onFailure { error = it } } }) { Text(stringResource(R.string.recover)) } },
             dismissButton = { TextButton(onClick = { askRecovery = null; Recovery.clear(ctx, initialRef.uri, ext); scope.launch { runCatching { load(null) }.onFailure { error = it } } }) { Text(stringResource(R.string.discard)) } },
         )
@@ -355,6 +395,11 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }
         },
     )
+    val removeRow by (controller?.confirmRemoveRow ?: kotlinx.coroutines.flow.MutableStateFlow(null)).collectAsState()
+    removeRow?.let { drop ->
+        io.matita.app.ui.common.ConfirmDialog(stringResource(R.string.remove_row), stringResource(R.string.remove_row_confirm), stringResource(R.string.remove),
+            onConfirm = drop, onDismiss = { controller?.confirmRemoveRow?.value = null })
+    }
     if (showCounts && controller != null) {
         val c = controller.counts()
         AlertDialog(onDismissRequest = { showCounts = false }, title = { Text(stringResource(R.string.word_count)) },
@@ -371,7 +416,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, styles: List<Pair<String, String>>, onColor: (String) -> Unit) {
+private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, styles: List<Pair<String, String>>, onColor: (String) -> Unit, onPicture: () -> Unit) {
     val st = remember(tick) { c.currentStyle() }
     val para = remember(tick) { c.currentParagraph() }
     var styleMenu by remember { mutableStateOf(false) }
@@ -379,8 +424,8 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
         Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
                 TextButton(onClick = { styleMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Filled.Title, null); Spacer(Modifier.size(4.dp))
-                    Text(styleLabel(para?.heading ?: 0)); Icon(Icons.Filled.KeyboardArrowDown, null)
+                    Icon(Icons.Outlined.Title, null); Spacer(Modifier.size(4.dp))
+                    Text(styleLabel(para?.heading ?: 0)); Icon(Icons.Outlined.KeyboardArrowDown, null)
                 }
                 DropdownMenu(styleMenu, { styleMenu = false }) {
                     val options = listOf(0 to "normal", 1 to "heading 1", 2 to "heading 2", 3 to "heading 3")
@@ -390,21 +435,22 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
                     }
                 }
             }
-            Tog(Icons.Filled.FormatBold, R.string.bold, st.bold, simple) { c.toggle(RichText.Toggle.BOLD) }
-            Tog(Icons.Filled.FormatItalic, R.string.italic, st.italic, simple) { c.toggle(RichText.Toggle.ITALIC) }
-            Tog(Icons.Filled.FormatUnderlined, R.string.underline, st.underline, simple) { c.toggle(RichText.Toggle.UNDERLINE) }
-            if (!simple) Tog(Icons.Filled.FormatStrikethrough, R.string.strike, st.strike, false) { c.toggle(RichText.Toggle.STRIKE) }
-            Btn(Icons.Filled.TextDecrease, R.string.smaller, simple) { c.growSize(-1f) }
+            Tog(Icons.Outlined.FormatBold, R.string.bold, st.bold, simple) { c.toggle(RichText.Toggle.BOLD) }
+            Tog(Icons.Outlined.FormatItalic, R.string.italic, st.italic, simple) { c.toggle(RichText.Toggle.ITALIC) }
+            Tog(Icons.Outlined.FormatUnderlined, R.string.underline, st.underline, simple) { c.toggle(RichText.Toggle.UNDERLINE) }
+            if (!simple) Tog(Icons.Outlined.FormatStrikethrough, R.string.strike, st.strike, false) { c.toggle(RichText.Toggle.STRIKE) }
+            Btn(Icons.Outlined.TextDecrease, R.string.smaller, simple) { c.growSize(-1f) }
             Text("${(st.sizePt ?: BASE_PT).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() }}", style = MaterialTheme.typography.labelLarge)
-            Btn(Icons.Filled.TextIncrease, R.string.larger, simple) { c.growSize(1f) }
-            Btn(Icons.Filled.FormatColorText, R.string.text_color, simple) { onColor("text") }
-            Btn(Icons.Filled.FormatColorFill, R.string.highlight, simple) { onColor("highlight") }
-            Tog(Icons.AutoMirrored.Filled.FormatAlignLeft, if (simple) R.string.align_left_short else R.string.align_left, para?.align == Align.START, simple) { c.setAlign(Align.START) }
-            Tog(Icons.Filled.FormatAlignCenter, R.string.align_center, para?.align == Align.CENTER, simple) { c.setAlign(Align.CENTER) }
-            Tog(Icons.AutoMirrored.Filled.FormatAlignRight, if (simple) R.string.align_right_short else R.string.align_right, para?.align == Align.END, simple) { c.setAlign(Align.END) }
-            if (!simple) Tog(Icons.Filled.FormatAlignJustify, R.string.align_justify, para?.align == Align.JUSTIFY, false) { c.setAlign(Align.JUSTIFY) }
-            Tog(Icons.AutoMirrored.Filled.FormatListBulleted, R.string.bullets, para?.list == true, simple) { c.toggleList() }
-            Btn(Icons.Filled.FormatClear, R.string.clear_format, simple) { c.clearFormatting() }
+            Btn(Icons.Outlined.TextIncrease, R.string.larger, simple) { c.growSize(1f) }
+            Btn(Icons.Outlined.FormatColorText, R.string.text_color, simple) { onColor("text") }
+            Btn(Icons.Outlined.FormatColorFill, R.string.highlight, simple) { onColor("highlight") }
+            Tog(Icons.AutoMirrored.Outlined.FormatAlignLeft, if (simple) R.string.align_left_short else R.string.align_left, para?.align == Align.START, simple) { c.setAlign(Align.START) }
+            Tog(Icons.Outlined.FormatAlignCenter, R.string.align_center, para?.align == Align.CENTER, simple) { c.setAlign(Align.CENTER) }
+            Tog(Icons.AutoMirrored.Outlined.FormatAlignRight, if (simple) R.string.align_right_short else R.string.align_right, para?.align == Align.END, simple) { c.setAlign(Align.END) }
+            if (!simple) Tog(Icons.Outlined.FormatAlignJustify, R.string.align_justify, para?.align == Align.JUSTIFY, false) { c.setAlign(Align.JUSTIFY) }
+            Tog(Icons.AutoMirrored.Outlined.FormatListBulleted, R.string.bullets, para?.list == true, simple) { c.toggleList() }
+            Btn(Icons.Outlined.Image, R.string.insert_picture, simple) { onPicture() }
+            Btn(Icons.Outlined.FormatClear, R.string.clear_format, simple) { c.clearFormatting() }
         }
     }
 }
@@ -452,9 +498,9 @@ private fun FindBar(c: TextEditorController, onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(q, { q = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.find)) })
                 Text(if (matches.isEmpty()) "0" else "${idx + 1}/${matches.size}", Modifier.padding(horizontal = 6.dp))
-                IconButton(onClick = { if (matches.isNotEmpty()) { idx = (idx - 1 + matches.size) % matches.size; c.select(matches[idx]) } }) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.previous)) }
-                IconButton(onClick = { if (matches.isNotEmpty()) { idx = (idx + 1) % matches.size; c.select(matches[idx]) } }) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.next)) }
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.close)) }
+                IconButton(onClick = { if (matches.isNotEmpty()) { idx = (idx - 1 + matches.size) % matches.size; c.select(matches[idx]) } }) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.previous)) }
+                IconButton(onClick = { if (matches.isNotEmpty()) { idx = (idx + 1) % matches.size; c.select(matches[idx]) } }) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.next)) }
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(r, { r = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.replace_with)) })
@@ -504,4 +550,24 @@ fun ErrorBox(message: String, onBack: () -> Unit) {
         Spacer(Modifier.size(16.dp))
         Button(onClick = onBack) { Text(stringResource(R.string.back)) }
     }
+}
+
+private class PreparedPicture(val bytes: ByteArray, val png: Boolean, val widthPt: Double, val heightPt: Double)
+
+/**
+ * Reads a picked picture upright, at most 1600 px on its long side (keeps documents
+ * small), sized to the text width of an A4 page (and at most one page tall).
+ */
+private fun preparePicture(ctx: android.content.Context, vm: io.matita.app.AppViewModel, uri: android.net.Uri): PreparedPicture? {
+    val bmp0 = io.matita.app.ui.ocr.decodeImage(ctx, vm, vm.io.refFor(uri), maxSide = 3200) ?: return null
+    val scale = minOf(1f, 1600f / maxOf(bmp0.width, bmp0.height))
+    val bmp = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bmp0, (bmp0.width * scale).toInt().coerceAtLeast(1), (bmp0.height * scale).toInt().coerceAtLeast(1), true).also { if (it !== bmp0) bmp0.recycle() } else bmp0
+    val png = bmp.hasAlpha()
+    val out = java.io.ByteArrayOutputStream()
+    bmp.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+    var w = minOf(451.0, bmp.width * 0.75)
+    var h = w * bmp.height / bmp.width
+    if (h > 650.0) { w *= 650.0 / h; h = 650.0 }
+    bmp.recycle()
+    return PreparedPicture(out.toByteArray(), png, w, h)
 }

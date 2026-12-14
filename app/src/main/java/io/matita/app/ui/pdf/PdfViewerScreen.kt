@@ -32,16 +32,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Comment
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.BorderColor
-import androidx.compose.material.icons.filled.Draw
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.ViewQuilt
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -157,11 +157,11 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                         doc?.let { Text(stringResource(R.string.page_x_of_y, page + 1, it.pageCount), style = MaterialTheme.typography.labelMedium) }
                     }
                 },
-                navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
-                    IconButton(onClick = { searchOpen = !searchOpen }) { Icon(Icons.Filled.Search, stringResource(R.string.find)) }
+                    IconButton(onClick = { searchOpen = !searchOpen }) { Icon(Icons.Outlined.Search, stringResource(R.string.find)) }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                         DropdownMenu(menu, { menu = false }) {
                             @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
                             item(if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
@@ -195,16 +195,16 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                         TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 56.dp).background(if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, null); Text(stringResource(label), style = MaterialTheme.typography.labelMedium) }
                         }
-                    t(Icons.Filled.Draw, R.string.sign) { vm.go(Screen.Sign(ref)) }
-                    t(Icons.Filled.BorderColor, R.string.highlight, mode == Mode.HIGHLIGHT) { mode = if (mode == Mode.HIGHLIGHT) Mode.READ else Mode.HIGHLIGHT }
-                    t(Icons.AutoMirrored.Filled.Comment, R.string.comment, mode == Mode.COMMENT) { mode = if (mode == Mode.COMMENT) Mode.READ else Mode.COMMENT }
-                    t(Icons.Filled.TextFields, R.string.add_text, mode == Mode.TEXT) { mode = if (mode == Mode.TEXT) Mode.READ else Mode.TEXT }
-                    if (!simple) t(Icons.Filled.EditNote, R.string.fill_form) { menu = false; scope.launch {
+                    t(Icons.Outlined.Draw, R.string.sign) { vm.go(Screen.Sign(ref)) }
+                    t(Icons.Outlined.BorderColor, R.string.highlight, mode == Mode.HIGHLIGHT) { mode = if (mode == Mode.HIGHLIGHT) Mode.READ else Mode.HIGHLIGHT }
+                    t(Icons.AutoMirrored.Outlined.Comment, R.string.comment, mode == Mode.COMMENT) { mode = if (mode == Mode.COMMENT) Mode.READ else Mode.COMMENT }
+                    t(Icons.Outlined.TextFields, R.string.add_text, mode == Mode.TEXT) { mode = if (mode == Mode.TEXT) Mode.READ else Mode.TEXT }
+                    if (!simple) t(Icons.Outlined.EditNote, R.string.fill_form) { menu = false; scope.launch {
                         forms = withContext(Dispatchers.IO) { runCatching { PdfTools.formFields(vm.io.open(ref), password) }.getOrDefault(emptyList()) }
                         if (forms!!.isEmpty()) { forms = null; vm.say(ctx.getString(R.string.no_form)) }
                     } }
-                    if (!simple) t(Icons.Filled.ViewQuilt, R.string.pages) { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref))) }
-                    t(Icons.AutoMirrored.Filled.VolumeUp, if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
+                    if (!simple) t(Icons.Outlined.ViewQuilt, R.string.pages) { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref))) }
+                    t(Icons.AutoMirrored.Outlined.VolumeUp, if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                         if (tts.speaking) tts.stop() else scope.launch {
                             val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password) }.getOrDefault("") }
                             if (t.isBlank()) vm.say(ctx.getString(R.string.no_text_layer)) else tts.speak(t)

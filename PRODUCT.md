@@ -26,11 +26,11 @@ The only office suite in its class that is simultaneously free of ads and paywal
 
 ## Capabilities and Constraints
 
-- Engines: Apache POI (DOCX/DOC import/TXT, XLSX/XLS/CSV, PPTX) and PdfBox-Android; Android PdfRenderer; CameraX scanner with in-house edge detection.
+- Engines: Apache POI (DOCX/DOC import/TXT, XLSX/XLS/CSV, PPTX) and PdfBox-Android; Android PdfRenderer; CameraX scanner with in-house edge detection; Tesseract (offline OCR, spa/ita/eng bundled).
 - Three interface modes share the same tools; switching modes changes presentation only. The mode is never changed automatically after first run.
 - Languages at launch: Spanish, Italian, English (all strings in resources).
-- Internet is used only for optional self-updates from the public release channel; no analytics, no data upload.
-- Not yet available (must not be implied): OCR, local AI, ODF/RTF/PPT formats, exact Office pagination, cryptographic digital signatures.
+- GitHub build: internet only for optional self-updates from the public release channel. Google Play build: no internet permission at all. No analytics, no data upload.
+- Not yet available (must not be implied): local AI, ODF/RTF/PPT formats, exact Office pagination, cryptographic digital signatures, moving/resizing pictures and table columns in DOCX.
 
 ## Brand Commitments
 

@@ -58,6 +58,11 @@ data class WordContent(
     val hasPageNumbers: Boolean,
     /** Styles the user can apply, as (styleId, display name). */
     val paragraphStyles: List<Pair<String, String>>,
+    /**
+     * Pictures shown inline, by paragraph sourceIndex, in order. In the text each
+     * picture is the object character U+FFFC ([WordSession.PICTURE]).
+     */
+    val pictures: Map<Int, List<ByteArray>> = emptyMap(),
 )
 
 /** Something that could not be kept exactly, reported to the user after saving. */

@@ -32,9 +32,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.NavigateBefore
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.outlined.NavigateBefore
+import androidx.compose.material.icons.automirrored.outlined.NavigateNext
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -171,7 +171,7 @@ private fun DrawStep(dir: File, onDone: (Bitmap) -> Unit) {
                     Surface(shape = RoundedCornerShape(12.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Image(bmp.asImageBitmap(), stringResource(R.string.saved_signature), Modifier.width(140.dp).height(70.dp).clickable { onDone(bmp) }.padding(6.dp))
-                            IconButton(onClick = { f.delete(); saved = saved - f }) { Icon(Icons.Filled.Delete, stringResource(R.string.delete)) }
+                            IconButton(onClick = { f.delete(); saved = saved - f }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                         }
                     }
                 }
@@ -269,9 +269,9 @@ private fun PlaceStep(d: PdfDoc, sig: Bitmap, onPlace: (Int, PdfRect) -> Unit) {
     val controls: @Composable () -> Unit = {
         Text(stringResource(R.string.sign_place_instruction), style = MaterialTheme.typography.titleLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (page > 0) page-- }, enabled = page > 0) { Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.previous_page)) }
+            IconButton(onClick = { if (page > 0) page-- }, enabled = page > 0) { Icon(Icons.AutoMirrored.Outlined.NavigateBefore, stringResource(R.string.previous_page)) }
             Text(stringResource(R.string.page_x_of_y, page + 1, d.pageCount), style = MaterialTheme.typography.titleMedium)
-            IconButton(onClick = { if (page < d.pageCount - 1) page++ }, enabled = page < d.pageCount - 1) { Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(R.string.next_page)) }
+            IconButton(onClick = { if (page < d.pageCount - 1) page++ }, enabled = page < d.pageCount - 1) { Icon(Icons.AutoMirrored.Outlined.NavigateNext, stringResource(R.string.next_page)) }
         }
         Text(stringResource(R.string.signature_size), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
         Slider(widthFrac, { widthFrac = it }, valueRange = 0.12f..0.7f)

@@ -7,6 +7,7 @@
     <string name="add_another_page">Add another page</string>
     <string name="add_image">Image</string>
     <string name="add_more">Add more</string>
+    <string name="add_row">Add row</string>
     <string name="add_shape">Shape</string>
     <string name="add_sheet">Add sheet</string>
     <string name="add_slide">New slide</string>
@@ -54,7 +55,6 @@
     <string name="chart_note">The chart can be saved as an image. Inserting it into the spreadsheet file is not available yet.</string>
     <string name="chart_pie">Pie</string>
     <string name="choose_files">Choose files</string>
-    <string name="choose_files_hint">Choose the files you want to use.</string>
     <string name="choose_template">Choose a style</string>
     <string name="clear">Clear</string>
     <string name="clear_drawing">Start again</string>
@@ -216,8 +216,10 @@
     <string name="indexing">Preparing search…</string>
     <string name="ink_black">Black ink</string>
     <string name="ink_blue">Blue ink</string>
+    <string name="insert_picture">Insert picture</string>
     <string name="insert_row">Insert row above</string>
     <string name="italic">Italic</string>
+    <string name="just_now">Just now</string>
     <string name="lang_en">English</string>
     <string name="lang_es">Español</string>
     <string name="lang_it">Italiano</string>
@@ -307,6 +309,8 @@
     <string name="pdf_password_body">This PDF is protected. Type its password to open it.</string>
     <string name="pdf_password_title">Password needed</string>
     <string name="photos_name">Photos</string>
+    <string name="picture_inserted">Picture inserted</string>
+    <string name="picture_unreadable">This picture could not be opened</string>
     <string name="pin_hint">Long-press a tool to pin it to the top.</string>
     <string name="pinned">Pinned</string>
     <string name="present">Present</string>
@@ -348,6 +352,8 @@
     <string name="reduce_motion_desc">Screens change without movement</string>
     <string name="remove">Remove</string>
     <string name="remove_from_recent">Remove from recent</string>
+    <string name="remove_row">Remove last row</string>
+    <string name="remove_row_confirm">The last row has text. It will be removed from the document.</string>
     <string name="rename">Rename</string>
     <string name="rename_sheet">Rename sheet</string>
     <string name="repeat_password">Repeat password</string>
@@ -439,7 +445,7 @@
     <string name="suffix_signed">signed</string>
     <string name="suffix_unlocked">unlocked</string>
     <string name="support">Support the project</string>
-    <string name="support_body">This app is and will stay free, with no ads. If it helps you, you can support it:</string>
+    <string name="support_body">This app is and will stay free, with no ads. Support is optional and changes nothing inside the app.</string>
     <string name="support_instagram">Follow on Instagram</string>
     <string name="support_kofi">Buy me a coffee on Ko-fi</string>
     <string name="support_star">Give it a star on GitHub</string>
@@ -595,7 +601,7 @@
         <item>Text documents: open, edit and save DOCX and TXT, keeping untouched content of the original file</item>
         <item>Old .doc files: import the text and save as DOCX</item>
         <item>Formatting: bold, italic, underline, size, colour, highlight, alignment, lists, headings</item>
-        <item>Tables in documents (cell text), header, footer and page numbers</item>
+        <item>Tables in documents (cell text, add and remove rows), pictures, header, footer and page numbers</item>
         <item>Find and replace, word count, undo/redo, dictation, read aloud</item>
         <item>Spreadsheets: XLSX, XLS and CSV with formulas, formats, sorting, filters, several sheets and charts as images</item>
         <item>Presentations: PPTX with editing of texts, slides, shapes, images and backgrounds; slideshow</item>
@@ -610,7 +616,7 @@
     </string-array>
     <string-array name="status_pending">
         <item>ODT, ODS, ODP, RTF and PPT files</item>
-        <item>Inserting images into text documents and adding/removing table rows</item>
+        <item>Adding or removing table columns, and resizing pictures inside text documents</item>
         <item>Exact Microsoft Office layout (the app shows its own layout; the file keeps its original formatting)</item>
         <item>Inserting charts into the XLSX file</item>
         <item>Reproducing slide transitions and animations (they are kept in the file)</item>

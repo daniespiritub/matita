@@ -34,6 +34,9 @@ Corners: 8 / 12 / 16 / 22 / 28 dp (extraSmall → extraLarge). Groups and cards 
 - **ToolTile**: icon square 56 dp + label; long-press pins (advanced mode).
 - **FormatBadge**: 48 dp, 12 dp corners, extension in labelLarge.
 - Search: filled pill on surfaceContainerHigh, no indicator line.
+- **ToolStart**: first state of a tool that needs a file (PDF tools, OCR, scanner without camera permission): neutral 72 dp icon square, headlineSmall title, one-sentence bodyLarge explanation, one full-width primary button (optional outlined secondary). Centred, max 480 dp.
+- **Settings groups**: `ActionGroup(dividerInset = 16.dp)` holding radio rows, switch rows and `LinkRow`s (neutral outlined icon, bodyLarge label, chevron or open-in-new for browser links; destructive rows in `error`). Explanations go under the group as footers (bodyMedium, onSurfaceVariant), never as loose paragraphs between controls. Slider step ticks hidden.
+- **Document "paper"** (text editor, sheet cells, slides): always white, whatever the app theme. Sheet grid lines are 1 px #DADCE0 drawn on the right/bottom edge only; the active cell gets a 2 dp primary border; selected row/column headers a 10 % primary tint.
 
 ## Layout
 16 dp side gutter; 12 dp between stacked groups; section titles titleMedium onSurfaceVariant with more space above than below. Content width capped at 720 dp (simple) and 840 dp (balanced/advanced/library) and centred on wide windows. Edge-to-edge with horizontal safe-drawing insets.

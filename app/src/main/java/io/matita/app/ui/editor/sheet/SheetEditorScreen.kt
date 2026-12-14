@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,25 +32,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
-import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FilterAlt
-import androidx.compose.material.icons.filled.FormatAlignCenter
-import androidx.compose.material.icons.filled.FormatBold
-import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material.icons.filled.FormatItalic
-import androidx.compose.material.icons.filled.Functions
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Numbers
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.TableRows
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatColorFill
+import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.Functions
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Numbers
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.TableRows
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -251,11 +252,11 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                navigationIcon = { IconButton(onClick = { if (state == SaveState.DIRTY) confirmLeave = true else vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = { if (state == SaveState.DIRTY) confirmLeave = true else vm.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
-                    IconButton(onClick = { scope.launch { save(false) } }, enabled = s != null && state != SaveState.SAVING) { Icon(Icons.Filled.Save, stringResource(R.string.save)) }
+                    IconButton(onClick = { scope.launch { save(false) } }, enabled = s != null && state != SaveState.SAVING) { Icon(Icons.Outlined.Save, stringResource(R.string.save)) }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.insert_row)) }, onClick = { menu = false; s?.insertRow(sheet, sel.top); changed() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.delete_row)) }, onClick = { menu = false; s?.deleteRow(sheet, sel.top); changed() })
@@ -309,7 +310,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                     )
                     filter?.let { f ->
                         InputChip(selected = true, onClick = { filter = null }, label = { Text(stringResource(R.string.filter_active, SheetSession.columnName(f.col), f.text)) },
-                            trailingIcon = { Icon(Icons.Filled.Close, stringResource(R.string.filter_remove)) }, modifier = Modifier.padding(horizontal = 8.dp))
+                            trailingIcon = { Icon(Icons.Outlined.Close, stringResource(R.string.filter_remove)) }, modifier = Modifier.padding(horizontal = 8.dp))
                     }
                     Grid(s, sheet, version, sel, filter, ::cell, onTap = { r, c ->
                         if (editing) commit(false)
@@ -341,7 +342,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     }
     askRecovery?.let { f ->
         AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.recovery_title)) },
-            text = { Text(stringResource(R.string.recovery_body, android.text.format.DateUtils.getRelativeTimeSpanString(f.lastModified()).toString())) },
+            text = { Text(stringResource(R.string.recovery_body, io.matita.app.ui.common.relativeTime(f.lastModified()))) },
             confirmButton = { Button(onClick = { askRecovery = null; scope.launch { runCatching { load(f) }.onFailure { error = it } } }) { Text(stringResource(R.string.recover)) } },
             dismissButton = { TextButton(onClick = { askRecovery = null; Recovery.clear(ctx, initialRef.uri, ext); scope.launch { runCatching { load(null) }.onFailure { error = it } } }) { Text(stringResource(R.string.discard)) } })
     }
@@ -378,8 +379,8 @@ private fun FormulaBar(ref: String, input: String, onInput: (String) -> Unit, on
                     keyboardActions = KeyboardActions(onDone = { onCommit() }),
                     modifier = Modifier.weight(1f).focusRequester(fr).semantics { contentDescription = ref },
                 )
-                IconButton(onClick = onCommit) { Icon(Icons.Filled.Check, stringResource(R.string.confirm)) }
-                IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, stringResource(R.string.cancel)) }
+                IconButton(onClick = onCommit) { Icon(Icons.Outlined.Check, stringResource(R.string.confirm)) }
+                IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, stringResource(R.string.cancel)) }
             }
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             if (suggestions.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -405,12 +406,14 @@ private fun Grid(s: SheetSession, sheet: Int, version: Int, sel: Sel, filter: Vi
     val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > list.layoutInfo.totalItemsCount - 15 } }
     LaunchedEffect(nearEnd) { if (nearEnd && filter == null) rowLimit += 100 }
     val line = MaterialTheme.colorScheme.outlineVariant
+    val paperLine = Color(0xFFDADCE0) // cells are always on white "paper", whatever the app theme
     LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
         stickyHeader {
             Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
                 Box(Modifier.width(44.dp).height(32.dp))
                 Row(Modifier.horizontalScroll(h)) {
-                    for (c in 0 until cols) Box(Modifier.width(widths[c]).height(32.dp).border(0.5.dp, line), contentAlignment = Alignment.Center) {
+                    for (c in 0 until cols) Box(Modifier.width(widths[c]).height(32.dp).hairlines(line)
+                        .background(if (c in sel.left..sel.right) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent), contentAlignment = Alignment.Center) {
                         Text(SheetSession.columnName(c), style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (c in sel.left..sel.right) FontWeight.Bold else FontWeight.Normal)
                     }
@@ -419,11 +422,12 @@ private fun Grid(s: SheetSession, sheet: Int, version: Int, sel: Sel, filter: Vi
         }
         itemsIndexed(rows, key = { _, r -> r }) { _, r ->
             Row {
-                Box(Modifier.width(44.dp).height(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(0.5.dp, line), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(44.dp).height(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .background(if (r in sel.top..sel.bottom) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent).hairlines(line), contentAlignment = Alignment.Center) {
                     Text((r + 1).toString(), style = MaterialTheme.typography.labelMedium, fontWeight = if (r in sel.top..sel.bottom) FontWeight.Bold else FontWeight.Normal)
                 }
                 Row(Modifier.horizontalScroll(h)) {
-                    for (c in 0 until cols) CellBox(cell(r, c), widths[c], sel.contains(r, c), sel.r1 == r && sel.c1 == c, line) { onTap(r, c) }
+                    for (c in 0 until cols) CellBox(cell(r, c), widths[c], sel.contains(r, c), sel.r1 == r && sel.c1 == c, paperLine) { onTap(r, c) }
                 }
             }
         }
@@ -438,8 +442,8 @@ private fun CellBox(v: CellView, width: Dp, inRange: Boolean, active: Boolean, l
         else -> Color.White
     }
     Box(
-        Modifier.width(width).height(40.dp).background(bg)
-            .border(if (active) 2.dp else 0.5.dp, if (active) MaterialTheme.colorScheme.primary else line)
+        Modifier.width(width).height(40.dp).background(bg).hairlines(line)
+            .then(if (active) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
             .clickable(onClick = onTap).padding(horizontal = 4.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -458,21 +462,21 @@ private fun CellBox(v: CellView, width: Dp, inRange: Boolean, active: Boolean, l
 private fun SheetToolbar(simple: Boolean, onAction: (String) -> Unit, rangeMode: Boolean, onRangeMode: () -> Unit) {
     Surface(tonalElevation = 3.dp) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(rangeMode, onRangeMode, { Text(stringResource(R.string.select_range)) }, leadingIcon = { Icon(Icons.Filled.SelectAll, null) }, modifier = Modifier.padding(horizontal = 4.dp))
+            FilterChip(rangeMode, onRangeMode, { Text(stringResource(R.string.select_range)) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, modifier = Modifier.padding(horizontal = 4.dp))
             @Composable fun b(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, action: String) =
                 io.matita.app.ui.editor.text.ToolbarButton(icon, stringResource(label), simple) { onAction(action) }
-            b(Icons.Filled.Functions, R.string.functions, "function")
-            b(Icons.Filled.FormatBold, R.string.bold, "bold")
-            b(Icons.Filled.FormatItalic, R.string.italic, "italic")
-            b(Icons.Filled.FormatColorFill, R.string.fill_color, "fill")
-            b(Icons.Filled.Numbers, R.string.number_format, "number")
-            b(Icons.AutoMirrored.Filled.FormatAlignLeft, R.string.align_left, "left")
-            b(Icons.Filled.FormatAlignCenter, R.string.align_center, "center")
-            b(Icons.AutoMirrored.Filled.FormatAlignRight, R.string.align_right, "right")
-            b(Icons.AutoMirrored.Filled.Sort, R.string.sort_asc, "sortAsc")
-            b(Icons.Filled.TableRows, R.string.sort_desc, "sortDesc")
-            b(Icons.Filled.FilterAlt, R.string.filter, "filter")
-            b(Icons.Filled.BarChart, R.string.chart, "chart")
+            b(Icons.Outlined.Functions, R.string.functions, "function")
+            b(Icons.Outlined.FormatBold, R.string.bold, "bold")
+            b(Icons.Outlined.FormatItalic, R.string.italic, "italic")
+            b(Icons.Outlined.FormatColorFill, R.string.fill_color, "fill")
+            b(Icons.Outlined.Numbers, R.string.number_format, "number")
+            b(Icons.AutoMirrored.Outlined.FormatAlignLeft, R.string.align_left, "left")
+            b(Icons.Outlined.FormatAlignCenter, R.string.align_center, "center")
+            b(Icons.AutoMirrored.Outlined.FormatAlignRight, R.string.align_right, "right")
+            b(Icons.AutoMirrored.Outlined.Sort, R.string.sort_asc, "sortAsc")
+            b(Icons.Outlined.TableRows, R.string.sort_desc, "sortDesc")
+            b(Icons.Outlined.FilterAlt, R.string.filter, "filter")
+            b(Icons.Outlined.BarChart, R.string.chart, "chart")
         }
     }
 }
@@ -484,7 +488,7 @@ private fun SheetTabs(names: List<String>, current: Int, onSelect: (Int) -> Unit
         names.forEachIndexed { i, n ->
             FilterChip(selected = i == current, onClick = { if (i == current) menu = true else onSelect(i) }, label = { Text(n) }, modifier = Modifier.padding(horizontal = 3.dp))
         }
-        IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, stringResource(R.string.add_sheet)) }
+        IconButton(onClick = onAdd) { Icon(Icons.Outlined.Add, stringResource(R.string.add_sheet)) }
         Box {
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.rename_sheet)) }, onClick = { menu = false; onRename() })
@@ -517,3 +521,9 @@ private fun FunctionDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
         confirmButton = {}, dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
+
+/** One-pixel grid lines on the right and bottom edges, so neighbouring cells never double them. */
+private fun Modifier.hairlines(color: Color) = drawBehind {
+    drawLine(color, androidx.compose.ui.geometry.Offset(size.width - 0.5f, 0f), androidx.compose.ui.geometry.Offset(size.width - 0.5f, size.height), 1f)
+    drawLine(color, androidx.compose.ui.geometry.Offset(0f, size.height - 0.5f), androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f), 1f)
+}

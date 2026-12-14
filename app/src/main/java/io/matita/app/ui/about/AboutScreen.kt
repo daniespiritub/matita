@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -70,7 +70,7 @@ fun AboutScreen(vm: AppViewModel) {
 @Composable
 private fun StatusRow(text: String, done: Boolean) {
     Row(Modifier.padding(vertical = 4.dp)) {
-        Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.Schedule, null,
+        Icon(if (done) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule, null,
             tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
         Spacer(Modifier.size(10.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium)

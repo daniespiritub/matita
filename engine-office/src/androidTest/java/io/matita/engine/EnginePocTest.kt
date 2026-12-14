@@ -165,4 +165,87 @@ class EnginePocTest {
         val rows = SheetSession.parseCsv("a;\"b;c\";\"d\"\"e\"\n1;2;3\n", ';')
         assertEquals(listOf(listOf("a", "b;c", "d\"e"), listOf("1", "2", "3")), rows)
     }
+
+    /** Pictures: insert, survive a save, show as object characters, and go away when deleted in the editor. */
+    @Test
+    fun docxPicturesAndTableRows() {
+        val bmp = android.graphics.Bitmap.createBitmap(40, 20, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.RED) }
+        val png = ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+
+        val s = WordSession.open(ByteArrayInputStream(asset("prueba.docx")))
+        s.read()
+        s.insertPicture(0, 0, png, true, 120.0, 60.0)
+        val c = s.read()
+        val withPic = c.blocks.filterIsInstance<WordBlock.Text>().first().paragraphs
+        val picPara = withPic.first { it.text.contains(WordSession.PICTURE) }
+        assertEquals(1, c.pictures[picPara.sourceIndex]?.size)
+
+        // Add two rows to the first table, fill one cell of the new last row.
+        val table = c.blocks.filterIsInstance<WordBlock.Table>().first()
+        val rows0 = table.cells.size
+        val cols = table.cells.last().size
+        val cells = table.cells + listOf(List(cols) { "" }, List(cols) { if (it == 0) "Fila nueva" else "" })
+        s.apply(c.copy(blocks = c.blocks.map { if (it === table) table.copy(cells = cells) else it }))
+        val saved = ByteArrayOutputStream().also { s.save(it) }.toByteArray()
+        s.close()
+
+        val r = WordSession.open(ByteArrayInputStream(saved))
+        val rc = r.read()
+        assertEquals(1, rc.pictures.values.sumOf { it.size })
+        val rt = rc.blocks.filterIsInstance<WordBlock.Table>().first()
+        assertEquals(rows0 + 2, rt.cells.size)
+        assertEquals("Fila nueva", rt.cells.last()[0])
+        assertEquals(table.cells[0][0], rt.cells[0][0])
+
+        // Delete the picture and one of the new rows, as the editor would.
+        val paras = rc.blocks.filterIsInstance<WordBlock.Text>().first().paragraphs.map {
+            if (it.text.contains(WordSession.PICTURE)) it.copy(runs = it.runs.map { run -> run.copy(text = run.text.replace(WordSession.PICTURE.toString(), "")) }) else it
+        }
+        val first = rc.blocks.filterIsInstance<WordBlock.Text>().first()
+        r.apply(rc.copy(blocks = rc.blocks.map { when { it === first -> WordBlock.Text(paras); it === rt -> rt.copy(cells = rt.cells.dropLast(1)); else -> it } }))
+        val saved2 = ByteArrayOutputStream().also { r.save(it) }.toByteArray()
+        r.close()
+        export("imagenes-filas.docx", saved2)
+
+        val r2 = WordSession.open(ByteArrayInputStream(saved2))
+        val c2 = r2.read()
+        assertTrue(c2.pictures.isEmpty())
+        assertEquals(rows0 + 1, c2.blocks.filterIsInstance<WordBlock.Table>().first().cells.size)
+        r2.close()
+    }
+
+    /** Lists that come from the paragraph style (Word's "List Bullet") are seen as lists and can be switched off and on. */
+    @Test
+    fun docxStyleLists() {
+        val d = org.apache.poi.xwpf.usermodel.XWPFDocument()
+        val styles = d.createStyles()
+        val numbering = d.createNumbering()
+        val abs = org.openxmlformats.schemas.wordprocessingml.x2006.main.CTAbstractNum.Factory.newInstance().apply {
+            abstractNumId = java.math.BigInteger.ONE
+            addNewLvl().apply { ilvl = java.math.BigInteger.ZERO; addNewNumFmt().`val` = org.openxmlformats.schemas.wordprocessingml.x2006.main.STNumberFormat.BULLET; addNewLvlText().`val` = "•" }
+        }
+        val numId = numbering.addNum(numbering.addAbstractNum(org.apache.poi.xwpf.usermodel.XWPFAbstractNum(abs)))
+        val st = org.openxmlformats.schemas.wordprocessingml.x2006.main.CTStyle.Factory.newInstance().apply {
+            styleId = "ListBullet"; type = org.openxmlformats.schemas.wordprocessingml.x2006.main.STStyleType.PARAGRAPH
+            addNewName().`val` = "List Bullet"
+            addNewPPr().addNewNumPr().addNewNumId().`val` = numId
+        }
+        styles.addStyle(org.apache.poi.xwpf.usermodel.XWPFStyle(st))
+        d.createParagraph().apply { style = "ListBullet"; createRun().setText("uno") }
+        d.createParagraph().apply { style = "ListBullet"; createRun().setText("dos") }
+        val bytes = ByteArrayOutputStream().also { d.write(it) }.toByteArray()
+
+        fun paras(b: ByteArray) = WordSession.open(ByteArrayInputStream(b)).use { it.read().blocks.filterIsInstance<WordBlock.Text>().first().paragraphs }
+        fun edit(b: ByteArray, f: (List<WordParagraph>) -> List<WordParagraph>): ByteArray = WordSession.open(ByteArrayInputStream(b)).use { s ->
+            val c = s.read()
+            s.apply(c.copy(blocks = c.blocks.map { if (it is WordBlock.Text) WordBlock.Text(f(it.paragraphs)) else it }))
+            ByteArrayOutputStream().also { s.save(it) }.toByteArray()
+        }
+        assertEquals(listOf(true, true), paras(bytes).map { it.isList })
+        val off = edit(bytes) { ps -> ps.mapIndexed { i, p -> if (i == 0) p.copy(isList = false) else p } }
+        assertEquals(listOf(false, true), paras(off).map { it.isList })
+        assertEquals(listOf("ListBullet", "ListBullet"), paras(off).map { it.styleId })
+        val on = edit(off) { ps -> ps.map { it.copy(isList = true) } }
+        assertEquals(listOf(true, true), paras(on).map { it.isList })
+    }
 }
