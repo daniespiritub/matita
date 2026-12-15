@@ -89,6 +89,9 @@ class PdfDoc private constructor(
         }
     }
 
+    /** Saved highlights of a page, in PDF user space. */
+    fun highlights(page: Int): List<PdfMark> = marks.getOrNull(page).orEmpty().filter { it.kind == PdfMark.Kind.HIGHLIGHT }
+
     /** A PDF rectangle as fractions (0–1) of the displayed page. */
     fun displayBox(page: Int, r: PdfRect): android.graphics.RectF {
         val (u1, v1) = fromPdf(page, r.x, r.y); val (u2, v2) = fromPdf(page, r.x + r.w, r.y + r.h)
@@ -142,7 +145,8 @@ class PdfDoc private constructor(
      * sticky notes as small yellow squares. Android's renderer skips both.
      */
     private fun drawMarks(i: Int, bmp: Bitmap) {
-        val list = marks.getOrNull(i).orEmpty()
+        // Highlights are drawn by the viewer on top (so they can be erased before saving); notes go into the bitmap.
+        val list = marks.getOrNull(i).orEmpty().filter { it.kind == PdfMark.Kind.NOTE }
         if (list.isEmpty()) return
         val canvas = android.graphics.Canvas(bmp)
         val marker = android.graphics.Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY) }

@@ -10,6 +10,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clipToBounds
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.BlendMode
@@ -112,6 +116,16 @@ import kotlin.math.roundToInt
 
 private enum class Mode { READ, HIGHLIGHT, COMMENT, TEXT }
 
+/** A highlight made but not saved yet: one rectangle per line, in PDF user space. */
+private class Draft(val page: Int, val rects: List<PdfRect>)
+
+/** What «Deshacer» can take back while highlighting. */
+private sealed interface Step {
+    class Added(val draft: Draft) : Step
+    class ErasedDraft(val draft: Draft, val at: Int) : Step
+    class ErasedSaved(val key: Pair<Int, Int>) : Step
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
@@ -129,8 +143,19 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     var menu by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var forms by remember { mutableStateOf<List<FormField>?>(null) }
-    // Highlights made but not saved yet (page, one rectangle per line): saved together with «Guardar».
-    val drafts = remember { mutableStateListOf<Pair<Int, List<PdfRect>>>() }
+    // Highlights made, and saved highlights erased, not saved yet: applied together with «Guardar».
+    val drafts = remember { mutableStateListOf<Draft>() }
+    val erased = remember { mutableStateListOf<Pair<Int, Int>>() } // (page, annotation index)
+    val history = remember { mutableStateListOf<Step>() }
+    val dirty = drafts.isNotEmpty() || erased.isNotEmpty()
+    fun clearEdits() { drafts.clear(); erased.clear(); history.clear() }
+    fun undo() {
+        when (val s = history.removeLastOrNull() ?: return) {
+            is Step.Added -> drafts.remove(s.draft)
+            is Step.ErasedDraft -> drafts.add(s.at.coerceAtMost(drafts.size), s.draft)
+            is Step.ErasedSaved -> erased.remove(s.key)
+        }
+    }
     var askLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
     val tts = rememberTts()
     val list = rememberLazyListState()
@@ -166,20 +191,30 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     }
 
     fun saveHighlights(then: () -> Unit = {}) {
-        val items = drafts.toList()
-        if (items.isEmpty()) { then(); return }
-        apply(R.string.suffix_annotated, onDone = { drafts.clear(); mode = Mode.READ; then() }) { input, out ->
-            PdfTools.highlights(input, password, items, 0xFFE066, null, out)
+        val items = drafts.map { it.page to it.rects }
+        val remove = erased.toList()
+        if (items.isEmpty() && remove.isEmpty()) { then(); return }
+        apply(R.string.suffix_annotated, onDone = { clearEdits(); mode = Mode.READ; then() }) { input, out ->
+            PdfTools.highlights(input, password, items, 0xFFE066, null, out, remove)
         }
     }
 
-    /** Runs [action] now, or first asks whether to save the highlights not saved yet. */
-    fun leaveHighlight(action: () -> Unit) { if (drafts.isEmpty()) action() else askLeave = action }
-    BackHandler(enabled = drafts.isNotEmpty()) { askLeave = { vm.back() } }
+    /** Erases the highlight under a tap: one not saved yet first, otherwise a saved one. */
+    fun eraseAt(d: PdfDoc, page: Int, u: Float, v: Float) {
+        fun hit(rects: List<PdfRect>) = rects.any { r -> d.displayBox(page, r).let { f -> u in f.left - 0.01f..f.right + 0.01f && v in f.top - 0.01f..f.bottom + 0.01f } }
+        val k = drafts.indexOfLast { it.page == page && hit(it.rects) }
+        if (k >= 0) { val dr = drafts.removeAt(k); history.add(Step.ErasedDraft(dr, k)); return }
+        val m = d.highlights(page).lastOrNull { (page to it.index) !in erased && hit(it.rects) } ?: return
+        erased.add(page to m.index); history.add(Step.ErasedSaved(page to m.index))
+    }
+
+    /** Runs [action] now, or first asks whether to save the highlighting changes not saved yet. */
+    fun leaveHighlight(action: () -> Unit) { if (!dirty) action() else askLeave = action }
+    BackHandler(enabled = dirty) { askLeave = { vm.back() } }
 
     val page by remember { derivedStateOf { list.firstVisibleItemIndex } }
     var zoom by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
+    var hOffset by remember { mutableFloatStateOf(0f) } // how far a zoomed page is moved to the left, in px
 
     Scaffold(
         topBar = {
@@ -249,12 +284,19 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
             if (mode != Mode.READ) Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(when (mode) { Mode.HIGHLIGHT -> if (isCopyFor(ref, stringResource(R.string.suffix_annotated))) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint }),
-                        Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-                    if (mode == Mode.HIGHLIGHT) {
-                        TextButton(onClick = { drafts.removeAt(drafts.lastIndex) }, enabled = drafts.isNotEmpty()) { Text(stringResource(R.string.undo)) }
-                        Button(onClick = { saveHighlights() }, enabled = drafts.isNotEmpty(), modifier = Modifier.padding(end = 8.dp)) { Text(stringResource(R.string.save)) }
+                val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (isCopyFor(ref, stringResource(R.string.suffix_annotated))) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint })
+                @Composable fun actions() {
+                    TextButton(onClick = { undo() }, enabled = history.isNotEmpty()) { Text(stringResource(R.string.undo)) }
+                    Button(onClick = { saveHighlights() }, enabled = dirty, modifier = Modifier.padding(end = 8.dp)) { Text(stringResource(R.string.save)) }
+                }
+                BoxWithConstraints {
+                    // Narrow (portrait): buttons under the hint, so the hint is not squeezed into a tall column.
+                    if (mode == Mode.HIGHLIGHT && maxWidth < 600.dp) Column {
+                        Text(hint, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { actions() }
+                    } else Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(hint, Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        if (mode == Mode.HIGHLIGHT) actions()
                     }
                 }
             }
@@ -264,22 +306,40 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                 error != null -> ErrorBox(friendlyError(error!!)) { vm.back() }
                 d == null -> Box(Modifier.fillMaxSize()) { if (!askPassword) CircularProgressIndicator(Modifier.align(Alignment.Center)) }
                 else -> BoxWithConstraints(
-                    Modifier.fillMaxSize()
-                        // Two-finger pinch to zoom; one finger keeps scrolling the pages.
+                    Modifier.fillMaxSize().clipToBounds()
+                        // Two fingers: pinch (open/close) to zoom around the fingers, and move together to scroll.
+                        // One finger scrolls when reading; while highlighting one finger marks text instead.
                         .pointerInput(mode) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 do {
                                     val e = awaitPointerEvent()
-                                    if (e.changes.size >= 2) {
-                                        val a = e.changes[0]; val b = e.changes[1]
+                                    val down = e.changes.filter { it.pressed }
+                                    val maxH = size.width * (zoom - 1f)
+                                    if (down.size == 1 && mode != Mode.HIGHLIGHT && zoom > 1f) {
+                                        // Reading: one finger also moves a zoomed page sideways (the list handles up/down).
+                                        val c = down[0]
+                                        hOffset = (hOffset - (c.position - c.previousPosition).x).coerceIn(0f, maxH)
+                                    }
+                                    if (down.size >= 2) {
+                                        val a = down[0]; val b = down[1]
                                         val prev = (a.previousPosition - b.previousPosition).getDistance()
                                         val now = (a.position - b.position).getDistance()
-                                        if (prev > 0f) zoom = (zoom * now / prev).coerceIn(1f, 4f)
                                         val centroid = (a.position + b.position) / 2f; val prevC = (a.previousPosition + b.previousPosition) / 2f
-                                        pan = if (zoom == 1f) Offset.Zero else pan + Offset((centroid - prevC).x, 0f)
-                                        // While highlighting, one finger marks text: two fingers move the pages up and down.
-                                        if (mode == Mode.HIGHLIGHT) list.dispatchRawDelta(-(centroid - prevC).y / zoom)
+                                        val z0 = zoom
+                                        val z1 = if (prev > 0f) (z0 * now / prev).coerceIn(1f, 4f) else z0
+                                        // Everything is applied right away (no delayed correction that could undo the movement).
+                                        if (z1 != z0) {
+                                            zoom = z1
+                                            val r = z1 / z0
+                                            // Keep the point between the fingers in place while zooming.
+                                            hOffset = ((hOffset + centroid.x) * r - centroid.x).coerceIn(0f, size.width * (z1 - 1f))
+                                            list.dispatchRawDelta((list.firstVisibleItemScrollOffset + centroid.y) * (r - 1f))
+                                        }
+                                        val move = centroid - prevC
+                                        hOffset = (hOffset - move.x).coerceIn(0f, size.width * (zoom - 1f))
+                                        // Reading mode scrolls up/down by itself; while highlighting the two fingers drive it.
+                                        if (mode == Mode.HIGHLIGHT) list.dispatchRawDelta(-move.y)
                                         e.changes.forEach { if (it.positionChanged()) it.consume() }
                                     }
                                 } while (e.changes.any { it.pressed })
@@ -288,17 +348,33 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                 ) {
                     val widthPx = constraints.maxWidth
                     val density = LocalDensity.current
-                    LazyColumn(state = list, userScrollEnabled = mode != Mode.HIGHLIGHT, modifier = Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = zoom; scaleY = zoom
-                        val maxPan = widthPx * (zoom - 1) / 2
-                        translationX = pan.x.coerceIn(-maxPan, maxPan)
-                    }) {
+                    // Turning the phone changes the width: start again at normal size instead of
+                    // landing on an empty corner of a zoomed page.
+                    var lastWidth by remember { mutableIntStateOf(widthPx) }
+                    LaunchedEffect(widthPx) { if (lastWidth != widthPx) { lastWidth = widthPx; zoom = 1f; hOffset = 0f } }
+                    // Pages are laid out really bigger when zoomed (no scaling of the drawing), so every part
+                    // of every page can be reached by scrolling, up/down and left/right, in any orientation.
+                    val renderStep = (kotlin.math.round(minOf(zoom, 3f) * 2f) / 2f)
+                    Box(Modifier.fillMaxSize()) {
+                    LazyColumn(state = list, userScrollEnabled = mode != Mode.HIGHLIGHT,
+                        modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+                            .width(with(density) { (widthPx * zoom).toDp() }).fillMaxHeight()
+                            .graphicsLayer { translationX = -hOffset.coerceIn(0f, widthPx * (zoom - 1f)) }) {
                         items(d.pageCount) { i ->
-                            PdfPage(d, i, (widthPx * minOf(zoom, 2f)).roundToInt(), mode, drafts.filter { it.first == i }.map { it.second },
-                                onTap = { u, v -> if (mode == Mode.COMMENT || mode == Mode.TEXT) pending = Triple(i, u, v) },
-                                onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) drafts.add(i to rects) })
+                            PdfPage(d, i, (widthPx * renderStep).roundToInt(), mode,
+                                saved = d.highlights(i).filter { (i to it.index) !in erased },
+                                drafts = drafts.filter { it.page == i }.map { it.rects },
+                                onTap = { u, v ->
+                                    when (mode) {
+                                        Mode.COMMENT, Mode.TEXT -> pending = Triple(i, u, v)
+                                        Mode.HIGHLIGHT -> eraseAt(d, i, u, v)
+                                        else -> {}
+                                    }
+                                },
+                                onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) Draft(i, rects).let { drafts.add(it); history.add(Step.Added(it)) } })
                             Spacer(Modifier.size(with(density) { 8.toDp() }))
                         }
+                    }
                     }
                 }
             }
@@ -358,7 +434,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
             confirmButton = { Button(onClick = { askLeave = null; saveHighlights(then) }) { Text(stringResource(R.string.save)) } },
             dismissButton = { Row {
                 TextButton(onClick = { askLeave = null }) { Text(stringResource(R.string.cancel)) }
-                TextButton(onClick = { askLeave = null; drafts.clear(); then() }) { Text(stringResource(R.string.discard_changes)) }
+                TextButton(onClick = { askLeave = null; clearEdits(); then() }) { Text(stringResource(R.string.discard_changes)) }
             } },
         )
     }
@@ -367,9 +443,10 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
 }
 
 @Composable
-private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, drafts: List<List<PdfRect>>, onTap: (Float, Float) -> Unit, onHighlight: (List<PdfRect>) -> Unit) {
-    var bmp by remember(d, i, widthPx) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(d, i, widthPx) { bmp = withContext(Dispatchers.IO) { runCatching { d.render(i, widthPx) }.getOrNull() } }
+private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, saved: List<io.matita.pdf.PdfMark>, drafts: List<List<PdfRect>>, onTap: (Float, Float) -> Unit, onHighlight: (List<PdfRect>) -> Unit) {
+    // Keep showing the previous picture while a sharper one is rendered after zooming.
+    var bmp by remember(d, i) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(d, i, widthPx) { withContext(Dispatchers.IO) { runCatching { d.render(i, widthPx) }.getOrNull() }?.let { bmp = it } }
     // The page's text, so the highlighter follows words and lines like a real marker.
     LaunchedEffect(d, i, mode) { if (mode == Mode.HIGHLIGHT) withContext(Dispatchers.IO) { d.loadText(i) } }
     var dragStart by remember { mutableStateOf<Offset?>(null) }
@@ -396,7 +473,11 @@ private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, drafts: List<Li
                     // A second finger means scrolling or zooming, not highlighting: drop this stroke.
                     if (e.changes.count { it.pressed } >= 2) { dragStart = null; dragNow = null; return@awaitEachGesture }
                     val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!c.pressed) { ended = started; break }
+                    if (!c.pressed) {
+                        // A tap (no drag) on a highlight erases it.
+                        if (!started) onTap(down.position.x / size.width, down.position.y / size.height)
+                        ended = started; break
+                    }
                     if (!started) {
                         if ((c.position - down.position).getDistance() < viewConfiguration.touchSlop) continue
                         started = true; dragStart = down.position
@@ -416,13 +497,15 @@ private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, drafts: List<Li
     ) {
         bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.fillMaxSize()) }
             ?: CircularProgressIndicator(Modifier.align(Alignment.Center))
-        // Highlights made but not saved yet, drawn like the saved ones.
-        if (drafts.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
-            for (r in drafts.flatten()) {
+        // Saved highlights and the ones not saved yet, painted like a marker (the text stays dark).
+        if (saved.isNotEmpty() || drafts.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
+            fun mark(r: PdfRect, color: Color) {
                 val f = d.displayBox(i, r)
-                drawRect(Color(0xFFFFE066), Offset(f.left * size.width, f.top * size.height),
+                drawRect(color, Offset(f.left * size.width, f.top * size.height),
                     androidx.compose.ui.geometry.Size(f.width() * size.width, f.height() * size.height), blendMode = BlendMode.Multiply)
             }
+            for (m in saved) for (r in m.rects) mark(r, Color(0xFF000000.toInt() or m.rgb))
+            for (r in drafts.flatten()) mark(r, Color(0xFFFFE066))
         }
         val a = dragStart; val b = dragNow
         if (a != null && b != null) {

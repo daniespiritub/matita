@@ -41,7 +41,8 @@ data class PagePlan(val sourcePage: Int, val extraRotation: Int = 0)
 data class PdfRect(val x: Float, val y: Float, val w: Float, val h: Float)
 
 /** An annotation the viewer draws over the page: a highlight or a sticky note. */
-data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val text: String?) {
+/** [index] is the annotation's position in the page's annotation list (used to remove it). */
+data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val text: String?, val index: Int = -1) {
     enum class Kind { HIGHLIGHT, NOTE }
 }
 
@@ -275,8 +276,15 @@ object PdfTools {
         highlights(input, password, listOf(page to rects), rgb, note, out)
 
     /** Several highlights (one per page/rectangle list) saved in one go. */
-    fun highlights(input: InputStream, password: String?, items: List<Pair<Int, List<PdfRect>>>, rgb: Int, note: String?, out: OutputStream) {
+    fun highlights(input: InputStream, password: String?, items: List<Pair<Int, List<PdfRect>>>, rgb: Int, note: String?, out: OutputStream,
+                   remove: List<Pair<Int, Int>> = emptyList()) {
         load(input, password).use { d ->
+            // Removals first, by (page, annotation index) as read by [marks]; highest index first per page.
+            for ((page, list) in remove.groupBy({ it.first }, { it.second })) {
+                val annots = d.getPage(page).annotations
+                for (idx in list.distinct().sortedDescending()) if (idx in annots.indices && annots[idx] is PDAnnotationTextMarkup) annots.removeAt(idx)
+                d.getPage(page).annotations = annots
+            }
             for ((page, rects) in items) {
                 if (rects.isEmpty()) continue
                 val a = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT)
@@ -301,7 +309,7 @@ object PdfTools {
      * Highlights and sticky notes of a page, in PDF user space. Android's
      * PdfRenderer does not draw annotations, so the viewer paints these itself.
      */
-    fun marks(page: PDPage): List<PdfMark> = runCatching { page.annotations }.getOrDefault(emptyList()).mapNotNull { a ->
+    fun marks(page: PDPage): List<PdfMark> = runCatching { page.annotations }.getOrDefault(emptyList()).withIndex().mapNotNull { (index, a) ->
         val rgb = a.color?.let { c -> runCatching { c.toRGB() }.getOrNull() }
         when (a) {
             is PDAnnotationTextMarkup -> {
@@ -311,10 +319,10 @@ object PdfTools {
                     val xs = (0 until 4).map { q[k * 8 + it * 2] }; val ys = (0 until 4).map { q[k * 8 + it * 2 + 1] }
                     PdfRect(xs.min(), ys.min(), xs.max() - xs.min(), ys.max() - ys.min())
                 } else listOfNotNull(a.rectangle?.let { PdfRect(it.lowerLeftX, it.lowerLeftY, it.width, it.height) })
-                PdfMark(PdfMark.Kind.HIGHLIGHT, rects, rgb ?: 0xFFFF00, a.contents)
+                PdfMark(PdfMark.Kind.HIGHLIGHT, rects, rgb ?: 0xFFFF00, a.contents, index)
             }
             is PDAnnotationText -> a.rectangle?.let { r ->
-                PdfMark(PdfMark.Kind.NOTE, listOf(PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)), rgb ?: 0xFFD54F, a.contents)
+                PdfMark(PdfMark.Kind.NOTE, listOf(PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)), rgb ?: 0xFFD54F, a.contents, index)
             }
             else -> null
         }

@@ -85,6 +85,13 @@ class PdfToolsTest {
             assertEquals(PdfRect(72f, 695f, 200f, 18f), hlMark.rects.single())
             assertEquals(PdfMark.Kind.NOTE, PdfTools.marks(d.getPage(0)).single().kind)
         }
+        // Remove the saved highlight and add a new one in the same save.
+        val idx = PdfTools.load(s(cm)).use { PdfTools.marks(it.getPage(1)).single().index }
+        val edited = PdfTools.toBytes { PdfTools.highlights(s(cm), null, listOf(1 to listOf(PdfRect(72f, 600f, 100f, 18f))), 0xFFFF00, null, it, remove = listOf(1 to idx)) }
+        PdfTools.load(s(edited)).use { d ->
+            assertEquals(PdfRect(72f, 600f, 100f, 18f), PdfTools.marks(d.getPage(1)).single().rects.single())
+            assertEquals(1, d.getPage(0).annotations.size) // the note is untouched
+        }
         // Photo-like content (noise) to exercise compression realistically.
         val rnd = java.util.Random(1)
         val noisy = Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888)
