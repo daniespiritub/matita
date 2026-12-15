@@ -247,6 +247,7 @@
     <string name="mode_balanced_desc">Common tools, recent files and search</string>
     <string name="mode_comment_hint">Tap where you want to leave a note.</string>
     <string name="mode_highlight_hint">Drag your finger over the area to highlight. A highlighted copy will be saved.</string>
+    <string name="mode_highlight_hint_here">Drag your finger over the area to highlight. It is saved in this copy; your original file is not changed.</string>
     <string name="mode_simple">Simple</string>
     <string name="mode_simple_desc">Large buttons, few options at a time, plain words</string>
     <string name="mode_text_hint">Tap where you want to write. This adds new text; it does not change text already in the PDF.</string>
@@ -374,6 +375,7 @@
     <string name="saved">Saved</string>
     <string name="saved_as_copy">This file could not be changed where it is, so a copy was saved in My documents: %1$s</string>
     <string name="saved_copy_named">Saved as a new copy: %1$s</string>
+    <string name="saved_into">Saved in %1$s</string>
     <string name="saved_signature">Saved signature</string>
     <string name="saved_signatures">Use a saved signature</string>
     <string name="saving_signed">Saving the signed copy…</string>

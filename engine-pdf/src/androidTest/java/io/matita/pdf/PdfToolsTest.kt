@@ -65,6 +65,12 @@ class PdfToolsTest {
         PdfTools.load(s(cm)).use { d ->
             assertEquals(1, d.getPage(1).annotations.size)
             assertEquals("Revisar", d.getPage(0).annotations.first().contents)
+            // The viewer draws these itself (PdfRenderer skips annotations): read them back.
+            val hlMark = PdfTools.marks(d.getPage(1)).single()
+            assertEquals(PdfMark.Kind.HIGHLIGHT, hlMark.kind)
+            assertEquals(0xFFFF00, hlMark.rgb)
+            assertEquals(PdfRect(72f, 695f, 200f, 18f), hlMark.rects.single())
+            assertEquals(PdfMark.Kind.NOTE, PdfTools.marks(d.getPage(0)).single().kind)
         }
         // Photo-like content (noise) to exercise compression realistically.
         val rnd = java.util.Random(1)

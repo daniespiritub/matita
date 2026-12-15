@@ -40,6 +40,11 @@ data class PagePlan(val sourcePage: Int, val extraRotation: Int = 0)
 /** A rectangle in PDF user space (points, origin bottom-left). */
 data class PdfRect(val x: Float, val y: Float, val w: Float, val h: Float)
 
+/** An annotation the viewer draws over the page: a highlight or a sticky note. */
+data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val text: String?) {
+    enum class Kind { HIGHLIGHT, NOTE }
+}
+
 data class FormField(val name: String, val kind: Kind, val value: String, val readOnly: Boolean) {
     enum class Kind { TEXT, CHECKBOX, OTHER }
 }
@@ -280,6 +285,29 @@ object PdfTools {
             a.constructAppearances(d)
             p.annotations.add(a)
             d.save(out)
+        }
+    }
+
+    /**
+     * Highlights and sticky notes of a page, in PDF user space. Android's
+     * PdfRenderer does not draw annotations, so the viewer paints these itself.
+     */
+    fun marks(page: PDPage): List<PdfMark> = runCatching { page.annotations }.getOrDefault(emptyList()).mapNotNull { a ->
+        val rgb = a.color?.let { c -> runCatching { c.toRGB() }.getOrNull() }
+        when (a) {
+            is PDAnnotationTextMarkup -> {
+                if (a.subtype != PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT) return@mapNotNull null
+                val q = a.quadPoints
+                val rects = if (q != null && q.size >= 8) (0 until q.size / 8).map { k ->
+                    val xs = (0 until 4).map { q[k * 8 + it * 2] }; val ys = (0 until 4).map { q[k * 8 + it * 2 + 1] }
+                    PdfRect(xs.min(), ys.min(), xs.max() - xs.min(), ys.max() - ys.min())
+                } else listOfNotNull(a.rectangle?.let { PdfRect(it.lowerLeftX, it.lowerLeftY, it.width, it.height) })
+                PdfMark(PdfMark.Kind.HIGHLIGHT, rects, rgb ?: 0xFFFF00, a.contents)
+            }
+            is PDAnnotationText -> a.rectangle?.let { r ->
+                PdfMark(PdfMark.Kind.NOTE, listOf(PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)), rgb ?: 0xFFD54F, a.contents)
+            }
+            else -> null
         }
     }
 

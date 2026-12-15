@@ -246,6 +246,7 @@
     <string name="mode_balanced_desc">Herramientas habituales, recientes y buscador</string>
     <string name="mode_comment_hint">Toca donde quieras dejar una nota.</string>
     <string name="mode_highlight_hint">Arrastra el dedo sobre la zona a resaltar. Se guardará una copia resaltada.</string>
+    <string name="mode_highlight_hint_here">Arrastra el dedo sobre la zona a resaltar. Se guarda en esta copia; tu archivo original no cambia.</string>
     <string name="mode_simple">Sencillo</string>
     <string name="mode_simple_desc">Botones grandes, pocas opciones a la vez, palabras sencillas</string>
     <string name="mode_text_hint">Toca donde quieras escribir. Esto añade texto nuevo; no modifica el texto que ya tiene el PDF.</string>
@@ -373,6 +374,7 @@
     <string name="saved">Guardado</string>
     <string name="saved_as_copy">Este archivo no se podía modificar donde está, así que se guardó una copia en Mis documentos: %1$s</string>
     <string name="saved_copy_named">Guardado como copia nueva: %1$s</string>
+    <string name="saved_into">Guardado en %1$s</string>
     <string name="saved_signature">Firma guardada</string>
     <string name="saved_signatures">Usar una firma guardada</string>
     <string name="saving_signed">Guardando la copia firmada…</string>

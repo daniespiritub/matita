@@ -50,6 +50,8 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 12. Tras insertar una imagen el editor no se redibujaba (vista de Android reutilizada): ahora se reconstruye con el documento nuevo.
 13. Imágenes demasiado altas en horizontal: altura limitada al 60 % de la pantalla.
 14. «Hace 0 minutos» → «Hace un momento».
+15. Cada resaltado o comentario en un PDF creaba un archivo nuevo («(anotado) (2)», «(anotado) (anotado)»…). Ahora el primero crea la copia y los siguientes se guardan en esa misma copia; el original sigue sin tocarse. Probado en el S21 en vertical y horizontal.
+16. Los resaltados y notas guardados no se veían en el visor de Matita (el `PdfRenderer` de Android no dibuja anotaciones), aunque sí en Adobe o Chrome. Ahora el visor los lee con PdfBox y los pinta encima de la página. Test: `PdfToolsTest` comprueba que se leen de vuelta.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

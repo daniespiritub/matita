@@ -65,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,21 +126,31 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     val tts = rememberTts()
     val list = rememberLazyListState()
 
-    LaunchedEffect(ref, password) {
-        doc?.close(); doc = null
+    var revision by remember { mutableIntStateOf(0) } // bumped when the open copy is changed in place
+    LaunchedEffect(ref, password, revision) {
+        // On an in-place reload keep the old pages on screen (and the scroll position) until the new ones are ready.
+        if (revision == 0) { doc?.close(); doc = null }
         try {
-            doc = withContext(Dispatchers.IO) { PdfDoc.open(vm.io, ref, password) }
+            val fresh = withContext(Dispatchers.IO) { PdfDoc.open(vm.io, ref, password) }
+            doc?.close(); doc = fresh
         } catch (e: NeedsPasswordException) {
             wrongPassword = password != null; askPassword = true
         } catch (t: Throwable) { error = t }
     }
     DisposableEffect(Unit) { onDispose { doc?.close() } }
 
-    /** Applies a change and opens the resulting copy. */
+    /**
+     * Applies a change. The first change makes a copy and opens it; later ones
+     * of the same kind go into that copy, which is reloaded at the same page.
+     */
     fun apply(suffix: Int, op: (java.io.InputStream, java.io.OutputStream) -> Unit) = scope.launch {
         busy = ctx.getString(R.string.working)
-        runCatching { pdfCopy(vm, ref, ctx.getString(suffix), op) }
-            .onSuccess { vm.say(ctx.getString(R.string.saved_copy_named, it.name)); vm.replace(Screen.Editor(it)); vm.library.recordOpened(it.uri, it.name, it.mime) }
+        runCatching { pdfEdit(vm, ref, ctx.getString(suffix), op) }
+            .onSuccess { (out, inPlace) ->
+                vm.library.recordOpened(out.uri, out.name, out.mime)
+                if (inPlace) { vm.say(ctx.getString(R.string.saved_into, out.name)); revision++ }
+                else { vm.say(ctx.getString(R.string.saved_copy_named, out.name)); vm.replace(Screen.Editor(out)) }
+            }
             .onFailure { vm.say(friendlyError(ctx, it)) }
         busy = null
     }
@@ -216,7 +227,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
             if (mode != Mode.READ) Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(when (mode) { Mode.HIGHLIGHT -> R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint }),
+                Text(stringResource(when (mode) { Mode.HIGHLIGHT -> if (isCopyFor(ref, stringResource(R.string.suffix_annotated))) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint }),
                     Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
             }
             if (searchOpen) PdfSearch(vm, ref, password) { p -> scope.launch { list.animateScrollToItem(p) } }
