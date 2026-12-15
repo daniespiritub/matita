@@ -54,6 +54,7 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 16. Los resaltados y notas guardados no se veían en el visor de Matita (el `PdfRenderer` de Android no dibuja anotaciones), aunque sí en Adobe o Chrome. Ahora el visor los lee con PdfBox y los pinta encima de la página. Test: `PdfToolsTest` comprueba que se leen de vuelta.
 17. Resaltar en PDF obligaba a dibujar un recuadro. Ahora sigue el texto como un resaltador: desde donde empieza el dedo hasta donde termina, en orden de lectura, ajustado a palabras completas y con un rectángulo por línea (se ve mientras arrastras). En páginas sin texto (escaneos) sigue funcionando el recuadro. Test: `PdfToolsTest.glyphsFollowText`.
 18. Cada resaltado se guardaba nada más soltar el dedo. Ahora los resaltados quedan pendientes en pantalla, con «Deshacer» y «Guardar»; se guardan todos juntos al pulsar «Guardar», y si sales o cambias de herramienta sin guardar, Matita pregunta (Guardar / No guardar / Cancelar). Probado en el S21.
+19. En modo resaltar no se podía bajar por la hoja (un dedo resalta). Ahora dos dedos desplazan la hoja (y hacen zoom) sin resaltar nada; fuera de ese modo un dedo sigue desplazando como siempre. Probado en el S21 con un gesto real de dos dedos.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

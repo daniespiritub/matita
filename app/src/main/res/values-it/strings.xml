@@ -245,8 +245,8 @@
     <string name="mode_balanced">Equilibrata</string>
     <string name="mode_balanced_desc">Strumenti comuni, file recenti e ricerca</string>
     <string name="mode_comment_hint">Tocca dove vuoi lasciare una nota.</string>
-    <string name="mode_highlight_hint">Trascina il dito sul testo da evidenziare e tocca Salva quando hai finito. Verrà salvata una copia evidenziata.</string>
-    <string name="mode_highlight_hint_here">Trascina il dito sul testo da evidenziare e tocca Salva quando hai finito. Viene salvato in questa copia; il file originale non cambia.</string>
+    <string name="mode_highlight_hint">Trascina il dito sul testo da evidenziare e tocca Salva quando hai finito. Per scorrere usa due dita. Verrà salvata una copia evidenziata.</string>
+    <string name="mode_highlight_hint_here">Trascina il dito sul testo da evidenziare e tocca Salva quando hai finito. Per scorrere usa due dita. Viene salvato in questa copia; il file originale non cambia.</string>
     <string name="mode_simple">Semplice</string>
     <string name="mode_simple_desc">Pulsanti grandi, poche opzioni alla volta, parole semplici</string>
     <string name="mode_text_hint">Tocca dove vuoi scrivere. Aggiunge testo nuovo; non modifica il testo già presente nel PDF.</string>

@@ -245,8 +245,8 @@
     <string name="mode_balanced">Equilibrado</string>
     <string name="mode_balanced_desc">Herramientas habituales, recientes y buscador</string>
     <string name="mode_comment_hint">Toca donde quieras dejar una nota.</string>
-    <string name="mode_highlight_hint">Arrastra el dedo sobre el texto que quieres resaltar y pulsa Guardar al terminar. Se guardará una copia resaltada.</string>
-    <string name="mode_highlight_hint_here">Arrastra el dedo sobre el texto que quieres resaltar y pulsa Guardar al terminar. Se guarda en esta copia; tu archivo original no cambia.</string>
+    <string name="mode_highlight_hint">Arrastra el dedo sobre el texto que quieres resaltar y pulsa Guardar al terminar. Para bajar por la hoja, usa dos dedos. Se guardará una copia resaltada.</string>
+    <string name="mode_highlight_hint_here">Arrastra el dedo sobre el texto que quieres resaltar y pulsa Guardar al terminar. Para bajar por la hoja, usa dos dedos. Se guarda en esta copia; tu archivo original no cambia.</string>
     <string name="mode_simple">Sencillo</string>
     <string name="mode_simple_desc">Botones grandes, pocas opciones a la vez, palabras sencillas</string>
     <string name="mode_text_hint">Toca donde quieras escribir. Esto añade texto nuevo; no modifica el texto que ya tiene el PDF.</string>

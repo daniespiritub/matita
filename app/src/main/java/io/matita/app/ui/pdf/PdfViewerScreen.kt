@@ -12,8 +12,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Canvas
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
@@ -268,7 +266,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                 else -> BoxWithConstraints(
                     Modifier.fillMaxSize()
                         // Two-finger pinch to zoom; one finger keeps scrolling the pages.
-                        .pointerInput(Unit) {
+                        .pointerInput(mode) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 do {
@@ -280,6 +278,8 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                                         if (prev > 0f) zoom = (zoom * now / prev).coerceIn(1f, 4f)
                                         val centroid = (a.position + b.position) / 2f; val prevC = (a.previousPosition + b.previousPosition) / 2f
                                         pan = if (zoom == 1f) Offset.Zero else pan + Offset((centroid - prevC).x, 0f)
+                                        // While highlighting, one finger marks text: two fingers move the pages up and down.
+                                        if (mode == Mode.HIGHLIGHT) list.dispatchRawDelta(-(centroid - prevC).y / zoom)
                                         e.changes.forEach { if (it.positionChanged()) it.consume() }
                                     }
                                 } while (e.changes.any { it.pressed })
@@ -288,7 +288,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                 ) {
                     val widthPx = constraints.maxWidth
                     val density = LocalDensity.current
-                    LazyColumn(state = list, modifier = Modifier.fillMaxSize().graphicsLayer {
+                    LazyColumn(state = list, userScrollEnabled = mode != Mode.HIGHLIGHT, modifier = Modifier.fillMaxSize().graphicsLayer {
                         scaleX = zoom; scaleY = zoom
                         val maxPan = widthPx * (zoom - 1) / 2
                         translationX = pan.x.coerceIn(-maxPan, maxPan)
@@ -389,9 +389,20 @@ private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, drafts: List<Li
         .pointerInput(mode) {
             if (mode == Mode.HIGHLIGHT) awaitEachGesture {
                 val down = awaitFirstDown()
-                val moved = awaitTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
-                dragStart = down.position; dragNow = moved.position
-                val ended = drag(moved.id) { c -> c.consume(); dragNow = c.position }
+                var started = false
+                var ended = false
+                while (true) {
+                    val e = awaitPointerEvent()
+                    // A second finger means scrolling or zooming, not highlighting: drop this stroke.
+                    if (e.changes.count { it.pressed } >= 2) { dragStart = null; dragNow = null; return@awaitEachGesture }
+                    val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!c.pressed) { ended = started; break }
+                    if (!started) {
+                        if ((c.position - down.position).getDistance() < viewConfiguration.touchSlop) continue
+                        started = true; dragStart = down.position
+                    }
+                    c.consume(); dragNow = c.position
+                }
                 val a = dragStart; val b = dragNow
                 dragStart = null; dragNow = null
                 if (ended && a != null && b != null) {
