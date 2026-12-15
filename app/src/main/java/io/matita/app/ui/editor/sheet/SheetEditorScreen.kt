@@ -155,6 +155,8 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var sel by remember { mutableStateOf(Sel(0, 0)) }
     var rangeMode by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
+    var caret by remember { mutableIntStateOf(0) }
+    var focusTick by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf<ViewFilter?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
@@ -163,7 +165,8 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     suspend fun load(from: java.io.File?) {
         session = withContext(Dispatchers.IO) {
             val open = { from?.inputStream() ?: vm.io.open(initialRef) }
-            if (format == DocFormat.CSV && from == null) open().use { SheetSession.openCsv(it) } else open().use { SheetSession.open(it) }
+            // The recovery copy of a CSV is CSV too, so it must be read the same way.
+            if (format == DocFormat.CSV) open().use { SheetSession.openCsv(it) } else open().use { SheetSession.open(it) }
         }
         state = if (from != null) SaveState.DIRTY else SaveState.SAVED
     }
@@ -177,42 +180,57 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val cellCache = remember(s, sheet, version) { HashMap<Long, CellView>() }
     fun cell(r: Int, c: Int): CellView = cellCache.getOrPut((r.toLong() shl 20) or c.toLong()) { s!!.cell(sheet, r, c) }
 
-    LaunchedEffect(sel, sheet, version, s) { if (s != null && !editing) input = s.cell(sheet, sel.r1, sel.c1).input }
+    LaunchedEffect(sel, sheet, version, s) { if (s != null && !editing) { input = s.cell(sheet, sel.r1, sel.c1).input; caret = input.length } }
 
-    fun commit(moveDown: Boolean) {
-        val ss = s ?: return
-        try {
+    /** Writes what is being typed into the selected cell. False when it is not valid (the text stays in the bar). */
+    fun commit(moveDown: Boolean): Boolean {
+        val ss = s ?: return false
+        return try {
             if (input != ss.cell(sheet, sel.r1, sel.c1).input) { ss.setCell(sheet, sel.r1, sel.c1, input.trim()); changed() }
             formulaError = null; editing = false
             if (moveDown) sel = Sel((sel.r1 + 1).coerceAtMost(ss.maxRows - 1), sel.c1)
+            true
         } catch (e: SheetException) {
-            formulaError = ctx.getString(R.string.formula_invalid)
+            formulaError = ctx.getString(R.string.formula_invalid); false
         }
     }
 
+    /** Before anything that changes what the bar refers to (another cell, sheet, rows…): finish the typing first. */
+    fun settle(): Boolean = !editing || commit(false)
+
     suspend fun save(silent: Boolean): Boolean {
         val ss = s ?: return false
-        if (editing) commit(false)
+        if (editing && !commit(false)) return false
+        val startedAt = version
         state = SaveState.SAVING
         return try {
+            // The workbook is not thread-safe: it is written to memory here, on the same thread as the
+            // edits, and only the finished bytes go to the disk in the background.
+            val bytes = java.io.ByteArrayOutputStream().also { ss.save(it) }.toByteArray()
             withContext(Dispatchers.IO) {
                 var target = ref
                 if (!vm.io.canWrite(target)) {
                     val e = vm.library.createFile("", if (format == DocFormat.CSV) target.name else target.name) {}
                     target = DocRef(e.uri, e.name)
                 }
-                vm.io.save(target) { ss.save(it) }
+                vm.io.save(target) { it.write(bytes) }
                 Recovery.clear(ctx, initialRef.uri, ext)
                 if (target != ref) withContext(Dispatchers.Main) {
                     ref = target; vm.library.recordOpened(target.uri, target.name, null)
                     vm.say(ctx.getString(R.string.saved_as_copy, target.name))
                 }
             }
-            state = SaveState.SAVED
+            // Edits made while the file was being written are not in it: keep them marked as unsaved.
+            state = if (version == startedAt) SaveState.SAVED else SaveState.DIRTY
             if (!silent) vm.say(ctx.getString(if (format == DocFormat.CSV && ss.sheetNames.size > 1) R.string.csv_first_sheet_only else R.string.saved))
             version++
             true
         } catch (t: Throwable) { state = SaveState.DIRTY; vm.say(friendlyError(ctx, t)); false }
+    }
+
+    suspend fun writeRecovery(ss: SheetSession) = runCatching {
+        val bytes = java.io.ByteArrayOutputStream().also { ss.save(it) }.toByteArray()
+        withContext(Dispatchers.IO) { Recovery.write(ctx, initialRef.uri, ext) { it.write(bytes) } }
     }
 
     LaunchedEffect(s) {
@@ -220,15 +238,18 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             delay(15_000)
             if (state != SaveState.DIRTY || editing) continue
             if (settings?.autosave == true && withContext(Dispatchers.IO) { vm.io.canWrite(ref) }) save(true)
-            else runCatching { withContext(Dispatchers.IO) { Recovery.write(ctx, initialRef.uri, ext) { s.save(it) } } }
+            else writeRecovery(s)
         }
     }
-    OnStop { if (state == SaveState.DIRTY && s != null) scope.launch {
-        if (settings?.autosave == true && vm.io.canWrite(ref)) save(true) else runCatching { withContext(Dispatchers.IO) { Recovery.write(ctx, initialRef.uri, ext) { s.save(it) } } }
-    } }
+    OnStop {
+        if (editing) commit(false) // text typed but not confirmed is kept too
+        if (state == SaveState.DIRTY && s != null) scope.launch {
+            if (settings?.autosave == true && vm.io.canWrite(ref)) save(true) else writeRecovery(s)
+        }
+    }
 
     var confirmLeave by remember { mutableStateOf(false) }
-    BackHandler(enabled = state == SaveState.DIRTY) { confirmLeave = true }
+    BackHandler(enabled = state == SaveState.DIRTY || editing) { confirmLeave = true }
     var menu by remember { mutableStateOf(false) }
 
     fun exportPdf(then: (java.io.File) -> Unit) = scope.launch {
@@ -252,14 +273,14 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                navigationIcon = { IconButton(onClick = { if (state == SaveState.DIRTY) confirmLeave = true else vm.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = { if (state == SaveState.DIRTY || editing) confirmLeave = true else vm.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
                     IconButton(onClick = { scope.launch { save(false) } }, enabled = s != null && state != SaveState.SAVING) { Icon(Icons.Outlined.Save, stringResource(R.string.save)) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.insert_row)) }, onClick = { menu = false; s?.insertRow(sheet, sel.top); changed() })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_row)) }, onClick = { menu = false; s?.deleteRow(sheet, sel.top); changed() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.insert_row)) }, onClick = { menu = false; if (settle()) { s?.insertRow(sheet, sel.top); changed() } })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_row)) }, onClick = { menu = false; if (settle()) { s?.deleteRow(sheet, sel.top); changed() } })
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_pdf)) }, onClick = { menu = false; exportPdf { f -> scope.launch { val e = vm.library.import("", f.name, f.inputStream()); vm.say(ctx.getString(R.string.exported_to_library, e.name)) } } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, onClick = { menu = false; exportPdf { f -> Printing.printFile(ctx, f, initialRef.name) } })
@@ -275,6 +296,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
         bottomBar = {
             if (s != null) Column(Modifier.imePadding().navigationBarsPadding()) {
                 SheetToolbar(simple, onAction = { a ->
+                    if (!settle()) return@SheetToolbar
                     when (a) {
                         "bold" -> { s.format(sheet, sel.range, CellFormat(bold = !cell(sel.r1, sel.c1).bold)); changed() }
                         "italic" -> { s.format(sheet, sel.range, CellFormat(italic = !cell(sel.r1, sel.c1).italic)); changed() }
@@ -289,7 +311,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                         else -> dialog = a
                     }
                 }, rangeMode = rangeMode, onRangeMode = { rangeMode = !rangeMode })
-                SheetTabs(s.sheetNames, sheet, onSelect = { sheet = it; sel = Sel(0, 0); filter = null }, onAdd = { sheet = s.addSheet(ctx.getString(R.string.default_sheet_tab)); changed() },
+                SheetTabs(s.sheetNames, sheet, onSelect = { if (settle()) { sheet = it; sel = Sel(0, 0); filter = null } }, onAdd = { if (settle()) { sheet = s.addSheet(ctx.getString(R.string.default_sheet_tab)); sel = Sel(0, 0); filter = null; changed() } },
                     onRename = { dialog = "renameSheet" }, onDelete = { dialog = "deleteSheet" })
             }
         },
@@ -302,19 +324,30 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                     if (format == DocFormat.CSV) Notice(stringResource(R.string.csv_note))
                     FormulaBar(
                         ref = if (sel.single) SheetSession.ref(sel.r1, sel.c1) else SheetSession.ref(sel.top, sel.left) + ":" + SheetSession.ref(sel.bottom, sel.right),
-                        input = input, onInput = { input = it; editing = true },
+                        input = input, caret = caret, focusTick = focusTick,
+                        onInput = { t, c -> if (t != input) editing = true; input = t; caret = c },
                         onCommit = { commit(true) }, onCancel = { editing = false; formulaError = null; input = s.cell(sheet, sel.r1, sel.c1).input },
                         error = formulaError,
                         suggestions = if (editing && input.isNotEmpty() && !input.startsWith("=")) suggestions(s, sheet, sel.c1, input) else emptyList(),
-                        onSuggestion = { input = it },
+                        onSuggestion = { input = it; caret = it.length },
                     )
                     filter?.let { f ->
                         InputChip(selected = true, onClick = { filter = null }, label = { Text(stringResource(R.string.filter_active, SheetSession.columnName(f.col), f.text)) },
                             trailingIcon = { Icon(Icons.Outlined.Close, stringResource(R.string.filter_remove)) }, modifier = Modifier.padding(horizontal = 8.dp))
                     }
                     Grid(s, sheet, version, sel, filter, ::cell, onTap = { r, c ->
-                        if (editing) commit(false)
-                        sel = if (rangeMode) { rangeMode = false; sel.copy(r2 = r, c2 = c) } else Sel(r, c)
+                        if (editing && input.startsWith("=")) {
+                            // Like Sheets/Excel: while writing a formula, tapping a cell adds its reference where the caret is.
+                            val at = caret.coerceIn(0, input.length)
+                            val before = input.take(at)
+                            val sep = if (before.lastOrNull()?.let { it in "=(,;+-*/^&<>: " } != false) "" else ","
+                            val add = sep + SheetSession.ref(r, c)
+                            input = before + add + input.drop(at); caret = at + add.length; focusTick++
+                        } else if (!rangeMode && sel.single && sel.r1 == r && sel.c1 == c) {
+                            focusTick++ // tapping the selected cell again starts typing in it
+                        } else if (settle()) {
+                            sel = if (rangeMode) { rangeMode = false; sel.copy(r2 = r, c2 = c) } else Sel(r, c)
+                        }
                     })
                 }
             }
@@ -327,13 +360,28 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
         "number" -> NumberFormatDialog(onPick = { f -> s?.format(sheet, sel.range, CellFormat(numberFormat = f)); changed(); dialog = null }, onDismiss = { dialog = null })
         "function" -> FunctionDialog(onPick = { fn ->
             val r = if (!sel.single) sel.range.formatAsString() else ""
-            input = "=$fn($r)"; editing = true; dialog = null
+            // Like AutoSum: with a range selected the result goes in the cell under it, not inside the range.
+            if (!sel.single) sel = Sel((sel.bottom + 1).coerceAtMost((s?.maxRows ?: 1) - 1), sel.left)
+            input = "=$fn($r)"; caret = input.length - 1; editing = true; dialog = null; focusTick++ // caret inside the brackets
         }, onDismiss = { dialog = null })
         "filter" -> TextInputDialog(stringResource(R.string.filter_title, SheetSession.columnName(sel.c1)), filter?.text ?: "", stringResource(R.string.filter_contains), stringResource(R.string.apply),
             onConfirm = { t -> filter = ViewFilter(sel.c1, t) }, onDismiss = { dialog = null })
         "chart" -> s?.let { ChartDialog(vm, it, sheet, if (sel.single) null else sel.range) { dialog = null } }
-        "renameSheet" -> s?.let { ss -> TextInputDialog(stringResource(R.string.rename_sheet), ss.sheetNames[sheet], stringResource(R.string.name), stringResource(R.string.rename),
-            onConfirm = { n -> ss.renameSheet(sheet, n); changed() }, onDismiss = { dialog = null }) }
+        "renameSheet" -> s?.let { ss ->
+            val taken = stringResource(R.string.sheet_name_taken); val tooLong = stringResource(R.string.sheet_name_too_long); val badChars = stringResource(R.string.sheet_name_bad_chars)
+            TextInputDialog(stringResource(R.string.rename_sheet), ss.sheetNames[sheet], stringResource(R.string.name), stringResource(R.string.rename),
+                onConfirm = { n -> runCatching { ss.renameSheet(sheet, n.trim()) }.onSuccess { changed() }.onFailure { vm.say(friendlyError(ctx, it)) } },
+                onDismiss = { dialog = null },
+                validate = { n ->
+                    val t = n.trim()
+                    when {
+                        t.length > 31 -> tooLong
+                        t.any { it in "\\/?*[]:" } -> badChars
+                        ss.sheetNames.withIndex().any { (i, other) -> i != sheet && other.equals(t, ignoreCase = true) } -> taken
+                        else -> null
+                    }
+                })
+        }
         "deleteSheet" -> s?.let { ss ->
             if (ss.sheetNames.size <= 1) { dialog = null; vm.say(ctx.getString(R.string.last_sheet)) }
             else ConfirmDialog(stringResource(R.string.delete_sheet_q, ss.sheetNames[sheet]), stringResource(R.string.delete_sheet_body), stringResource(R.string.delete),
@@ -366,14 +414,18 @@ private fun suggestions(s: SheetSession, sheet: Int, col: Int, prefix: String): 
 }
 
 @Composable
-private fun FormulaBar(ref: String, input: String, onInput: (String) -> Unit, onCommit: () -> Unit, onCancel: () -> Unit, error: String?, suggestions: List<String>, onSuggestion: (String) -> Unit) {
+private fun FormulaBar(ref: String, input: String, caret: Int, focusTick: Int, onInput: (String, Int) -> Unit, onCommit: () -> Unit, onCancel: () -> Unit, error: String?, suggestions: List<String>, onSuggestion: (String) -> Unit) {
     val fr = remember { FocusRequester() }
+    // The caret is kept by the screen so a tapped cell reference goes exactly where the user is writing.
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(input, androidx.compose.ui.text.TextRange(input.length))) }
+    if (field.text != input) field = androidx.compose.ui.text.input.TextFieldValue(input, androidx.compose.ui.text.TextRange(caret.coerceIn(0, input.length)))
+    LaunchedEffect(focusTick) { if (focusTick > 0) runCatching { fr.requestFocus() } }
     Surface(tonalElevation = 1.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(ref, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(72.dp))
                 OutlinedTextField(
-                    value = input, onValueChange = onInput, singleLine = true, isError = error != null,
+                    value = field, onValueChange = { field = it; onInput(it.text, it.selection.end) }, singleLine = true, isError = error != null,
                     placeholder = { Text(stringResource(R.string.cell_hint)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { onCommit() }),

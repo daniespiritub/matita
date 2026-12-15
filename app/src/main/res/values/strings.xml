@@ -632,4 +632,7 @@
     <string name="color_blue">Blue</string>
     <string name="color_pink">Pink</string>
     <string name="color_orange">Orange</string>
+    <string name="sheet_name_taken">A sheet with that name already exists</string>
+    <string name="sheet_name_too_long">Up to 31 characters</string>
+    <string name="sheet_name_bad_chars">A sheet name cannot contain \\ / ? * [ ] :</string>
 </resources>

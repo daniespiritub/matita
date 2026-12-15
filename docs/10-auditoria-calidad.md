@@ -1,0 +1,180 @@
+# 10 · Auditoría de calidad (2026-12-15)
+
+Objetivo: que quien abra Matita piense «esto es lo que estaba buscando». Revisión de **toda** la app con dos métodos:
+- lectura del código, completa, por áreas (textos, hojas, presentaciones, PDF, resto de la app);
+- uso real en el S21, pantalla por pantalla, en vertical y en horizontal.
+
+Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe Acrobat, Drive, Xodo, WPS, Samsung Notes, Adobe Scan y Lens.
+
+**Gravedad**
+- **B**: bloqueante (se pierden datos o la app se cierra).
+- **A**: alta (falta algo que todo el mundo espera, o es claramente torpe).
+- **M**: media.
+- **D**: detalle que marca la diferencia.
+
+**Estado:** ✅ hecho y probado · ⏳ en curso · vacío = pendiente.
+
+**Orden de trabajo**
+1. Todas las B, empezando por la pérdida de datos.
+2. Las A que más se notan: deshacer en todas partes, zoom, horizontal, búsqueda, orden y selección.
+3. M y D, área por área.
+
+---
+
+## 0 · Toda la app (lo más grave)
+
+| | Grav. | Problema |
+|---|---|---|
+| | B | Todos los documentos viven en almacenamiento privado: se borran al desinstalar o al cambiar de móvil, sin aviso, y sin copia de seguridad. Necesita `hasFragileUserData`, «Copia de seguridad / Exportar todo» y opción de guardar en Documentos/Matita. |
+| | B | Documentos protegidos: en los modos Sencillo y Equilibrado no hay forma de volver a ellos. |
+| | B | Recientes y favoritos se pierden al tocar algo en la zona protegida (dos copias del mismo `recents.json`). |
+| | A | Con guardado automático, «No guardar» engaña: el original ya se sobrescribió cada 15 s. Comprobado en el S21. Hace falta una copia del original al abrir y la opción «Volver a como estaba». |
+| | A | Bloqueo y zona protegida no funcionan en móviles sin bloqueo de pantalla (sin aviso ni explicación). |
+| | A | Renombrar con un punto («Carta a la Sra. López») quita la extensión del archivo. |
+| | A | Papelera de documentos protegidos invisible. |
+| | A | Mis documentos: no se puede ordenar, no hay selección múltiple ni cuadrícula con miniaturas. En horizontal la cabecera ocupa media pantalla. |
+| | A | Compartir texto hacia Matita no hace nada; faltan tipos en «Abrir con» (octet-stream, ODF, RTF, xlsm, ppt). |
+| | A | Los recientes abiertos desde WhatsApp o Gmail dejan de abrirse al reiniciar. |
+| | A | Al volver atrás se pierden búsqueda, filtro y posición. |
+| | A | El diálogo de actualización salta encima de cualquier pantalla, incluso escribiendo. |
+| | A | Actualizador: posible rechazo de todas las actualizaciones en Android 9–12 (por verificar). |
+| | M | Iconos de la barra de estado invisibles con tema forzado; destello al arrancar. |
+| | M | Tamaño de letra sin tope (×4,5 posible), se pierde el escalado de Android 14. |
+| | M | El snackbar queda bajo la barra de navegación. |
+| | M | Operaciones de la biblioteca sin captura de errores (duplicar, carpeta, papelera). |
+| | M | Renombrar o mover carpetas rompe recientes; renombrar sin cambios crea «(2)». |
+| | M | La edad en el onboarding empieza en 30 (42 toques para 72); el onboarding no tiene atrás ni tamaño de letra. |
+| | M | Inicio: herramientas enterradas bajo recientes en horizontal; «Fijadas» y «Favoritos» se confunden; mismo candado en Proteger y Quitar contraseña; icono de recortar en «Extraer imágenes»; 4 columnas fijas. |
+| | M | Zona protegida abierta al volver a la app; sin FLAG_SECURE en multitarea. |
+| | M | Sencillo sin buscador; Ajustes sin borrar recientes, espacio ocupado, copia ni «Informar de un problema». |
+| | M | En Play, el enlace a Ko-fi puede chocar con la política de pagos; las licencias son markdown en bruto. |
+| | D | Sin plurales («1 archivos»); «documento» fijo en español; «Puedes cambiarlo en Ajustes» dicho dentro de Ajustes; accesibilidad del 📌; vista previa del tamaño de letra. |
+
+## 1 · Editor de textos
+
+| | Grav. | Problema |
+|---|---|---|
+| | B | Buscar roba el foco: lo que escribes en «Buscar» acaba dentro del documento. |
+| | B | Negrita/cursiva sobre una selección mixta invierte cada trozo. |
+| | B | Lo escrito mientras se guarda se marca como guardado y se pierde. |
+| | B | Al borrar una imagen se elimina otra del mismo párrafo. |
+| | B | PDF con imágenes: tamaño en píxeles en vez de puntos; bucle infinito de páginas en pantallas grandes. |
+| | B | Exportar/imprimir/enviar PDF puede cerrar la app; sin progreso. |
+| | B | En horizontal, con el teclado abierto, el documento desaparece y no se ve lo que escribes (visto en el S21; doble hueco del teclado). |
+| | A | Formato, deshacer, dictado e imagen actúan sobre el cuerpo aunque estés en una tabla, encabezado o pie; la barra no refleja dónde está el cursor (visto en el S21). |
+| | A | Al editar una letra, todo el párrafo hereda el formato de la primera palabra (superíndices, estilos de carácter). |
+| | A | Notas al pie, comentarios y campos se mueven al editar el párrafo; los enlaces se pierden. |
+| | A | Listas numeradas se ven y exportan como viñetas; se pierden los niveles. |
+| | A | Faltan: tabla, lista numerada, sangría, interlineado, fuente, salto de página, márgenes, superíndice, enlace, «Guardar una copia». |
+| | A | No se puede renombrar desde el editor. |
+| | A | Tamaño de letra mostrado falso; los estilos del documento no se ven. |
+| | A | Insertar imagen reconstruye todo: se pierden teclas y el historial de deshacer. |
+| | A | Rendimiento con documentos largos (copias completas en cada pausa). |
+| | A | Acceso a vistas fuera del hilo principal. |
+| | M | Deshacer por zona, no global; deshacer hasta el estado guardado sigue marcando «Cambios sin guardar» y el cursor salta al principio (visto en el S21). |
+| | M | Buscar/reemplazar ignora tablas, encabezado y pie, y siempre vuelve a la primera coincidencia; la barra ocupa 3 filas. |
+| | M | Documento nuevo: el primer campo es «Encabezado». |
+| | M | Tablas: solo quitar la última fila, sin columnas, sin desplazamiento horizontal. |
+| | M | Editar encabezado o celda borra imágenes. |
+| | M | Compartir un .doc sin editar no hace nada. |
+| | M | Zoom no persistente, sin pellizcar. |
+| | M | Índices y controles de contenido tapados. |
+| | M | Accesibilidad: TalkBack, muestras de color sin nombre, contraste de pistas. |
+| | M | En modo simple los botones de la barra quedan ocultos sin indicarlo. |
+| | D | Intro y retroceso en títulos y listas; «Justificar» no justifica; calidad del PDF; dictado sin espacio ni mayúscula; textos y atajos. |
+
+## 2 · Hoja de cálculo
+
+| | Grav. | Problema |
+|---|---|---|
+| ✅ | B | Tocar otra celda con una fórmula a medias la escribía en la celda equivocada. Ahora tocar una celda **añade su referencia en el cursor**, como en Excel (probado: `=B2*C2` tocando celdas). |
+| ✅ | B | Cambiar o añadir hoja mientras se escribe ponía el texto en A1 de la otra hoja. |
+| ✅ | B | Lo editado durante el guardado se marcaba como guardado; acceso al libro desde dos hilos. Ahora se serializa en memoria en el mismo hilo y solo se marca guardado si no hubo cambios. |
+| ✅ | B | Recuperar un CSV fallaba siempre. |
+| ✅ | B | Renombrar una hoja con un nombre repetido cerraba la app. Ahora avisa bajo el campo (también si pasa de 31 caracteres o tiene símbolos no válidos). |
+| ✅ | B | Lo tecleado sin confirmar se perdía al salir. Ahora pregunta, y se conserva al pasar a segundo plano. |
+| ✅ | B | Función sobre un rango se escribía dentro del rango (circular). Ahora va debajo, como Autosuma, con el cursor dentro de los paréntesis. |
+| ✅ | A | Tocar la celda seleccionada no permitía escribir. Ahora el segundo toque abre la edición. |
+| | B | Ordenar corrompe fórmulas, fechas y textos numéricos. |
+| | B | Editar una fecha la convierte en texto; no se reconocen fechas, % ni moneda tecleados. |
+| | B | «1.234» en español se guarda como 1,234. |
+| | B | CSV: ceros a la izquierda, números largos, separador «;», codificación. |
+| | A | Sin deshacer ni rehacer (visto en el S21); eliminar fila sin confirmar. |
+| | A | Sin copiar, cortar, pegar ni borrar contenido; sin menú al mantener pulsado. |
+| | A | Seleccionar rangos solo con un botón; sin arrastrar ni tocar cabeceras. |
+| | A | Sin columnas (insertar, borrar, ancho), sin inmovilizar filas. |
+| | A | Fórmulas solo en inglés (SUMA, «;» y «,» fallan). |
+| | A | Sin autocompletado de funciones ni ayuda de argumentos. |
+| | A | Funciones modernas de Excel salen «#ERROR» aunque el archivo trae el valor. |
+| | A | La selección no se desplaza para seguir visible. |
+| | A | Sin zoom; la rejilla no se adapta a letra grande. |
+| | A | Formato del archivo no se muestra (colores, bordes, combinadas, ajuste). |
+| | A | Texto largo y números truncados sin aviso. |
+| | A | Rendimiento: recalcula todo el libro en cada tecla. |
+| | A | PDF/imprimir pobre; sin buscar ni «Ir a celda»; gráficos que engañan; TalkBack inutilizable. |
+| | M | Relleno ilegible y mal titulado; el color recién aplicado no se ve; ordenar y filtrar poco claros; moneda siempre €; en horizontal con teclado no queda rejilla; pestañas con opciones ocultas. |
+| | D | Barra de suma/promedio de la selección, Autosuma, rellenar series, botones que no se marcan, ✓ y ✗ siempre activos, decimales con punto. |
+
+## 3 · Presentaciones
+
+| | Grav. | Problema |
+|---|---|---|
+| | B | La caché de imágenes mezcla fotos de distintas diapositivas y documentos (comprobado en el código). |
+| | B | Guardado en segundo plano mientras se edita en el hilo principal, sin bloqueo; posible cierre. |
+| | B | Sin deshacer; el aviso «puedes deshacerlo saliendo sin guardar» es falso con guardado automático. |
+| | B | Mover una forma dentro de un grupo la hace saltar. |
+| | B | «Aplicar» sin cambios reordena párrafos y pierde formato. |
+| | A | Guardar como PDF o imprimir puede cerrar la app; sin progreso. |
+| | A | No se dibujan patrón, diseño, colores del tema: muchas presentaciones reales salen en blanco. |
+| | A | Tablas, gráficos y SmartArt invisibles pero seleccionables. |
+| | A | Texto sin ajuste, sin herencia de tamaños, alineación ni fuentes. |
+| | A | Formas sin contorno, sin geometrías, sin rotación; imágenes sin recorte. |
+| | A | Los tiradores de las esquinas no cambian el tamaño. |
+| | A | Texto en un diálogo aparte, sin formato. |
+| | A | Sin zoom en la diapositiva. |
+| | A | En horizontal la diapositiva es diminuta (visto en el S21). |
+| | A | Miniaturas sin arrastrar ni menú. |
+| | A | Notas del orador solo de lectura. |
+| | A | Fotos de cámara giradas y archivos enormes. |
+| | A | Sin temas; las presentaciones nuevas son 4:3. |
+| | A | Presentar: sin pantalla completa real ni herramientas de presentador (notas, cronómetro, mando Bluetooth, pantalla externa). |
+| | M | Arrastrar mueve la forma aunque empieces fuera; cuadro vacío al cancelar; diálogo de fondo mal titulado; duplicar pierde notas; barra mezclada con ✕ para eliminar; doble toque para editar; diapositivas ocultas; rendimiento y memoria. |
+| | D | Pantalla final al presentar; medidas en píxeles; accesibilidad. |
+
+## 4 · PDF
+
+| | Grav. | Problema |
+|---|---|---|
+| | B | Memoria agotada con zoom o documentos largos (caché por número, no por bytes). |
+| | B | Organizar cierra la app con un PDF dañado. |
+| | B | Quitar contraseña: bucle sin salida si la contraseña es incorrecta. |
+| | B | Unir con un PDF cifrado: bucle sin salida. |
+| | B | Comprimir puede agrandar el archivo y degradar logotipos. |
+| | B | El guardado en el sitio se decide por el nombre: puede sobrescribir un archivo que no creó Matita. |
+| | A | Cancelar no cancela; sin progreso en trabajos largos. |
+| | A | Abrir un PDF grande es lento: se analiza entero varias veces. |
+| | A | Tras el primer guardado se vuelve a la página 1. |
+| | A | Sin ir a página, barra rápida, miniaturas, índice ni recordar la última página. |
+| | A | Sin pantalla completa al tocar; en horizontal la página queda pequeña. |
+| | A | Sin doble toque para ampliar. |
+| | A | Sin seleccionar y copiar texto; los enlaces no responden. |
+| | A | Búsqueda pobre (sin ▲▼, sin marcar, sin ignorar acentos). |
+| | A | Texto añadido fijo (12 pt, negro, sin mover ni editar). |
+| | A | Firma y texto salen girados en páginas rotadas. |
+| | A | Sin lápiz, subrayado, tachado ni lista de comentarios; el texto de las notas no se lee. |
+| | A | Formularios con nombres internos e incompletos. |
+| | A | Herramientas: «a imágenes» cifrado da error genérico, «Extraer imágenes» en memoria, exportar pierde anotaciones, Organizar inútil en documentos largos, sin rangos de páginas, Firmar limitado, «Proteger» no protege los permisos. |
+| | M | Trazo de firma, firmas duplicadas, cierre y render que se pisan, resaltar antes de cargar el texto, borradores perdidos si Android cierra la app, leer en voz alta desde la página 1, contraseña pedida en cada herramienta, imprimir en el hilo principal. |
+| | D | Textos y pulido varios (ver informe). |
+
+## 5 · Escáner y OCR
+
+| | Grav. | Problema |
+|---|---|---|
+| | B | Salir del escáner pierde todas las páginas sin aviso. |
+| | B | Varias páginas escaneadas agotan la memoria y cierran la app. |
+| | A | Permiso de cámara denegado para siempre: el botón no hace nada. |
+| | A | Sin flash, sin nombre al guardar, sin reordenar ni recortar de nuevo. |
+| | A | Demasiados toques por página (sin ráfaga). |
+| | A | OCR: sin cámara, sin compartir, sin corregir, sin idioma. |
+| | M | Escáner en horizontal descuadrado; recorte sin lupa; OCR sin progreso; selector de archivos en vez de galería; imágenes compartidas siempre a «Imágenes a PDF». |

@@ -631,4 +631,7 @@
     <string name="color_blue">Azzurro</string>
     <string name="color_pink">Rosa</string>
     <string name="color_orange">Arancione</string>
+    <string name="sheet_name_taken">Esiste già un foglio con questo nome</string>
+    <string name="sheet_name_too_long">Al massimo 31 caratteri</string>
+    <string name="sheet_name_bad_chars">Il nome non può contenere \\ / ? * [ ] :</string>
 </resources>

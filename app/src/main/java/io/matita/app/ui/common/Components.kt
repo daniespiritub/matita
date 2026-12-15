@@ -206,8 +206,11 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
 }
 
 @Composable
-fun TextInputDialog(title: String, initial: String, label: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit, password: Boolean = false) {
+fun TextInputDialog(title: String, initial: String, label: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit, password: Boolean = false,
+                    validate: ((String) -> String?)? = null) {
     var value by remember { mutableStateOf(initial) }
+    // Problems are shown under the field while typing, instead of failing after pressing the button.
+    val problem = validate?.invoke(value)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -216,10 +219,11 @@ fun TextInputDialog(title: String, initial: String, label: String, confirm: Stri
                 value = value, onValueChange = { value = it }, label = { Text(label) }, singleLine = true,
                 visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 keyboardOptions = if (password) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password) else androidx.compose.foundation.text.KeyboardOptions.Default,
+                isError = problem != null, supportingText = problem?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = { Button(onClick = { onDismiss(); onConfirm(value) }, enabled = value.isNotBlank()) { Text(confirm) } },
+        confirmButton = { Button(onClick = { onDismiss(); onConfirm(value) }, enabled = value.isNotBlank() && problem == null) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
