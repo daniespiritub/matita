@@ -246,8 +246,8 @@
     <string name="mode_balanced">Balanced</string>
     <string name="mode_balanced_desc">Common tools, recent files and search</string>
     <string name="mode_comment_hint">Tap where you want to leave a note.</string>
-    <string name="mode_highlight_hint">Drag your finger over the text you want to highlight. A highlighted copy will be saved.</string>
-    <string name="mode_highlight_hint_here">Drag your finger over the text you want to highlight. It is saved in this copy; your original file is not changed.</string>
+    <string name="mode_highlight_hint">Drag your finger over the text you want to highlight, then tap Save when you finish. A highlighted copy will be saved.</string>
+    <string name="mode_highlight_hint_here">Drag your finger over the text you want to highlight, then tap Save when you finish. It is saved in this copy; your original file is not changed.</string>
     <string name="mode_simple">Simple</string>
     <string name="mode_simple_desc">Large buttons, few options at a time, plain words</string>
     <string name="mode_text_hint">Tap where you want to write. This adds new text; it does not change text already in the PDF.</string>

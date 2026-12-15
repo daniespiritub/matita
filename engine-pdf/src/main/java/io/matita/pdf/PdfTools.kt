@@ -271,22 +271,28 @@ object PdfTools {
     }
 
     /** A real highlight annotation (visible and removable in any PDF reader). */
-    fun highlight(input: InputStream, password: String?, page: Int, rects: List<PdfRect>, rgb: Int, note: String?, out: OutputStream) {
+    fun highlight(input: InputStream, password: String?, page: Int, rects: List<PdfRect>, rgb: Int, note: String?, out: OutputStream) =
+        highlights(input, password, listOf(page to rects), rgb, note, out)
+
+    /** Several highlights (one per page/rectangle list) saved in one go. */
+    fun highlights(input: InputStream, password: String?, items: List<Pair<Int, List<PdfRect>>>, rgb: Int, note: String?, out: OutputStream) {
         load(input, password).use { d ->
-            val p = d.getPage(page)
-            val a = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT)
-            val minX = rects.minOf { it.x }; val minY = rects.minOf { it.y }
-            val maxX = rects.maxOf { it.x + it.w }; val maxY = rects.maxOf { it.y + it.h }
-            a.rectangle = PDRectangle(minX, minY, maxX - minX, maxY - minY)
-            a.quadPoints = rects.flatMap { r -> listOf(r.x, r.y + r.h, r.x + r.w, r.y + r.h, r.x, r.y, r.x + r.w, r.y) }.toFloatArray()
-            a.color = com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor(
-                floatArrayOf((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f),
-                com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE,
-            )
-            a.constantOpacity = 0.4f
-            if (note != null) a.contents = note
-            a.constructAppearances(d)
-            p.annotations.add(a)
+            for ((page, rects) in items) {
+                if (rects.isEmpty()) continue
+                val a = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT)
+                val minX = rects.minOf { it.x }; val minY = rects.minOf { it.y }
+                val maxX = rects.maxOf { it.x + it.w }; val maxY = rects.maxOf { it.y + it.h }
+                a.rectangle = PDRectangle(minX, minY, maxX - minX, maxY - minY)
+                a.quadPoints = rects.flatMap { r -> listOf(r.x, r.y + r.h, r.x + r.w, r.y + r.h, r.x, r.y, r.x + r.w, r.y) }.toFloatArray()
+                a.color = com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor(
+                    floatArrayOf((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f),
+                    com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE,
+                )
+                a.constantOpacity = 0.4f
+                if (note != null) a.contents = note
+                a.constructAppearances(d)
+                d.getPage(page).annotations.add(a)
+            }
             d.save(out)
         }
     }

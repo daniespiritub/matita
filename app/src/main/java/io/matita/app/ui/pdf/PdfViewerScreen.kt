@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.ui.graphics.BlendMode
@@ -129,6 +131,9 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     var menu by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var forms by remember { mutableStateOf<List<FormField>?>(null) }
+    // Highlights made but not saved yet (page, one rectangle per line): saved together with «Guardar».
+    val drafts = remember { mutableStateListOf<Pair<Int, List<PdfRect>>>() }
+    var askLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
     val tts = rememberTts()
     val list = rememberLazyListState()
 
@@ -149,17 +154,30 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
      * Applies a change. The first change makes a copy and opens it; later ones
      * of the same kind go into that copy, which is reloaded at the same page.
      */
-    fun apply(suffix: Int, op: (java.io.InputStream, java.io.OutputStream) -> Unit) = scope.launch {
+    fun apply(suffix: Int, onDone: () -> Unit = {}, op: (java.io.InputStream, java.io.OutputStream) -> Unit) = scope.launch {
         busy = ctx.getString(R.string.working)
         runCatching { pdfEdit(vm, ref, ctx.getString(suffix), op) }
             .onSuccess { (out, inPlace) ->
                 vm.library.recordOpened(out.uri, out.name, out.mime)
                 if (inPlace) { vm.say(ctx.getString(R.string.saved_into, out.name)); revision++ }
                 else { vm.say(ctx.getString(R.string.saved_copy_named, out.name)); vm.replace(Screen.Editor(out)) }
+                onDone()
             }
             .onFailure { vm.say(friendlyError(ctx, it)) }
         busy = null
     }
+
+    fun saveHighlights(then: () -> Unit = {}) {
+        val items = drafts.toList()
+        if (items.isEmpty()) { then(); return }
+        apply(R.string.suffix_annotated, onDone = { drafts.clear(); mode = Mode.READ; then() }) { input, out ->
+            PdfTools.highlights(input, password, items, 0xFFE066, null, out)
+        }
+    }
+
+    /** Runs [action] now, or first asks whether to save the highlights not saved yet. */
+    fun leaveHighlight(action: () -> Unit) { if (drafts.isEmpty()) action() else askLeave = action }
+    BackHandler(enabled = drafts.isNotEmpty()) { askLeave = { vm.back() } }
 
     val page by remember { derivedStateOf { list.firstVisibleItemIndex } }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -174,13 +192,13 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                         doc?.let { Text(stringResource(R.string.page_x_of_y, page + 1, it.pageCount), style = MaterialTheme.typography.labelMedium) }
                     }
                 },
-                navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = { leaveHighlight { vm.back() } }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
                     IconButton(onClick = { searchOpen = !searchOpen }) { Icon(Icons.Outlined.Search, stringResource(R.string.find)) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                         DropdownMenu(menu, { menu = false }) {
-                            @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
+                            @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; leaveHighlight(action) })
                             item(if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                                 if (tts.speaking) tts.stop() else scope.launch {
                                     val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password) }.getOrDefault("") }
@@ -212,15 +230,15 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                         TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 56.dp).background(if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, null); Text(stringResource(label), style = MaterialTheme.typography.labelMedium) }
                         }
-                    t(Icons.Outlined.Draw, R.string.sign) { vm.go(Screen.Sign(ref)) }
-                    t(Icons.Outlined.BorderColor, R.string.highlight, mode == Mode.HIGHLIGHT) { mode = if (mode == Mode.HIGHLIGHT) Mode.READ else Mode.HIGHLIGHT }
-                    t(Icons.AutoMirrored.Outlined.Comment, R.string.comment, mode == Mode.COMMENT) { mode = if (mode == Mode.COMMENT) Mode.READ else Mode.COMMENT }
-                    t(Icons.Outlined.TextFields, R.string.add_text, mode == Mode.TEXT) { mode = if (mode == Mode.TEXT) Mode.READ else Mode.TEXT }
+                    t(Icons.Outlined.Draw, R.string.sign) { leaveHighlight { vm.go(Screen.Sign(ref)) } }
+                    t(Icons.Outlined.BorderColor, R.string.highlight, mode == Mode.HIGHLIGHT) { if (mode == Mode.HIGHLIGHT) leaveHighlight { mode = Mode.READ } else mode = Mode.HIGHLIGHT }
+                    t(Icons.AutoMirrored.Outlined.Comment, R.string.comment, mode == Mode.COMMENT) { leaveHighlight { mode = if (mode == Mode.COMMENT) Mode.READ else Mode.COMMENT } }
+                    t(Icons.Outlined.TextFields, R.string.add_text, mode == Mode.TEXT) { leaveHighlight { mode = if (mode == Mode.TEXT) Mode.READ else Mode.TEXT } }
                     if (!simple) t(Icons.Outlined.EditNote, R.string.fill_form) { menu = false; scope.launch {
                         forms = withContext(Dispatchers.IO) { runCatching { PdfTools.formFields(vm.io.open(ref), password) }.getOrDefault(emptyList()) }
                         if (forms!!.isEmpty()) { forms = null; vm.say(ctx.getString(R.string.no_form)) }
                     } }
-                    if (!simple) t(Icons.Outlined.ViewQuilt, R.string.pages) { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref))) }
+                    if (!simple) t(Icons.Outlined.ViewQuilt, R.string.pages) { leaveHighlight { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref))) } }
                     t(Icons.AutoMirrored.Outlined.VolumeUp, if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                         if (tts.speaking) tts.stop() else scope.launch {
                             val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password) }.getOrDefault("") }
@@ -233,8 +251,14 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
             if (mode != Mode.READ) Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(when (mode) { Mode.HIGHLIGHT -> if (isCopyFor(ref, stringResource(R.string.suffix_annotated))) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint }),
-                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(when (mode) { Mode.HIGHLIGHT -> if (isCopyFor(ref, stringResource(R.string.suffix_annotated))) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint }),
+                        Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    if (mode == Mode.HIGHLIGHT) {
+                        TextButton(onClick = { drafts.removeAt(drafts.lastIndex) }, enabled = drafts.isNotEmpty()) { Text(stringResource(R.string.undo)) }
+                        Button(onClick = { saveHighlights() }, enabled = drafts.isNotEmpty(), modifier = Modifier.padding(end = 8.dp)) { Text(stringResource(R.string.save)) }
+                    }
+                }
             }
             if (searchOpen) PdfSearch(vm, ref, password) { p -> scope.launch { list.animateScrollToItem(p) } }
             val d = doc
@@ -270,14 +294,9 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                         translationX = pan.x.coerceIn(-maxPan, maxPan)
                     }) {
                         items(d.pageCount) { i ->
-                            PdfPage(d, i, (widthPx * minOf(zoom, 2f)).roundToInt(), mode,
+                            PdfPage(d, i, (widthPx * minOf(zoom, 2f)).roundToInt(), mode, drafts.filter { it.first == i }.map { it.second },
                                 onTap = { u, v -> if (mode == Mode.COMMENT || mode == Mode.TEXT) pending = Triple(i, u, v) },
-                                onHighlight = { rects ->
-                                    if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) {
-                                        apply(R.string.suffix_annotated) { input, out -> PdfTools.highlight(input, password, i, rects, 0xFFE066, null, out) }
-                                        mode = Mode.READ
-                                    }
-                                })
+                                onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) drafts.add(i to rects) })
                             Spacer(Modifier.size(with(density) { 8.toDp() }))
                         }
                     }
@@ -332,12 +351,23 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
             dismissButton = { TextButton(onClick = { forms = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+    askLeave?.let { then ->
+        AlertDialog(
+            onDismissRequest = { askLeave = null },
+            title = { Text(stringResource(R.string.unsaved_title)) }, text = { Text(stringResource(R.string.unsaved_body)) },
+            confirmButton = { Button(onClick = { askLeave = null; saveHighlights(then) }) { Text(stringResource(R.string.save)) } },
+            dismissButton = { Row {
+                TextButton(onClick = { askLeave = null }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { askLeave = null; drafts.clear(); then() }) { Text(stringResource(R.string.discard_changes)) }
+            } },
+        )
+    }
     if (askPassword) PasswordDialog(wrong = wrongPassword, onOk = { askPassword = false; password = it }, onCancel = { askPassword = false; vm.back() })
     busy?.let { BusyOverlay(it) }
 }
 
 @Composable
-private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, onTap: (Float, Float) -> Unit, onHighlight: (List<PdfRect>) -> Unit) {
+private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, drafts: List<List<PdfRect>>, onTap: (Float, Float) -> Unit, onHighlight: (List<PdfRect>) -> Unit) {
     var bmp by remember(d, i, widthPx) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(d, i, widthPx) { bmp = withContext(Dispatchers.IO) { runCatching { d.render(i, widthPx) }.getOrNull() } }
     // The page's text, so the highlighter follows words and lines like a real marker.
@@ -375,6 +405,14 @@ private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, onTap: (Float, 
     ) {
         bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.fillMaxSize()) }
             ?: CircularProgressIndicator(Modifier.align(Alignment.Center))
+        // Highlights made but not saved yet, drawn like the saved ones.
+        if (drafts.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
+            for (r in drafts.flatten()) {
+                val f = d.displayBox(i, r)
+                drawRect(Color(0xFFFFE066), Offset(f.left * size.width, f.top * size.height),
+                    androidx.compose.ui.geometry.Size(f.width() * size.width, f.height() * size.height), blendMode = BlendMode.Multiply)
+            }
+        }
         val a = dragStart; val b = dragNow
         if (a != null && b != null) {
             if (selection != null) Canvas(Modifier.fillMaxSize()) {
