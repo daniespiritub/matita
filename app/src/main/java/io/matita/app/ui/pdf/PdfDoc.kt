@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import io.matita.app.data.DocRef
 import io.matita.app.data.DocumentIO
+import io.matita.pdf.PdfGlyph
 import io.matita.pdf.PdfMark
 import io.matita.pdf.PdfRect
 import io.matita.pdf.PdfTools
@@ -31,6 +32,8 @@ class PdfDoc private constructor(
     val geometry: List<PageGeom>,
     /** Highlights and notes per page, drawn over the rendered page. */
     private val marks: List<List<PdfMark>> = emptyList(),
+    /** Reads the text characters of a page (with their boxes) on demand. */
+    private val loadGlyphs: (Int) -> List<PdfGlyph> = { emptyList() },
 ) : Closeable {
     private val renderer = PdfRenderer(pfd)
     val pageCount: Int get() = renderer.pageCount
@@ -86,6 +89,54 @@ class PdfDoc private constructor(
         }
     }
 
+    /** A PDF rectangle as fractions (0–1) of the displayed page. */
+    fun displayBox(page: Int, r: PdfRect): android.graphics.RectF {
+        val (u1, v1) = fromPdf(page, r.x, r.y); val (u2, v2) = fromPdf(page, r.x + r.w, r.y + r.h)
+        return android.graphics.RectF(minOf(u1, u2), minOf(v1, v2), maxOf(u1, u2), maxOf(v1, v2))
+    }
+
+    private class PageText(val glyphs: List<PdfGlyph>, val boxes: List<android.graphics.RectF>)
+    private val texts = java.util.concurrent.ConcurrentHashMap<Int, PageText>()
+
+    /** Loads the page's text so highlighting can follow it. Call off the main thread. */
+    fun loadText(page: Int) {
+        if (texts.containsKey(page)) return
+        val g = runCatching { loadGlyphs(page) }.getOrDefault(emptyList())
+        texts[page] = PageText(g, g.map { displayBox(page, it.rect) })
+    }
+
+    /**
+     * Highlighting like a marker: the text between where the finger started and
+     * where it is now, in reading order, snapped to whole words, one rectangle
+     * per line. Null when the page has no text there (scans, images): the
+     * caller then falls back to a plain rectangle.
+     */
+    fun textSelection(page: Int, u1: Float, v1: Float, u2: Float, v2: Float): List<PdfRect>? {
+        val t = texts[page]?.takeIf { it.glyphs.isNotEmpty() } ?: return null
+        fun nearest(u: Float, v: Float): Pair<Int, Float> {
+            var best = -1; var bestD = Float.MAX_VALUE
+            t.boxes.forEachIndexed { k, b ->
+                val dx = maxOf(b.left - u, 0f, u - b.right)
+                val dy = maxOf(b.top - v, 0f, v - b.bottom)
+                val d = dx * dx + 4 * dy * dy // prefer the line under the finger
+                if (d < bestD) { bestD = d; best = k }
+            }
+            return best to kotlin.math.sqrt(bestD)
+        }
+        val (a, da) = nearest(u1, v1)
+        if (a < 0 || da > 0.05f) return null // started away from any text
+        val (b, _) = nearest(u2, v2)
+        var lo = minOf(a, b); var hi = maxOf(a, b)
+        val g = t.glyphs
+        while (lo > 0 && g[lo - 1].word == g[lo].word) lo--
+        while (hi < g.size - 1 && g[hi + 1].word == g[hi].word) hi++
+        return g.subList(lo, hi + 1).groupBy { it.line }.values.map { line ->
+            val x1 = line.minOf { it.rect.x }; val y1 = line.minOf { it.rect.y }
+            val x2 = line.maxOf { it.rect.x + it.rect.w }; val y2 = line.maxOf { it.rect.y + it.rect.h }
+            PdfRect(x1, y1, x2 - x1, y2 - y1)
+        }
+    }
+
     /**
      * Paints highlights like a marker (multiplied, so the text stays dark) and
      * sticky notes as small yellow squares. Android's renderer skips both.
@@ -98,8 +149,8 @@ class PdfDoc private constructor(
         val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         val edge = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; color = 0xFF8D6E00.toInt(); strokeWidth = bmp.width / 400f }
         for (m in list) for (r in m.rects) {
-            val (u1, v1) = fromPdf(i, r.x, r.y); val (u2, v2) = fromPdf(i, r.x + r.w, r.y + r.h)
-            val box = android.graphics.RectF(minOf(u1, u2) * bmp.width, minOf(v1, v2) * bmp.height, maxOf(u1, u2) * bmp.width, maxOf(v1, v2) * bmp.height)
+            val f = displayBox(i, r)
+            val box = android.graphics.RectF(f.left * bmp.width, f.top * bmp.height, f.right * bmp.width, f.bottom * bmp.height)
             when (m.kind) {
                 PdfMark.Kind.HIGHLIGHT -> { marker.color = 0xFF000000.toInt() or m.rgb; canvas.drawRect(box, marker) }
                 PdfMark.Kind.NOTE -> {
@@ -121,6 +172,7 @@ class PdfDoc private constructor(
         /** @throws NeedsPasswordException when the file is encrypted and no (or a wrong) password is given. */
         fun open(io: DocumentIO, ref: DocRef, password: String?): PdfDoc {
             var marks: List<List<PdfMark>> = emptyList()
+            val glyphs: (Int) -> List<PdfGlyph> = { page -> PdfTools.glyphs(io.open(ref), password, page) }
             val geometry = runCatching {
                 PdfTools.load(io.open(ref), password).use { d ->
                     marks = d.pages.map { PdfTools.marks(it) }
@@ -131,17 +183,17 @@ class PdfDoc private constructor(
             if (encrypted) {
                 val tmp = io.tempFile("pdf")
                 tmp.outputStream().use { out -> PdfTools.unlock(io.open(ref), password ?: "", out) }
-                return PdfDoc(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY), tmp, geometry, marks)
+                return PdfDoc(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY), tmp, geometry, marks, glyphs)
             }
             val file = io.fileOf(ref)
             val pfd = if (file != null) ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             else runCatching { io.contextResolver().openFileDescriptor(Uri.parse(ref.uri), "r") }.getOrNull()
             // Some providers give non-seekable streams: fall back to a private copy.
-            if (pfd != null && runCatching { android.system.Os.lseek(pfd.fileDescriptor, 0, android.system.OsConstants.SEEK_SET) }.isSuccess) return PdfDoc(pfd, null, geometry, marks)
+            if (pfd != null && runCatching { android.system.Os.lseek(pfd.fileDescriptor, 0, android.system.OsConstants.SEEK_SET) }.isSuccess) return PdfDoc(pfd, null, geometry, marks, glyphs)
             pfd?.close()
             val tmp = io.tempFile("pdf")
             io.open(ref).use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            return PdfDoc(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY), tmp, geometry, marks)
+            return PdfDoc(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY), tmp, geometry, marks, glyphs)
         }
     }
 }

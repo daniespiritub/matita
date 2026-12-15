@@ -9,7 +9,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import io.matita.pdf.PdfRect
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -266,10 +272,9 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                         items(d.pageCount) { i ->
                             PdfPage(d, i, (widthPx * minOf(zoom, 2f)).roundToInt(), mode,
                                 onTap = { u, v -> if (mode == Mode.COMMENT || mode == Mode.TEXT) pending = Triple(i, u, v) },
-                                onRect = { u1, v1, u2, v2 ->
-                                    if (mode == Mode.HIGHLIGHT) {
-                                        val r = d.toPdfRect(i, u1, v1, u2, v2)
-                                        apply(R.string.suffix_annotated) { input, out -> PdfTools.highlight(input, password, i, listOf(r), 0xFFE066, null, out) }
+                                onHighlight = { rects ->
+                                    if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) {
+                                        apply(R.string.suffix_annotated) { input, out -> PdfTools.highlight(input, password, i, rects, 0xFFE066, null, out) }
                                         mode = Mode.READ
                                     }
                                 })
@@ -332,35 +337,58 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
 }
 
 @Composable
-private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, onTap: (Float, Float) -> Unit, onRect: (Float, Float, Float, Float) -> Unit) {
+private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, onTap: (Float, Float) -> Unit, onHighlight: (List<PdfRect>) -> Unit) {
     var bmp by remember(d, i, widthPx) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(d, i, widthPx) { bmp = withContext(Dispatchers.IO) { runCatching { d.render(i, widthPx) }.getOrNull() } }
+    // The page's text, so the highlighter follows words and lines like a real marker.
+    LaunchedEffect(d, i, mode) { if (mode == Mode.HIGHLIGHT) withContext(Dispatchers.IO) { d.loadText(i) } }
     var dragStart by remember { mutableStateOf<Offset?>(null) }
     var dragNow by remember { mutableStateOf<Offset?>(null) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    // Text under the finger (null = no text there: plain rectangle, e.g. a scan).
+    val selection = remember(dragStart, dragNow, boxSize) {
+        val a = dragStart; val b = dragNow
+        if (a == null || b == null || boxSize.width == 0) null
+        else d.textSelection(i, a.x / boxSize.width, a.y / boxSize.height, b.x / boxSize.width, b.y / boxSize.height)
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f / d.ratio(i)).background(Color.White)
+        .onSizeChanged { boxSize = it }
         .pointerInput(mode) {
             if (mode == Mode.COMMENT || mode == Mode.TEXT) detectTapGestures { o -> onTap(o.x / size.width, o.y / size.height) }
         }
         .pointerInput(mode) {
-            if (mode == Mode.HIGHLIGHT) detectDragGestures(
-                onDragStart = { dragStart = it; dragNow = it },
-                onDrag = { c, _ -> c.consume(); dragNow = c.position },
-                onDragEnd = {
-                    val a = dragStart; val b = dragNow
-                    if (a != null && b != null) onRect(a.x / size.width, a.y / size.height, b.x / size.width, b.y / size.height)
-                    dragStart = null; dragNow = null
-                },
-            )
+            if (mode == Mode.HIGHLIGHT) awaitEachGesture {
+                val down = awaitFirstDown()
+                val moved = awaitTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
+                dragStart = down.position; dragNow = moved.position
+                val ended = drag(moved.id) { c -> c.consume(); dragNow = c.position }
+                val a = dragStart; val b = dragNow
+                dragStart = null; dragNow = null
+                if (ended && a != null && b != null) {
+                    val w = size.width.toFloat(); val h = size.height.toFloat()
+                    val rects = d.textSelection(i, a.x / w, a.y / h, b.x / w, b.y / h)
+                        ?: listOf(d.toPdfRect(i, a.x / w, a.y / h, b.x / w, b.y / h))
+                    onHighlight(rects)
+                }
+            }
         },
     ) {
         bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.fillMaxSize()) }
             ?: CircularProgressIndicator(Modifier.align(Alignment.Center))
         val a = dragStart; val b = dragNow
         if (a != null && b != null) {
-            val density = LocalDensity.current
-            Box(Modifier.offset { IntOffset(minOf(a.x, b.x).roundToInt(), minOf(a.y, b.y).roundToInt()) }
-                .size(with(density) { kotlin.math.abs(b.x - a.x).toDp() }, with(density) { kotlin.math.abs(b.y - a.y).toDp() })
-                .background(Color(0x66FFE066)).border(1.dp, Color(0xFFC9A400)))
+            if (selection != null) Canvas(Modifier.fillMaxSize()) {
+                for (r in selection) {
+                    val f = d.displayBox(i, r)
+                    drawRect(Color(0xFFFFE066), Offset(f.left * size.width, f.top * size.height),
+                        androidx.compose.ui.geometry.Size(f.width() * size.width, f.height() * size.height), blendMode = BlendMode.Multiply)
+                }
+            } else {
+                val density = LocalDensity.current
+                Box(Modifier.offset { IntOffset(minOf(a.x, b.x).roundToInt(), minOf(a.y, b.y).roundToInt()) }
+                    .size(with(density) { kotlin.math.abs(b.x - a.x).toDp() }, with(density) { kotlin.math.abs(b.y - a.y).toDp() })
+                    .background(Color(0x66FFE066)).border(1.dp, Color(0xFFC9A400)))
+            }
         }
     }
 }

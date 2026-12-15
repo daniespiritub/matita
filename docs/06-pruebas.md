@@ -10,7 +10,7 @@ Dispositivo: Samsung Galaxy S21 (SM-G991B), Android 15. Todas las pruebas de int
 | `core` · `LibraryRepositoryTest` (nombres únicos, renombrar sigue en recientes, papelera y restaurar, búsqueda sin acentos, rutas `../` bloqueadas, recientes persistentes, *writer* que cierra el flujo) | JVM | 5/5 ✅ |
 | `engine-office` · `EnginePocTest` (DOCX/XLSX/PPTX reales: abrir, editar, guardar, reabrir; DOCX nuevo; CSV; **imágenes y filas de tabla** insertar/borrar; **listas por estilo** desactivar/reactivar con `numId 0`) | S21 | 7/7 ✅ |
 | `engine-ocr` · `OcrEngineTest` (texto de una imagen; PDF buscable A4 con capa de texto) | S21 | 2/2 ✅ |
-| `engine-pdf` · `PdfToolsTest` (unir, reordenar, girar, proteger AES-256, contraseña errónea, quitar contraseña, imágenes→PDF, extraer imágenes, firma, texto Unicode, resaltado, comentario, compresión de foto) | S21 | 3/3 ✅ |
+| `engine-pdf` · `PdfToolsTest` (unir, reordenar, girar, proteger AES-256, contraseña errónea, quitar contraseña, imágenes→PDF, extraer imágenes, firma, texto Unicode, resaltado, comentario, compresión de foto, posición de cada letra para resaltar por texto) | S21 | 4/4 ✅ |
 
 Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con python-docx, openpyxl y python-pptx; los PDF exportados y firmados, con pypdf (texto seleccionable intacto, imagen de firma incrustada).
 
@@ -52,6 +52,7 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 14. «Hace 0 minutos» → «Hace un momento».
 15. Cada resaltado o comentario en un PDF creaba un archivo nuevo («(anotado) (2)», «(anotado) (anotado)»…). Ahora el primero crea la copia y los siguientes se guardan en esa misma copia; el original sigue sin tocarse. Probado en el S21 en vertical y horizontal.
 16. Los resaltados y notas guardados no se veían en el visor de Matita (el `PdfRenderer` de Android no dibuja anotaciones), aunque sí en Adobe o Chrome. Ahora el visor los lee con PdfBox y los pinta encima de la página. Test: `PdfToolsTest` comprueba que se leen de vuelta.
+17. Resaltar en PDF obligaba a dibujar un recuadro. Ahora sigue el texto como un resaltador: desde donde empieza el dedo hasta donde termina, en orden de lectura, ajustado a palabras completas y con un rectángulo por línea (se ve mientras arrastras). En páginas sin texto (escaneos) sigue funcionando el recuadro. Test: `PdfToolsTest.glyphsFollowText`.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

@@ -45,6 +45,9 @@ data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val t
     enum class Kind { HIGHLIGHT, NOTE }
 }
 
+/** One character of a page's text: its box in PDF user space, and which word and line it belongs to (reading order). */
+data class PdfGlyph(val text: String, val rect: PdfRect, val word: Int, val line: Int)
+
 data class FormField(val name: String, val kind: Kind, val value: String, val readOnly: Boolean) {
     enum class Kind { TEXT, CHECKBOX, OTHER }
 }
@@ -309,6 +312,45 @@ object PdfTools {
             }
             else -> null
         }
+    }
+
+    /**
+     * The characters of one page in reading order with their boxes, so the
+     * viewer can highlight text like a marker (whole words, line by line)
+     * instead of a rectangle. Empty for scanned pages without a text layer.
+     */
+    fun glyphs(input: InputStream, password: String?, page: Int): List<PdfGlyph> = load(input, password).use { d ->
+        val out = ArrayList<PdfGlyph>()
+        var word = 0; var line = 0
+        val stripper = object : PDFTextStripper() {
+            override fun writeString(text: String, positions: MutableList<com.tom_roush.pdfbox.text.TextPosition>) {
+                for (tp in positions) {
+                    val t = tp.unicode ?: continue
+                    if (t.isBlank()) { word++; continue }
+                    glyphBox(tp)?.let { out += PdfGlyph(t, it, word, line) }
+                }
+            }
+            override fun writeWordSeparator() { word++ }
+            override fun writeLineSeparator() { word++; line++ }
+        }
+        stripper.startPage = page + 1; stripper.endPage = page + 1
+        stripper.getText(d)
+        out
+    }
+
+    /** Box of a glyph from its rendering matrix (works for rotated text too). */
+    private fun glyphBox(tp: com.tom_roush.pdfbox.text.TextPosition): PdfRect? {
+        val m = tp.textMatrix
+        val a = m.getValue(0, 0); val b = m.getValue(0, 1)
+        val len = kotlin.math.hypot(a, b).takeIf { it > 0f } ?: return null
+        val ux = a / len; val uy = b / len; val vx = -uy; val vy = ux
+        val size = tp.fontSizeInPt.takeIf { it > 0f } ?: (tp.heightDir * 1.4f)
+        val w = tp.widthDirAdj.takeIf { it > 0f } ?: (size * 0.5f)
+        if (size <= 0f || !size.isFinite()) return null
+        val ox = m.translateX + vx * (-0.22f * size); val oy = m.translateY + vy * (-0.22f * size)
+        val xs = floatArrayOf(ox, ox + ux * w, ox + vx * size, ox + ux * w + vx * size)
+        val ys = floatArrayOf(oy, oy + uy * w, oy + vy * size, oy + uy * w + vy * size)
+        return PdfRect(xs.min(), ys.min(), xs.max() - xs.min(), ys.max() - ys.min())
     }
 
     /** A sticky-note comment at a point. */

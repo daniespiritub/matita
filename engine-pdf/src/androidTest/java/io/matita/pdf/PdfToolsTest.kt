@@ -39,6 +39,19 @@ class PdfToolsTest {
         PdfTools.load(s(out)).use { assertEquals(90, it.getPage(1).rotation) }
     }
 
+    @Test fun glyphsFollowText() {
+        val pdf = textPdf("Hola mundo\nsegunda línea")
+        val g = PdfTools.glyphs(s(pdf), null, 0)
+        assertEquals("Holamundosegundalínea", g.joinToString("") { it.text })
+        assertEquals(4, g.map { it.word }.distinct().size)
+        assertEquals(2, g.map { it.line }.distinct().size)
+        // Reading order: left to right, then the next line lower on the page.
+        assertTrue(g[1].rect.x > g[0].rect.x)
+        assertTrue(g.last().rect.y < g.first().rect.y)
+        assertTrue(g.all { it.rect.w > 0f && it.rect.h in 5f..30f })
+        assertTrue(PdfTools.glyphs(s(PdfTools.toBytes { PdfTools.imagesToPdf(listOf({ s(ByteArrayOutputStream().also { Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()) }), true, 0.8f, it) }), null, 0).isEmpty())
+    }
+
     @Test fun protectAndUnlock() {
         val pdf = textPdf("Secreto ñandú")
         val locked = PdfTools.toBytes { PdfTools.protect(s(pdf), null, "clave123", null, true, false, it) }
