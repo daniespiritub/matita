@@ -626,4 +626,9 @@
         <item>Intelligenza artificiale locale facoltativa (riassunti, traduzione, schede di studio)</item>
         <item>Aprire file Office protetti da password</item>
     </string-array>
+    <string name="color_yellow">Giallo</string>
+    <string name="color_green">Verde</string>
+    <string name="color_blue">Azzurro</string>
+    <string name="color_pink">Rosa</string>
+    <string name="color_orange">Arancione</string>
 </resources>

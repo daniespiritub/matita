@@ -626,4 +626,9 @@
         <item>Inteligencia artificial local opcional (resúmenes, traducción, tarjetas de estudio)</item>
         <item>Abrir archivos de Office protegidos con contraseña</item>
     </string-array>
+    <string name="color_yellow">Amarillo</string>
+    <string name="color_green">Verde</string>
+    <string name="color_blue">Azul</string>
+    <string name="color_pink">Rosa</string>
+    <string name="color_orange">Naranja</string>
 </resources>

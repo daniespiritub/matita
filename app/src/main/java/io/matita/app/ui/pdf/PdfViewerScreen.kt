@@ -10,6 +10,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
@@ -117,7 +121,11 @@ import kotlin.math.roundToInt
 private enum class Mode { READ, HIGHLIGHT, COMMENT, TEXT }
 
 /** A highlight made but not saved yet: one rectangle per line, in PDF user space. */
-private class Draft(val page: Int, val rects: List<PdfRect>)
+private class Draft(val page: Int, val rects: List<PdfRect>, val rgb: Int)
+
+/** Marker colours (light, so the text stays readable), with their names for TalkBack. */
+private val MARKERS = listOf(0xFFE066 to R.string.color_yellow, 0x8EF0A0 to R.string.color_green, 0x8FD3FF to R.string.color_blue,
+    0xFF9ECF to R.string.color_pink, 0xFFB766 to R.string.color_orange)
 
 /** What «Deshacer» can take back while highlighting. */
 private sealed interface Step {
@@ -145,6 +153,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     var forms by remember { mutableStateOf<List<FormField>?>(null) }
     // Highlights made, and saved highlights erased, not saved yet: applied together with «Guardar».
     val drafts = remember { mutableStateListOf<Draft>() }
+    var marker by rememberSaveable { mutableIntStateOf(MARKERS[0].first) }
     val erased = remember { mutableStateListOf<Pair<Int, Int>>() } // (page, annotation index)
     val history = remember { mutableStateListOf<Step>() }
     val dirty = drafts.isNotEmpty() || erased.isNotEmpty()
@@ -191,11 +200,11 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     }
 
     fun saveHighlights(then: () -> Unit = {}) {
-        val items = drafts.map { it.page to it.rects }
+        val items = drafts.map { io.matita.pdf.PdfHighlight(it.page, it.rects, it.rgb) }
         val remove = erased.toList()
         if (items.isEmpty() && remove.isEmpty()) { then(); return }
         apply(R.string.suffix_annotated, onDone = { clearEdits(); mode = Mode.READ; then() }) { input, out ->
-            PdfTools.highlights(input, password, items, 0xFFE066, null, out, remove)
+            PdfTools.highlights(input, password, items, remove, null, out)
         }
     }
 
@@ -285,6 +294,18 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
         Column(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
             if (mode != Mode.READ) Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                 val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (isCopyFor(ref, stringResource(R.string.suffix_annotated))) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint })
+                @Composable fun colors() {
+                    // The marker colour for the next highlights.
+                    for ((rgb, name) in MARKERS) {
+                        val selected = rgb == marker
+                        Box(Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClickLabel = stringResource(name)) { marker = rgb }
+                            .semantics { contentDescription = ctx.getString(name); this.selected = selected },
+                            contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(if (selected) 30.dp else 24.dp).background(Color(0xFF000000.toInt() or rgb), androidx.compose.foundation.shape.CircleShape)
+                                .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.onSecondaryContainer else Color(0x55000000), androidx.compose.foundation.shape.CircleShape))
+                        }
+                    }
+                }
                 @Composable fun actions() {
                     TextButton(onClick = { undo() }, enabled = history.isNotEmpty()) { Text(stringResource(R.string.undo)) }
                     Button(onClick = { saveHighlights() }, enabled = dirty, modifier = Modifier.padding(end = 8.dp)) { Text(stringResource(R.string.save)) }
@@ -293,10 +314,12 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                     // Narrow (portrait): buttons under the hint, so the hint is not squeezed into a tall column.
                     if (mode == Mode.HIGHLIGHT && maxWidth < 600.dp) Column {
                         Text(hint, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), style = MaterialTheme.typography.bodyMedium)
-                        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { actions() }
+                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            colors(); Spacer(Modifier.weight(1f)); actions()
+                        }
                     } else Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(hint, Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-                        if (mode == Mode.HIGHLIGHT) actions()
+                        if (mode == Mode.HIGHLIGHT) { colors(); Spacer(Modifier.size(8.dp)); actions() }
                     }
                 }
             }
@@ -363,7 +386,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                         items(d.pageCount) { i ->
                             PdfPage(d, i, (widthPx * renderStep).roundToInt(), mode,
                                 saved = d.highlights(i).filter { (i to it.index) !in erased },
-                                drafts = drafts.filter { it.page == i }.map { it.rects },
+                                drafts = drafts.filter { it.page == i }.map { it.rects to it.rgb }, marker = marker,
                                 onTap = { u, v ->
                                     when (mode) {
                                         Mode.COMMENT, Mode.TEXT -> pending = Triple(i, u, v)
@@ -371,7 +394,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
                                         else -> {}
                                     }
                                 },
-                                onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) Draft(i, rects).let { drafts.add(it); history.add(Step.Added(it)) } })
+                                onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) Draft(i, rects, marker).let { drafts.add(it); history.add(Step.Added(it)) } })
                             Spacer(Modifier.size(with(density) { 8.toDp() }))
                         }
                     }
@@ -443,7 +466,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
 }
 
 @Composable
-private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, saved: List<io.matita.pdf.PdfMark>, drafts: List<List<PdfRect>>, onTap: (Float, Float) -> Unit, onHighlight: (List<PdfRect>) -> Unit) {
+private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, saved: List<io.matita.pdf.PdfMark>, drafts: List<Pair<List<PdfRect>, Int>>, marker: Int, onTap: (Float, Float) -> Unit, onHighlight: (List<PdfRect>) -> Unit) {
     // Keep showing the previous picture while a sharper one is rendered after zooming.
     var bmp by remember(d, i) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(d, i, widthPx) { withContext(Dispatchers.IO) { runCatching { d.render(i, widthPx) }.getOrNull() }?.let { bmp = it } }
@@ -505,14 +528,14 @@ private fun PdfPage(d: PdfDoc, i: Int, widthPx: Int, mode: Mode, saved: List<io.
                     androidx.compose.ui.geometry.Size(f.width() * size.width, f.height() * size.height), blendMode = BlendMode.Multiply)
             }
             for (m in saved) for (r in m.rects) mark(r, Color(0xFF000000.toInt() or m.rgb))
-            for (r in drafts.flatten()) mark(r, Color(0xFFFFE066))
+            for ((rects, rgb) in drafts) for (r in rects) mark(r, Color(0xFF000000.toInt() or rgb))
         }
         val a = dragStart; val b = dragNow
         if (a != null && b != null) {
             if (selection != null) Canvas(Modifier.fillMaxSize()) {
                 for (r in selection) {
                     val f = d.displayBox(i, r)
-                    drawRect(Color(0xFFFFE066), Offset(f.left * size.width, f.top * size.height),
+                    drawRect(Color(0xFF000000.toInt() or marker), Offset(f.left * size.width, f.top * size.height),
                         androidx.compose.ui.geometry.Size(f.width() * size.width, f.height() * size.height), blendMode = BlendMode.Multiply)
                 }
             } else {

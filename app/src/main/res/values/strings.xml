@@ -627,4 +627,9 @@
         <item>Optional local AI (summaries, translation, study cards)</item>
         <item>Opening password-protected Office files</item>
     </string-array>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_green">Green</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_orange">Orange</string>
 </resources>

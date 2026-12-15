@@ -58,6 +58,7 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 20. Borrar resaltados: en modo resaltar, tocar un resaltado (nuevo o ya guardado) lo quita; «Deshacer» lo devuelve y el borrado se aplica al pulsar «Guardar» junto con los nuevos. Test: `PdfToolsTest` quita un resaltado guardado y añade otro en la misma operación, sin tocar la nota.
 21. Zoom rehecho: antes la página ampliada tapaba la barra de arriba y el zoom partía del centro, así que no siempre se llegaba al principio o al final de la página. Ahora la página se agranda de verdad, el zoom se centra entre los dedos y se recorre arriba/abajo y a los lados. Al girar el teléfono el zoom vuelve a tamaño normal.
 22. Con dos dedos, cada pequeña variación de distancia entre ellos programaba una corrección diferida que deshacía el desplazamiento (la hoja se movía menos que los dedos). Ahora todo se aplica al momento: la hoja sigue exactamente a los dedos. Probado en el S21 en vertical y en horizontal con gestos reales de dos dedos; smoke test sin cierres en las dos orientaciones.
+23. Color del resaltador: amarillo, verde, azul, rosa y naranja en la barra de resaltar; cada resaltado guarda su propio color (comprobado en el archivo con pypdf y al reabrir) y la app recuerda el último color. Cada color tiene nombre para TalkBack. Test: `PdfToolsTest` guarda dos colores y los lee de vuelta. Probado en vertical y horizontal.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

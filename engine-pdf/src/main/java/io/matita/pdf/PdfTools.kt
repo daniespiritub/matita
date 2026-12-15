@@ -46,6 +46,9 @@ data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val t
     enum class Kind { HIGHLIGHT, NOTE }
 }
 
+/** A highlight to add: one rectangle per line, in PDF user space, with its colour (0xRRGGBB). */
+data class PdfHighlight(val page: Int, val rects: List<PdfRect>, val rgb: Int)
+
 /** One character of a page's text: its box in PDF user space, and which word and line it belongs to (reading order). */
 data class PdfGlyph(val text: String, val rect: PdfRect, val word: Int, val line: Int)
 
@@ -277,7 +280,11 @@ object PdfTools {
 
     /** Several highlights (one per page/rectangle list) saved in one go. */
     fun highlights(input: InputStream, password: String?, items: List<Pair<Int, List<PdfRect>>>, rgb: Int, note: String?, out: OutputStream,
-                   remove: List<Pair<Int, Int>> = emptyList()) {
+                   remove: List<Pair<Int, Int>> = emptyList()) =
+        highlights(input, password, items.map { (p, r) -> PdfHighlight(p, r, rgb) }, remove, note, out)
+
+    /** Adds highlights (each with its own colour) and removes others, in one save. */
+    fun highlights(input: InputStream, password: String?, items: List<PdfHighlight>, remove: List<Pair<Int, Int>>, note: String?, out: OutputStream) {
         load(input, password).use { d ->
             // Removals first, by (page, annotation index) as read by [marks]; highest index first per page.
             for ((page, list) in remove.groupBy({ it.first }, { it.second })) {
@@ -285,7 +292,7 @@ object PdfTools {
                 for (idx in list.distinct().sortedDescending()) if (idx in annots.indices && annots[idx] is PDAnnotationTextMarkup) annots.removeAt(idx)
                 d.getPage(page).annotations = annots
             }
-            for ((page, rects) in items) {
+            for ((page, rects, rgb) in items) {
                 if (rects.isEmpty()) continue
                 val a = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT)
                 val minX = rects.minOf { it.x }; val minY = rects.minOf { it.y }
