@@ -70,6 +70,10 @@ class SheetSession private constructor(
     private val evaluator: FormulaEvaluator = workbook.creationHelper.createFormulaEvaluator()
     private val formatter = DataFormatter(locale)
 
+    /** CSV only: the separator and encoding marker of the file, kept when saving. */
+    private var csvSep = ','
+    private var csvBom = false
+
     val sheetNames: List<String> get() = (0 until workbook.numberOfSheets).map { workbook.getSheetName(it) }
 
     val maxRows: Int get() = workbook.spreadsheetVersion.maxRows
@@ -87,13 +91,7 @@ class SheetSession private constructor(
         val c = workbook.getSheetAt(sheet).getRow(row)?.getCell(col) ?: return EMPTY
         val style = c.cellStyle
         val font = workbook.getFontAt(style.fontIndex)
-        val input = when (c.cellType) {
-            CellType.FORMULA -> "=" + c.cellFormula
-            CellType.NUMERIC -> if (DateUtil.isCellDateFormatted(c)) formatter.formatCellValue(c) else plainNumber(c.numericCellValue)
-            CellType.BOOLEAN -> if (c.booleanCellValue) "TRUE" else "FALSE"
-            CellType.STRING -> c.stringCellValue
-            else -> ""
-        }
+        val input = editText(c)
         var isError = false
         val display = try {
             formatter.formatCellValue(c, evaluator)
@@ -121,32 +119,74 @@ class SheetSession private constructor(
     }
 
     /**
-     * Sets a cell from what the user typed. "=..." is a formula, numbers use the
-     * device locale's decimal separator or '.', TRUE/FALSE are booleans.
+     * Sets a cell from what the user typed, understood in their language (see [CellInput]):
+     * numbers, percentages, money, dates and times keep their meaning and get a fitting format;
+     * codes like "007" and text typed after an apostrophe stay text.
      * @throws SheetException("formula") with a message when the formula is invalid.
      */
     fun setCell(sheet: Int, row: Int, col: Int, input: String) {
         val s = workbook.getSheetAt(sheet)
         val r = s.getRow(row) ?: s.createRow(row)
         val c = r.getCell(col) ?: r.createCell(col)
-        when {
-            input.isEmpty() -> c.setBlank()
-            input.startsWith("=") && input.length > 1 -> try {
-                c.cellFormula = input.substring(1)
+        write(c, CellInput.parse(input, locale))
+        evaluator.clearAllCachedResultValues()
+    }
+
+    private fun write(c: Cell, p: Parsed) {
+        if (c.cellStyle.quotePrefixed && p !is Parsed.Text) setStyle(c, quote = false)
+        when (p) {
+            Parsed.Blank -> c.setBlank()
+            is Parsed.Formula -> try {
+                c.cellFormula = p.text
             } catch (e: FormulaParseException) {
                 throw SheetException("formula", e.message ?: "Invalid formula")
             }
-            else -> {
-                val n = parseNumber(input)
-                when {
-                    n != null -> c.setCellValue(n)
-                    input.equals("TRUE", true) || input.equals("VERDADERO", true) || input.equals("VERO", true) -> c.setCellValue(true)
-                    input.equals("FALSE", true) || input.equals("FALSO", true) -> c.setCellValue(false)
-                    else -> c.setCellValue(input)
-                }
+            is Parsed.Bool -> c.setCellValue(p.value)
+            is Parsed.Number -> { c.setCellValue(p.value); p.format?.let { setStyle(c, format = it) } }
+            is Parsed.DateTime -> {
+                c.setCellValue(p.serial)
+                // A cell that already shows dates keeps its own date format (the user's choice).
+                if (!isDateStyle(c.cellStyle) || p.format.startsWith("h:")) setStyle(c, format = p.format)
+            }
+            is Parsed.Text -> { c.setCellValue(p.value); if (p.forced) setStyle(c, quote = true) }
+        }
+    }
+
+    private fun isDateStyle(st: org.apache.poi.ss.usermodel.CellStyle) =
+        runCatching { DateUtil.isADateFormat(st.dataFormat.toInt(), st.dataFormatString) }.getOrDefault(false)
+
+    /** What the person sees when editing the cell; typing it back gives the same value. */
+    private fun editText(c: Cell): String = when (c.cellType) {
+        CellType.FORMULA -> "=" + c.cellFormula
+        CellType.NUMERIC -> {
+            val v = c.numericCellValue
+            val fmt = c.cellStyle.dataFormatString.orEmpty()
+            when {
+                DateUtil.isCellDateFormatted(c) -> CellInput.dateText(v, locale, timeOnly = v < 1 && !fmt.contains('d', true) && !fmt.contains('y', true))
+                fmt.contains('%') -> CellInput.percentText(v, locale)
+                else -> CellInput.numberText(v, locale)
             }
         }
-        evaluator.clearAllCachedResultValues()
+        CellType.BOOLEAN -> if (c.booleanCellValue) "TRUE" else "FALSE"
+        // Text that would be read as something else ("1.234", "15/03") is shown with Excel's apostrophe.
+        CellType.STRING -> c.stringCellValue.let { t -> if (c.cellStyle.quotePrefixed || CellInput.parse(t, locale) !is Parsed.Text) "'$t" else t }
+        else -> ""
+    }
+
+    // Styles are shared: one per (original style, change), so editing never bloats the file.
+    private val styleCache = HashMap<String, org.apache.poi.ss.usermodel.CellStyle>()
+
+    private fun setStyle(c: Cell, format: String? = null, quote: Boolean? = null) {
+        val base = c.cellStyle
+        val key = "${base.index}|${format ?: ""}|${quote ?: ""}"
+        val st = styleCache.getOrPut(key) {
+            workbook.createCellStyle().apply {
+                cloneStyleFrom(base)
+                if (format != null) dataFormat = workbook.createDataFormat().getFormat(format)
+                if (quote != null) quotePrefixed = quote
+            }
+        }
+        c.cellStyle = st
     }
 
     fun format(sheet: Int, range: CellRangeAddress, f: CellFormat) {
@@ -188,34 +228,99 @@ class SheetSession private constructor(
         }
     }
 
-    /** Sorts the rows of [range] by one column. Formulas inside the range keep their text. */
+    /**
+     * Sorts the rows of [range] by one column, as Excel does: each cell keeps its exact value
+     * and type (dates, codes like "007", text), formulas move with their row (relative
+     * references follow it), numbers come before text and empty cells always go last.
+     */
     fun sort(sheet: Int, range: CellRangeAddress, byColumn: Int, ascending: Boolean) {
         val s = workbook.getSheetAt(sheet)
-        data class Snap(val input: String, val style: Short)
+        class Snap(val type: CellType, val num: Double, val str: String?, val bool: Boolean, val formula: String?, val err: Byte, val style: org.apache.poi.ss.usermodel.CellStyle?)
+        class RowSnap(val src: Int, val cells: List<Snap?>, val key: Any?)
+        val collator = java.text.Collator.getInstance(locale).apply { strength = java.text.Collator.SECONDARY }
+        val k = byColumn - range.firstColumn
         val rows = (range.firstRow..range.lastRow).map { r ->
-            (range.firstColumn..range.lastColumn).map { c ->
-                val cell = s.getRow(r)?.getCell(c)
-                Snap(cell?.let { cell(sheet, r, c).input } ?: "", cell?.cellStyle?.index ?: 0)
+            val cells = (range.firstColumn..range.lastColumn).map { c ->
+                s.getRow(r)?.getCell(c)?.let { cell ->
+                    Snap(cell.cellType,
+                        if (cell.cellType == CellType.NUMERIC) cell.numericCellValue else 0.0,
+                        if (cell.cellType == CellType.STRING) cell.stringCellValue else null,
+                        cell.cellType == CellType.BOOLEAN && cell.booleanCellValue,
+                        if (cell.cellType == CellType.FORMULA) cell.cellFormula else null,
+                        if (cell.cellType == CellType.ERROR) cell.errorCellValue else 0,
+                        cell.cellStyle)
+                }
+            }
+            val keyCell = s.getRow(r)?.getCell(byColumn)
+            val key: Any? = keyCell?.let { kc ->
+                val v = runCatching { evaluator.evaluate(kc) }.getOrNull()
+                when (v?.cellType) {
+                    CellType.NUMERIC -> v.numberValue
+                    CellType.STRING -> v.stringValue.ifEmpty { null }
+                    CellType.BOOLEAN -> v.booleanValue
+                    else -> null
+                }
+            }
+            RowSnap(r, cells, key)
+        }
+        fun rank(x: Any) = when (x) { is Double -> 0; is String -> 1; else -> 2 }
+        val byValue = Comparator<Any> { x, y ->
+            if (rank(x) != rank(y)) rank(x) - rank(y)
+            else when (x) {
+                is Double -> x.compareTo(y as Double)
+                is String -> collator.compare(x, y as String)
+                else -> (x as Boolean).compareTo(y as Boolean)
             }
         }
-        val key = byColumn - range.firstColumn
-        val cmp = Comparator<List<Snap>> { a, b ->
-            val x = sortKey(a[key].input); val y = sortKey(b[key].input)
-            when {
-                x is Double && y is Double -> x.compareTo(y)
-                x is Double -> -1
-                y is Double -> 1
-                else -> (x as String).compareTo(y as String, ignoreCase = true)
+        val filled = rows.filter { it.key != null }.sortedWith(compareBy(if (ascending) byValue else byValue.reversed()) { it.key!! })
+        val sorted = filled + rows.filter { it.key == null } // blanks last, in their original order
+        sorted.forEachIndexed { i, row ->
+            val r = range.firstRow + i
+            row.cells.forEachIndexed { j, snap ->
+                val c = range.firstColumn + j
+                val target = (s.getRow(r) ?: s.createRow(r)).let { it.getCell(c) ?: it.createCell(c) }
+                if (snap == null) { target.setBlank(); target.cellStyle = workbook.getCellStyleAt(0); return@forEachIndexed }
+                when (snap.type) {
+                    CellType.NUMERIC -> target.setCellValue(snap.num)
+                    CellType.STRING -> target.setCellValue(snap.str)
+                    CellType.BOOLEAN -> target.setCellValue(snap.bool)
+                    CellType.FORMULA -> target.cellFormula = shiftFormula(snap.formula!!, sheet, r - row.src)
+                    CellType.ERROR -> target.setCellErrorValue(snap.err)
+                    else -> target.setBlank()
+                }
+                snap.style?.let { target.cellStyle = it }
             }
         }
-        val sorted = if (ascending) rows.sortedWith(cmp) else rows.sortedWith(cmp.reversed())
-        sorted.forEachIndexed { i, rowSnap ->
-            rowSnap.forEachIndexed { j, snap ->
-                val r = range.firstRow + i; val c = range.firstColumn + j
-                setCell(sheet, r, c, snap.input)
-                s.getRow(r)?.getCell(c)?.cellStyle = workbook.getCellStyleAt(snap.style.toInt())
-            }
+        evaluator.clearAllCachedResultValues()
+    }
+
+    /** A formula as it reads after moving [delta] rows: relative references follow, absolute ($A$1) do not. */
+    private fun shiftFormula(formula: String, sheet: Int, delta: Int): String {
+        if (delta == 0) return formula
+        val (parsing, rendering) = when (val wb = workbook) {
+            is XSSFWorkbook -> org.apache.poi.xssf.usermodel.XSSFEvaluationWorkbook.create(wb).let { it to it }
+            is HSSFWorkbook -> org.apache.poi.hssf.usermodel.HSSFEvaluationWorkbook.create(wb).let { it to it }
+            else -> return formula
         }
+        return runCatching {
+            val ptgs = org.apache.poi.ss.formula.FormulaParser.parse(formula, parsing, org.apache.poi.ss.formula.FormulaType.CELL, sheet)
+            val last = maxRows - 1
+            for (i in ptgs.indices) {
+                when (val t = ptgs[i]) {
+                    is org.apache.poi.ss.formula.ptg.RefPtgBase -> if (t.isRowRelative) {
+                        val row = t.row + delta
+                        if (row < 0 || row > last) ptgs[i] = org.apache.poi.ss.formula.ptg.RefErrorPtg() else t.row = row
+                    }
+                    is org.apache.poi.ss.formula.ptg.AreaPtgBase -> {
+                        val first = if (t.isFirstRowRelative) t.firstRow + delta else t.firstRow
+                        val lastRow = if (t.isLastRowRelative) t.lastRow + delta else t.lastRow
+                        if (first < 0 || lastRow > last || first > lastRow) ptgs[i] = org.apache.poi.ss.formula.ptg.AreaErrPtg()
+                        else { t.firstRow = first; t.lastRow = lastRow }
+                    }
+                }
+            }
+            org.apache.poi.ss.formula.FormulaRenderer.toFormulaString(rendering, ptgs)
+        }.getOrDefault(formula)
     }
 
     /** Writes an AutoFilter (drop-down filter buttons) into the file for the given header range. */
@@ -290,19 +395,6 @@ class SheetSession private constructor(
         return n
     }
 
-    private fun sortKey(input: String): Any = parseNumber(input) ?: input
-
-    private fun parseNumber(s: String): Double? {
-        val t = s.trim()
-        if (t.isEmpty() || !t.any { it.isDigit() }) return null
-        t.toDoubleOrNull()?.let { return it }
-        val sym = java.text.DecimalFormatSymbols.getInstance(locale)
-        val normal = t.replace(sym.groupingSeparator.toString(), "").replace(sym.decimalSeparator, '.')
-        return normal.toDoubleOrNull()
-    }
-
-    private fun plainNumber(d: Double): String =
-        if (d == Math.floor(d) && !d.isInfinite() && kotlin.math.abs(d) < 1e15) d.toLong().toString() else d.toString()
 
     private fun fillOf(style: org.apache.poi.ss.usermodel.CellStyle): Int? {
         if (style.fillPattern != FillPatternType.SOLID_FOREGROUND) return null
@@ -338,14 +430,19 @@ class SheetSession private constructor(
         }
     }
 
+    /**
+     * Writes the first sheet as CSV with the file's own separator. Files that came with a BOM
+     * or in a Windows encoding are written as UTF-8 with BOM, which Excel opens correctly.
+     */
     private fun writeCsv(out: OutputStream) {
         val s = workbook.getSheetAt(0)
         val (rows, cols) = usedSize(0)
         val w = out.bufferedWriter(Charsets.UTF_8)
+        if (csvBom) w.write("\uFEFF")
         for (r in 0 until rows) {
-            val line = (0 until cols).joinToString(",") { c ->
+            val line = (0 until cols).joinToString(csvSep.toString()) { c ->
                 val v = s.getRow(r)?.getCell(c)?.let { formatter.formatCellValue(it, evaluator) } ?: ""
-                if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+                if (v.any { it == csvSep || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
             }
             w.write(line); w.write("\r\n")
         }
@@ -364,24 +461,49 @@ class SheetSession private constructor(
             return SheetSession(wb, false, locale)
         }
 
-        /** RFC 4180 CSV (also accepts ';' separated files, common with Spanish/Italian Excel). */
+        /**
+         * RFC 4180 CSV as real-world files come: UTF-8 (with or without BOM) or the Windows
+         * encoding Spanish/Italian Excel uses, separated by ',', ';' or tabs. Values are read
+         * like typed ones (numbers in the person's language, dates), codes keep their zeros,
+         * and a field starting with '=' stays text (a CSV never holds formulas).
+         */
         fun openCsv(input: InputStream, locale: Locale = Locale.getDefault()): SheetSession {
-            val text = input.readBytes().toString(Charsets.UTF_8).removePrefix("﻿")
-            val firstLine = text.lineSequence().firstOrNull().orEmpty()
-            val sep = if (firstLine.count { it == ';' } > firstLine.count { it == ',' }) ';' else ','
+            val bytes = input.readBytes()
+            val bom = bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
+            val utf8 = runCatching {
+                Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            }.getOrNull()
+            val text = (utf8 ?: String(bytes, charset("windows-1252"))).removePrefix("﻿")
+            val sep = detectSeparator(text)
             val wb = XSSFWorkbook()
             val sheet = wb.createSheet("CSV")
             val session = SheetSession(wb, true, locale)
+            session.csvSep = sep
+            session.csvBom = bom || utf8 == null
             parseCsv(text, sep).forEachIndexed { r, fields ->
                 if (r >= SpreadsheetVersion.EXCEL2007.maxRows) return@forEachIndexed
                 val row: Row = sheet.createRow(r)
                 fields.forEachIndexed { c, v ->
-                    val cell = row.createCell(c)
-                    val n = v.trim().toDoubleOrNull()
-                    if (n != null) cell.setCellValue(n) else cell.setCellValue(v)
+                    val p = CellInput.parse(v, locale).let { if (it is Parsed.Formula || (it is Parsed.Text && it.forced)) Parsed.Text(v) else it }
+                    session.write(row.createCell(c), p)
                 }
             }
             return session
+        }
+
+        /** The separator used outside quotes in the first lines: ';' (European Excel), tab, or ','. */
+        fun detectSeparator(text: String): Char {
+            val counts = mutableMapOf(',' to 0, ';' to 0, '\t' to 0)
+            var quoted = false; var lines = 0
+            for (ch in text) {
+                if (ch == '"') quoted = !quoted
+                else if (!quoted) {
+                    if (ch == '\n' && ++lines >= 5) break
+                    counts[ch]?.let { counts[ch] = it + 1 }
+                }
+            }
+            return counts.entries.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key ?: ','
         }
 
         fun parseCsv(text: String, sep: Char): List<List<String>> {

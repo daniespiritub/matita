@@ -9,6 +9,7 @@ Dispositivo: Samsung Galaxy S21 (SM-G991B), Android 15. Todas las pruebas de int
 | `core` · `ModePolicyTest` (límites de edad, omitir, valores configurables) | JVM | 3/3 ✅ |
 | `core` · `BackupTest` (copia y restauración, sin duplicados, ZIP ajeno, rutas `../`, recientes separados por zona) | JVM | 3/3 ✅ |
 | `core` · `LibraryRepositoryTest` (nombres únicos, renombrar sigue en recientes, papelera y restaurar, búsqueda sin acentos, rutas `../` bloqueadas, recientes persistentes, *writer* que cierra el flujo) | JVM | 5/5 ✅ |
+| `engine-office` · `CellInputTest`, `SheetSessionTest` (números, fechas, %, moneda y códigos según el idioma; ordenar con fórmulas; CSV de Excel español) | JVM | 12/12 ✅ |
 | `engine-office` · `EnginePocTest` (DOCX/XLSX/PPTX reales: abrir, editar, guardar, reabrir; DOCX nuevo; CSV; **imágenes y filas de tabla** insertar/borrar; **listas por estilo** desactivar/reactivar con `numId 0`; **borrar la imagen correcta** entre varias del mismo párrafo; **añadir forma y cuadro de texto** en PPTX; **mover dentro de un grupo**) | S21 | 10/10 ✅ |
 | `app` · `TextEditorTest` (negrita en selección mixta, cambios durante el guardado) | S21 | 2/2 ✅ |
 | `engine-ocr` · `OcrEngineTest` (texto de una imagen; PDF buscable A4 con capa de texto) | S21 | 2/2 ✅ |
@@ -75,6 +76,8 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 31. PDF: memoria agotada con zoom (páginas de 51 MB, 8 en caché); Organizar se cerraba con un PDF dañado; bucles de contraseña al quitarla y al unir; comprimir agrandaba archivos y emborronaba logotipos; se podía sobrescribir un archivo ajeno con nombre «(anotado)». Todo corregido. Tests: `mergeWithPasswords`, `copyTags`, `compressKeepsLogos`. Comprimir sin ganancia probado en el S21.
 
 32. Escáner: salir perdía las páginas sin preguntar y varias páginas agotaban la memoria. Ahora cada página va a un borrador en disco (JPEG + miniatura), se pregunta al salir y se ofrece continuar un escaneo interrumpido. Probado en el S21 (continuar 2 páginas, aviso al salir, PDF buscable creado y borrador vaciado).
+
+33. Hojas: ordenar corrompía fórmulas (seguían apuntando a la fila vieja), fechas y códigos; las fechas editadas pasaban a texto; «1.234» se leía con el separador equivocado; CSV perdía ceros, cifras, separador y acentos. Nuevo intérprete de lo tecleado según el idioma (números, %, moneda, fechas, horas, códigos, «'» para texto) y CSV con detección de codificación y separador. Tests JVM: `CellInputTest` (7) y `SheetSessionTest` (5). Probado en el S21 con idioma español (EE. UU.): fecha día/mes, 1,234.5 y 15 %.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

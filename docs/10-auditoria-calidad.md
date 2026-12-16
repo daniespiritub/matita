@@ -96,10 +96,10 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | ✅ | B | Lo tecleado sin confirmar se perdía al salir. Ahora pregunta, y se conserva al pasar a segundo plano. |
 | ✅ | B | Función sobre un rango se escribía dentro del rango (circular). Ahora va debajo, como Autosuma, con el cursor dentro de los paréntesis. |
 | ✅ | A | Tocar la celda seleccionada no permitía escribir. Ahora el segundo toque abre la edición. |
-| | B | Ordenar corrompe fórmulas, fechas y textos numéricos. |
-| | B | Editar una fecha la convierte en texto; no se reconocen fechas, % ni moneda tecleados. |
-| | B | «1.234» en español se guarda como 1,234. |
-| | B | CSV: ceros a la izquierda, números largos, separador «;», codificación. |
+| ✅ | B | Ordenar corrompía fórmulas, fechas y códigos. Ahora cada celda conserva su valor y tipo, las fórmulas se mueven con su fila (como en Excel), los números van antes que el texto, se respetan acentos y las vacías quedan al final. Tests `SheetSessionTest`. |
+| ✅ | B | Editar una fecha la convertía en texto y no se reconocían fechas, % ni moneda. Ahora se reconocen fechas (en el orden del idioma), horas, porcentajes y moneda; al editar se muestra un texto que vuelve exactamente al mismo valor; «'» delante fuerza texto, como en Excel. Probado en el S21. |
+| ✅ | B | «1.234» en español de España se guardaba como 1,234. Ahora los números siguen el idioma del teléfono (España/Italia: 1.234,5; Latinoamérica y EE. UU.: 1,234.5) y se aceptan decimales con punto del teclado numérico. Tests `CellInputTest`. |
+| ✅ | B | CSV: se perdían ceros a la izquierda y cifras de números largos, se cambiaba el separador «;» y fallaban los acentos de Excel en Windows. Ahora se detectan codificación y separador, se conservan al guardar (con BOM para Excel), los códigos y números largos quedan como texto y un campo con «=» no se ejecuta. Tests `SheetSessionTest`. |
 | | A | Sin deshacer ni rehacer (visto en el S21); eliminar fila sin confirmar. |
 | | A | Sin copiar, cortar, pegar ni borrar contenido; sin menú al mantener pulsado. |
 | | A | Seleccionar rangos solo con un botón; sin arrastrar ni tocar cabeceras. |

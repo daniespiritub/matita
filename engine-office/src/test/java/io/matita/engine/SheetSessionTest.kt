@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Matita authors
+package io.matita.engine
+
+import io.matita.engine.sheet.SheetSession
+import org.apache.poi.ss.util.CellRangeAddress
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.Locale
+
+class SheetSessionTest {
+    private val es = Locale("es", "ES")
+
+    private fun table(): SheetSession = SheetSession.createNew("Hoja", es).apply {
+        listOf(
+            listOf("Producto", "Cantidad", "Precio", "Total", "Fecha", "Código"),
+            listOf("Peras", "3", "1,5", "=B2*C2", "15/03/2025", "007"),
+            listOf("Manzanas", "10", "0,5", "=B3*C3", "01/01/2025", "012"),
+            listOf("Uvas", "2", "4", "=B4*C4", "28/02/2025", "100"),
+        ).forEachIndexed { r, row -> row.forEachIndexed { c, v -> setCell(0, r, c, v) } }
+    }
+
+    /** Regression: sorting rewrote cells from text, so formulas pointed to old rows and "007" became 7. */
+    @Test fun sortKeepsFormulasDatesAndCodes() {
+        val s = table()
+        s.sort(0, CellRangeAddress(1, 3, 0, 5), 1, ascending = true) // by Cantidad
+        assertEquals(listOf("Uvas", "Peras", "Manzanas"), (1..3).map { s.cell(0, it, 0).display })
+        assertEquals("=B2*C2", s.cell(0, 1, 3).input)   // the formula followed its row
+        assertEquals("8", s.cell(0, 1, 3).display)       // 2 × 4
+        assertEquals("=B4*C4", s.cell(0, 3, 3).input)
+        assertEquals("28/02/2025", s.cell(0, 1, 4).input) // still a date
+        assertTrue(s.cell(0, 1, 4).isNumber)
+        assertEquals("100", s.cell(0, 1, 5).input)
+        assertEquals("007", s.cell(0, 2, 5).input)        // code kept its zeros
+        s.sort(0, CellRangeAddress(1, 3, 0, 5), 0, ascending = false) // by name, accents-aware
+        assertEquals(listOf("Uvas", "Peras", "Manzanas"), (1..3).map { s.cell(0, it, 0).display })
+    }
+
+    @Test fun blanksSortLast() {
+        val s = SheetSession.createNew("H", es)
+        listOf("b", "", "a").forEachIndexed { r, v -> s.setCell(0, r, 0, v) }
+        s.sort(0, CellRangeAddress(0, 2, 0, 0), 0, ascending = false)
+        assertEquals(listOf("b", "a", ""), (0..2).map { s.cell(0, it, 0).display })
+    }
+
+    /** Regression: editing a date turned it into text; "1.234" was stored as 1.234 in Spanish. */
+    @Test fun editingRoundTrips() {
+        val s = table()
+        val date = s.cell(0, 1, 4)
+        s.setCell(0, 1, 4, date.input) // the user opens the cell and confirms it
+        assertTrue(s.cell(0, 1, 4).isNumber)
+        assertEquals(date.display, s.cell(0, 1, 4).display)
+        s.setCell(0, 5, 0, "1.234")
+        assertEquals("1234", s.cell(0, 5, 0).input)
+        s.setCell(0, 5, 1, "0,1")
+        s.setCell(0, 5, 2, "=A6+B6")
+        assertEquals("1234,1", s.cell(0, 5, 2).display.replace(".", ""))
+        s.setCell(0, 6, 0, "15%")
+        assertEquals("15%", s.cell(0, 6, 0).input)
+        assertEquals("15%", s.cell(0, 6, 0).display)
+        s.setCell(0, 7, 0, "'1.234") // text on purpose
+        assertTrue(!s.cell(0, 7, 0).isNumber)
+        assertEquals("'1.234", s.cell(0, 7, 0).input)
+        s.setCell(0, 7, 0, "5") // and a number again
+        assertTrue(s.cell(0, 7, 0).isNumber)
+    }
+
+    @Test fun csvFromSpanishExcel() {
+        // Windows-1252, ';' separated, decimal comma, leading zeros and a long ID.
+        val csv = "Nombre;Importe;CP;DNI;Fecha\r\nAna Muñoz;1.234,50;08001;12345678901234567;15/03/2025\r\n\"Pérez; José\";7,5;46001;1;01/02/2025\r\n"
+        val s = SheetSession.openCsv(ByteArrayInputStream(csv.toByteArray(charset("windows-1252"))), es)
+        assertEquals("Ana Muñoz", s.cell(0, 1, 0).display)
+        assertEquals("Pérez; José", s.cell(0, 2, 0).display)
+        assertEquals(1234.5, s.numbers(0, CellRangeAddress(1, 1, 1, 1))[0][0]!!, 0.0)
+        assertEquals("08001", s.cell(0, 1, 2).display)
+        assertEquals("12345678901234567", s.cell(0, 1, 3).display)
+        assertTrue(s.cell(0, 1, 4).isNumber)
+        val out = ByteArrayOutputStream().also { s.save(it) }.toByteArray()
+        val text = String(out, Charsets.UTF_8)
+        assertTrue(text.startsWith("﻿")) // Excel then reads the accents right
+        assertTrue(text.contains("Nombre;Importe;CP;DNI;Fecha"))
+        assertTrue(text.contains("\"Pérez; José\""))
+        assertTrue(text.contains(";08001;"))
+        // Reopening the saved file gives the same values.
+        val again = SheetSession.openCsv(ByteArrayInputStream(out), es)
+        assertEquals(1234.5, again.numbers(0, CellRangeAddress(1, 1, 1, 1))[0][0]!!, 0.0)
+        assertEquals("08001", again.cell(0, 1, 2).display)
+    }
+
+    @Test fun csvPlainUtf8Comma() {
+        val s = SheetSession.openCsv(ByteArrayInputStream("a,b\n1.5,=1+1\n".toByteArray()), Locale.US)
+        assertEquals(1.5, s.numbers(0, CellRangeAddress(1, 1, 0, 0))[0][0]!!, 0.0)
+        assertEquals("=1+1", s.cell(0, 1, 1).display) // a CSV field is never run as a formula
+        val text = String(ByteArrayOutputStream().also { s.save(it) }.toByteArray(), Charsets.UTF_8)
+        assertTrue(!text.startsWith("﻿") && text.startsWith("a,b"))
+    }
+}
