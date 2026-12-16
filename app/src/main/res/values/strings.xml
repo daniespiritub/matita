@@ -675,4 +675,6 @@
     <string name="preparing_pdf_n">Preparing the PDF… slide %1$d of %2$d</string>
     <string name="filter_empty">No documents of this type.</string>
     <string name="folder_empty">This folder is empty.</string>
+    <string name="pdf_password_for">“%1$s” has a password. Type it to include it.</string>
+    <string name="compress_no_gain">This PDF is already as small as it can be without losing quality (%1$s). No copy was made.</string>
 </resources>

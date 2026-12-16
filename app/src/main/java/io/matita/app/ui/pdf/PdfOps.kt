@@ -30,12 +30,24 @@ suspend fun pdfCopy(vm: AppViewModel, source: DocRef, suffix: String, op: (Input
  * The user's original file is still never touched.
  * @return the changed document and whether it was updated in place
  */
-suspend fun pdfEdit(vm: AppViewModel, source: DocRef, suffix: String, op: (InputStream, OutputStream) -> Unit): Pair<DocRef, Boolean> =
-    if (isCopyFor(source, suffix)) withContext(Dispatchers.IO) {
+suspend fun pdfEdit(vm: AppViewModel, source: DocRef, suffix: String, password: String?, op: (InputStream, OutputStream) -> Unit): Pair<DocRef, Boolean> =
+    if (isCopyFor(vm, source, suffix, password)) withContext(Dispatchers.IO) {
         vm.io.save(source) { out -> vm.io.open(source).use { input -> op(input, out) } }
         source to true
-    } else pdfCopy(vm, source, suffix, op) to false
+    } else pdfCopy(vm, source, suffix) { input, out ->
+        // The new copy carries Matita's mark, so later changes may go into it (see isCopyFor).
+        val changed = java.io.ByteArrayOutputStream().also { op(input, it) }.toByteArray()
+        val tagged = runCatching {
+            java.io.ByteArrayOutputStream().also { io.matita.pdf.PdfTools.tagCopy(java.io.ByteArrayInputStream(changed), password, suffix, it) }.toByteArray()
+        }.getOrNull()
+        out.write(tagged ?: changed)
+    } to false
 
-/** Whether [ref] is a My documents copy named "… (suffix).pdf" or "… (suffix) (2).pdf". */
-fun isCopyFor(ref: DocRef, suffix: String): Boolean =
-    ref.isInternal && Regex("""\s\(${Regex.escape(suffix)}\)(\s\(\d+\))?\.pdf$""", RegexOption.IGNORE_CASE).containsMatchIn(ref.name)
+/**
+ * Whether [ref] is a copy Matita itself made in My documents for this kind of change.
+ * The name alone is not enough: a file someone sent you called "Contract (annotated).pdf"
+ * must never be overwritten, so the copy also has to carry Matita's mark inside.
+ */
+suspend fun isCopyFor(vm: AppViewModel, ref: DocRef, suffix: String, password: String?): Boolean =
+    ref.isInternal && Regex("""\s\(${Regex.escape(suffix)}\)(\s\(\d+\))?\.pdf$""", RegexOption.IGNORE_CASE).containsMatchIn(ref.name) &&
+        withContext(Dispatchers.IO) { runCatching { vm.io.open(ref).use { io.matita.pdf.PdfTools.copyTag(it, password) } == suffix }.getOrDefault(false) }

@@ -62,6 +62,52 @@ class PdfToolsTest {
         assertTrue(PdfTools.extractText(s(open), null).contains("Secreto ñandú"))
     }
 
+    /** Regression: merging with a protected PDF looped on the password dialog forever. */
+    @Test fun mergeWithPasswords() {
+        val open = textPdf("Libre")
+        val locked = PdfTools.toBytes { PdfTools.protect(s(textPdf("Cerrado")), null, "clave1", null, true, true, it) }
+        try {
+            PdfTools.merge(listOf({ s(open) }, { s(locked) }), ByteArrayOutputStream())
+            fail("a protected file needs its password")
+        } catch (e: PasswordNeededException) { assertEquals(1, e.index) } // says which file
+        try {
+            PdfTools.merge(listOf({ s(open) }, { s(locked) }), ByteArrayOutputStream(), listOf(null, "mala"))
+            fail("wrong password accepted")
+        } catch (e: PasswordNeededException) { assertEquals(1, e.index) }
+        val merged = PdfTools.toBytes { PdfTools.merge(listOf({ s(open) }, { s(locked) }), it, listOf(null, "clave1")) }
+        assertEquals(2, PdfTools.pageCount(s(merged)))
+        assertTrue(!PdfTools.isEncrypted(s(merged)))
+        assertTrue(PdfTools.extractText(s(merged), null).contains("Cerrado"))
+    }
+
+    /** Only copies Matita marked are edited in place; a file that merely has the same name is not. */
+    @Test fun copyTags() {
+        val pdf = textPdf("Contrato")
+        assertEquals(null, PdfTools.copyTag(s(pdf), null))
+        val tagged = PdfTools.toBytes { PdfTools.tagCopy(s(pdf), null, "anotado", it) }
+        assertEquals("anotado", PdfTools.copyTag(s(tagged), null))
+        // The mark survives further edits of the copy.
+        val edited = PdfTools.toBytes { PdfTools.addComment(s(tagged), null, 0, 100f, 100f, "Ok", "Ana", it) }
+        assertEquals("anotado", PdfTools.copyTag(s(edited), null))
+    }
+
+    /** Compressing must not turn logos and drawings (flat colours, lossless) into blurry JPEG. */
+    @Test fun compressKeepsLogos() {
+        val logo = Bitmap.createBitmap(600, 300, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.WHITE)
+            android.graphics.Canvas(this).drawCircle(150f, 150f, 120f, android.graphics.Paint().apply { color = Color.BLUE })
+        }
+        val png = ByteArrayOutputStream().also { logo.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val withLogo = PdfTools.toBytes { PdfTools.stampImage(s(textPdf("Factura")), null, 0, PdfRect(50f, 600f, 200f, 100f), png, it) }
+        val small = PdfTools.toBytes { PdfTools.compress(s(withLogo), null, 400, 0.5f, it) }
+        PdfTools.load(s(small)).use { d ->
+            val res = d.getPage(0).resources
+            val img = res.xObjectNames.map { res.getXObject(it) }.filterIsInstance<com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject>().single()
+            assertEquals("png", img.suffix) // still lossless
+            assertEquals(600, img.width)
+        }
+    }
+
     @Test fun imagesSignatureAnnotations() {
         val bmp = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val png = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()

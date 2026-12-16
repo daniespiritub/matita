@@ -37,7 +37,10 @@ class PdfDoc private constructor(
 ) : Closeable {
     private val renderer = PdfRenderer(pfd)
     val pageCount: Int get() = renderer.pageCount
-    private val cache = LruCache<String, Bitmap>(8)
+    /** Rendered pages, bounded by memory (a zoomed page can weigh tens of MB), not by count. */
+    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 5).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
     /** The PDF actually rendered (decrypted copy when the source has a password). */
     val plainFile: File? get() = tempPlain
 
@@ -49,9 +52,16 @@ class PdfDoc private constructor(
         val key = "$i/$widthPx"
         cache.get(key)?.let { if (!it.isRecycled) return it }
         renderer.openPage(i).use { p ->
-            val w = widthPx.coerceIn(1, 3000)
-            val h = (w * p.height / p.width.toFloat()).toInt().coerceAtLeast(1)
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            // Never more than ~8 megapixels per page (32 MB): sharp enough at full zoom on a phone,
+            // small enough that several pages fit in memory on modest devices.
+            var w = widthPx.coerceIn(1, 3000)
+            var h = (w * p.height / p.width.toFloat()).toInt().coerceAtLeast(1)
+            val maxPx = MAX_PIXELS
+            if (w.toLong() * h > maxPx) { val k = kotlin.math.sqrt(maxPx.toDouble() / (w.toLong() * h)); w = (w * k).toInt().coerceAtLeast(1); h = (h * k).toInt().coerceAtLeast(1) }
+            val bmp = try { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) } catch (e: OutOfMemoryError) {
+                // Free what we can and try once more at half the size rather than closing the app.
+                cache.evictAll(); Bitmap.createBitmap((w / 2).coerceAtLeast(1), (h / 2).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            }
             bmp.eraseColor(Color.WHITE)
             p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             drawMarks(i, bmp)
@@ -173,6 +183,8 @@ class PdfDoc private constructor(
     }
 
     companion object {
+        private const val MAX_PIXELS = 8_000_000L
+
         /** @throws NeedsPasswordException when the file is encrypted and no (or a wrong) password is given. */
         fun open(io: DocumentIO, ref: DocRef, password: String?): PdfDoc {
             var marks: List<List<PdfMark>> = emptyList()

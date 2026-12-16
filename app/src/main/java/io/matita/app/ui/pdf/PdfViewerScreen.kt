@@ -188,7 +188,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
      */
     fun apply(suffix: Int, onDone: () -> Unit = {}, op: (java.io.InputStream, java.io.OutputStream) -> Unit) = scope.launch {
         busy = ctx.getString(R.string.working)
-        runCatching { pdfEdit(vm, ref, ctx.getString(suffix), op) }
+        runCatching { pdfEdit(vm, ref, ctx.getString(suffix), password, op) }
             .onSuccess { (out, inPlace) ->
                 vm.library.recordOpened(out.uri, out.name, out.mime)
                 if (inPlace) { vm.say(ctx.getString(R.string.saved_into, out.name)); revision++ }
@@ -293,7 +293,10 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
             if (mode != Mode.READ) Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (isCopyFor(ref, stringResource(R.string.suffix_annotated))) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint })
+                val annotatedSuffix = stringResource(R.string.suffix_annotated)
+                var savesHere by remember(ref) { mutableStateOf(false) }
+                LaunchedEffect(ref, password, revision) { savesHere = isCopyFor(vm, ref, annotatedSuffix, password) }
+                val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (savesHere) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint })
                 @Composable fun colors() {
                     // The marker colour for the next highlights.
                     for ((rgb, name) in MARKERS) {
@@ -581,14 +584,18 @@ private fun PdfSearch(vm: AppViewModel, ref: DocRef, password: String?, onGo: (I
 }
 
 @Composable
-fun PasswordDialog(wrong: Boolean, onOk: (String) -> Unit, onCancel: () -> Unit) {
+fun PasswordDialog(wrong: Boolean, onOk: (String) -> Unit, onCancel: () -> Unit, fileName: String? = null) {
     var p by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.pdf_password_title)) },
         text = {
             Column {
-                Text(stringResource(if (wrong) R.string.err_password else R.string.pdf_password_body))
+                Text(when {
+                    wrong -> stringResource(R.string.err_password)
+                    fileName != null -> stringResource(R.string.pdf_password_for, fileName)
+                    else -> stringResource(R.string.pdf_password_body)
+                })
                 OutlinedTextField(p, { p = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }

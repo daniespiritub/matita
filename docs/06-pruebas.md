@@ -12,7 +12,7 @@ Dispositivo: Samsung Galaxy S21 (SM-G991B), Android 15. Todas las pruebas de int
 | `engine-office` · `EnginePocTest` (DOCX/XLSX/PPTX reales: abrir, editar, guardar, reabrir; DOCX nuevo; CSV; **imágenes y filas de tabla** insertar/borrar; **listas por estilo** desactivar/reactivar con `numId 0`; **borrar la imagen correcta** entre varias del mismo párrafo; **añadir forma y cuadro de texto** en PPTX; **mover dentro de un grupo**) | S21 | 10/10 ✅ |
 | `app` · `TextEditorTest` (negrita en selección mixta, cambios durante el guardado) | S21 | 2/2 ✅ |
 | `engine-ocr` · `OcrEngineTest` (texto de una imagen; PDF buscable A4 con capa de texto) | S21 | 2/2 ✅ |
-| `engine-pdf` · `PdfToolsTest` (unir, reordenar, girar, proteger AES-256, contraseña errónea, quitar contraseña, imágenes→PDF, extraer imágenes, firma, texto Unicode, resaltado, comentario, compresión de foto, posición de cada letra para resaltar por texto) | S21 | 4/4 ✅ |
+| `engine-pdf` · `PdfToolsTest` (unir, reordenar, girar, proteger AES-256, contraseña errónea, quitar contraseña, imágenes→PDF, extraer imágenes, firma, texto Unicode, resaltado, comentario, compresión de foto, posición de cada letra para resaltar por texto, **unir con contraseñas**, **marca de copia**, **comprimir sin tocar logotipos**) | S21 | 7/7 ✅ |
 
 Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con python-docx, openpyxl y python-pptx; los PDF exportados y firmados, con pypdf (texto seleccionable intacto, imagen de firma incrustada).
 
@@ -71,6 +71,8 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 29. Los tests instrumentados de la app desinstalaban la app al terminar (se borraban los documentos de prueba). `gradle.properties` lo impide ahora; comprobado.
 
 30. Presentaciones: **añadir forma o cuadro de texto cerraba la app** (POI usa `java.awt`); caché de imágenes que mezclaba fotos; guardado desde otro hilo; sin deshacer; mover dentro de un grupo hacía saltar la forma; «Aplicar» sin cambios perdía formato. Todo corregido. Tests: `EnginePocTest.addTextBoxAndShape`, `moveShapeInsideGroup`. Probado en el S21 (forma, deshacer, rehacer, deshacer hasta «Guardado», giro con historial).
+
+31. PDF: memoria agotada con zoom (páginas de 51 MB, 8 en caché); Organizar se cerraba con un PDF dañado; bucles de contraseña al quitarla y al unir; comprimir agrandaba archivos y emborronaba logotipos; se podía sobrescribir un archivo ajeno con nombre «(anotado)». Todo corregido. Tests: `mergeWithPasswords`, `copyTags`, `compressKeepsLogos`. Comprimir sin ganancia probado en el S21.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

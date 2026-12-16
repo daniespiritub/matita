@@ -674,4 +674,6 @@
     <string name="preparing_pdf_n">Preparando el PDF… diapositiva %1$d de %2$d</string>
     <string name="filter_empty">No hay documentos de este tipo.</string>
     <string name="folder_empty">Esta carpeta está vacía.</string>
+    <string name="pdf_password_for">«%1$s» tiene contraseña. Escríbela para incluirlo.</string>
+    <string name="compress_no_gain">Este PDF ya está todo lo reducido que puede estar sin perder calidad (%1$s). No se ha creado ninguna copia.</string>
 </resources>

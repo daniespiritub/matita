@@ -59,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -129,19 +130,31 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
         else -> arrayOf(DocFormat.PDF.mime)
     }
     val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> inputs.addAll(uris.map { vm.io.refFor(it) }) }
-    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { inputs.clear(); inputs.add(vm.io.refFor(it)); password = null } }
+    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { inputs.clear(); inputs.add(vm.io.refFor(it)); password = null; info = null } }
     val pick = { if (multi) pickMany.launch(mimes) else pickOne.launch(mimes) }
     LaunchedEffect(Unit) { if (inputs.isEmpty()) pick() }
 
-    /** Runs a job off the main thread; asks for the PDF password and retries when needed. */
-    fun run(block: suspend () -> List<DocRef>) {
+    // Merging: one password per protected file, asked naming the file.
+    val mergePasswords = remember { mutableStateMapOf<String, String>() }
+    var askMerge by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
+    var mergeWrong by remember { mutableStateOf(false) }
+
+    /**
+     * Runs a job off the main thread; asks for the PDF password and retries when needed.
+     * [onWrongPassword] replaces the dialog when the password was typed on the screen itself
+     * (asking again in a dialog would retry with the same wrong one forever).
+     */
+    fun run(onWrongPassword: (() -> Unit)? = null, block: suspend () -> List<DocRef>) {
         job = scope.launch {
             busy = true
             try {
                 results = withContext(Dispatchers.IO) { block() }
                 results.forEach { vm.library.recordOpened(it.uri, it.name, it.mime) }
             } catch (e: WrongPasswordException) {
-                askPassword = { run(block) }
+                if (onWrongPassword != null) onWrongPassword() else askPassword = { run(onWrongPassword, block) }
+            } catch (e: io.matita.pdf.PasswordNeededException) {
+                mergeWrong = inputs.getOrNull(e.index)?.uri in mergePasswords
+                askMerge = e.index to { run(onWrongPassword, block) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -160,6 +173,12 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
     Scaffold(topBar = { MatitaTopBar(title, onBack = { vm.back() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).wrapContentWidth().widthIn(max = 840.dp).padding(horizontal = 16.dp)) {
             if (results.isNotEmpty()) { Results(vm, results, info); return@Column }
+            // A job that ended without a new file (nothing to gain) still says what happened.
+            info?.let { msg ->
+                androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Text(msg, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(16.dp))
+                }
+            }
             if (inputs.isEmpty()) {
                 val tool = when (kind) {
                     PdfToolKind.MERGE -> io.matita.app.ui.home.Tool.MERGE_PDF; PdfToolKind.ORGANIZE -> io.matita.app.ui.home.Tool.ORGANIZE_PDF
@@ -198,7 +217,7 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                             val stamp = SimpleDateFormat("d MMM HH.mm", Locale.getDefault()).format(Date())
                             val name = ctx.getString(if (kind == PdfToolKind.MERGE) R.string.merged_name else R.string.photos_name) + " $stamp.pdf"
                             val e = vm.library.createFile("", name) { out ->
-                                if (kind == PdfToolKind.MERGE) PdfTools.merge(list.map { r -> { vm.io.open(r) } }, out)
+                                if (kind == PdfToolKind.MERGE) PdfTools.merge(list.map { r -> { vm.io.open(r) } }, out, list.map { mergePasswords[it.uri] })
                                 else PdfTools.imagesToPdf(list.map { r -> { vm.io.open(r) } }, fitA4, 0.85f, out)
                             }
                             listOf(DocRef(e.uri, e.name, DocFormat.PDF.mime))
@@ -244,11 +263,15 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                 }
                 PdfToolKind.UNLOCK -> {
                     var p by remember { mutableStateOf("") }
+                    var wrong by remember { mutableStateOf(false) }
                     SourceLine(inputs.first(), pick)
                     Text(stringResource(R.string.unlock_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
-                    PasswordField(p, { p = it }, stringResource(R.string.current_password))
-                    Button(enabled = p.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp), onClick = {
-                        run { listOf(pdfCopy(vm, inputs.first(), ctx.getString(R.string.suffix_unlocked)) { i, o -> PdfTools.unlock(i, p, o) }) }
+                    PasswordField(p, { p = it; wrong = false }, stringResource(R.string.current_password))
+                    // A wrong password is said right here, under the field where it was typed.
+                    if (wrong) Text(stringResource(R.string.err_password), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    Button(enabled = p.isNotEmpty() && !wrong, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp), onClick = {
+                        val typed = p
+                        run(onWrongPassword = { wrong = true }) { listOf(pdfCopy(vm, inputs.first(), ctx.getString(R.string.suffix_unlocked)) { i, o -> PdfTools.unlock(i, typed, o) }) }
                     }) { Text(stringResource(R.string.unlock_now)) }
                 }
                 PdfToolKind.COMPRESS -> {
@@ -265,8 +288,15 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                             val before = vm.io.size(src)
                             val r = pdfCopy(vm, src, ctx.getString(R.string.suffix_compressed)) { i, o -> PdfTools.compress(i, password, side, q, o) }
                             val after = vm.io.size(r)
-                            info = ctx.getString(R.string.compress_result, humanSize(before), humanSize(after))
-                            listOf(r)
+                            if (before in 1..after) {
+                                // No gain (already optimised, or mostly text and drawings): keep only the original.
+                                r.uri.removePrefix(DocRef.LIB).let { path -> runCatching { vm.library.deleteNow(path) } }
+                                info = ctx.getString(R.string.compress_no_gain, humanSize(before))
+                                emptyList()
+                            } else {
+                                info = ctx.getString(R.string.compress_result, humanSize(before), humanSize(after))
+                                listOf(r)
+                            }
                         }
                     }) { Text(stringResource(R.string.compress_now)) }
                 }
@@ -312,6 +342,10 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
             }
         }
     }
+    askMerge?.let { (index, retry) ->
+        val r = inputs.getOrNull(index)
+        PasswordDialog(wrong = mergeWrong, fileName = r?.name, onOk = { pw -> r?.let { mergePasswords[it.uri] = pw }; askMerge = null; retry() }, onCancel = { askMerge = null })
+    }
     askPassword?.let { retry ->
         PasswordDialog(wrong = password != null, onOk = { password = it; askPassword = null; retry() }, onCancel = { askPassword = null })
     }
@@ -350,20 +384,27 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
     var doc by remember { mutableStateOf<PdfDoc?>(null) }
     val pages = remember { mutableStateListOf<PageItem>() }
     var reload by remember { mutableStateOf(0) }
+    var failed by remember(ref) { mutableStateOf<Throwable?>(null) }
     LaunchedEffect(ref, password, reload) {
         try {
             doc = withContext(Dispatchers.IO) { PdfDoc.open(vm.io, ref, password) }
             pages.clear(); pages.addAll((0 until doc!!.pageCount).map { PageItem(it) })
-        } catch (e: NeedsPasswordException) { onNeedPassword { reload++ } }
+        } catch (e: NeedsPasswordException) { onNeedPassword { reload++ }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (t: Throwable) { failed = t } // damaged or unsupported file: say so instead of closing the app
     }
     DisposableEffect(Unit) { onDispose { doc?.close() } }
+    failed?.let { t ->
+        Text(friendlyError(t), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 16.dp))
+        return
+    }
     val d = doc ?: return
     Column {
         Text(stringResource(R.string.organize_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
         LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(pages, key = { i, p -> "${p.source}-$i" }) { i, p ->
                 var bmp by remember(p.source) { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(p.source) { bmp = withContext(Dispatchers.IO) { d.render(p.source, 300) } }
+                LaunchedEffect(p.source) { bmp = withContext(Dispatchers.IO) { runCatching { d.render(p.source, 300) }.getOrNull() } }
                 Surface(shape = MaterialTheme.shapes.medium, color = if (p.selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                     onClick = { pages[i] = p.copy(selected = !p.selected) }) {
                     Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -56,6 +56,9 @@ data class FormField(val name: String, val kind: Kind, val value: String, val re
     enum class Kind { TEXT, CHECKBOX, OTHER }
 }
 
+/** Merging needs the password of the file at [index]. */
+class PasswordNeededException(val index: Int) : Exception("Password needed for file " + index)
+
 class WrongPasswordException : Exception("Wrong or missing password")
 
 /**
@@ -94,11 +97,36 @@ object PdfTools {
 
     fun pageCount(input: InputStream, password: String? = null): Int = load(input, password).use { it.numberOfPages }
 
-    fun merge(inputs: List<() -> InputStream>, out: OutputStream) {
+    /**
+     * Joins PDFs in order. A file with a password is opened with its entry in [passwords]
+     * (same index); without the right one, [PasswordNeededException] says which file it is.
+     */
+    fun merge(inputs: List<() -> InputStream>, out: OutputStream, passwords: List<String?> = emptyList()) {
         val m = PDFMergerUtility()
-        inputs.forEach { open -> m.addSource(open()) }
+        inputs.forEachIndexed { i, open ->
+            val pw = passwords.getOrNull(i)
+            val encrypted = isEncrypted(open())
+            if (!encrypted) { m.addSource(open()); return@forEachIndexed }
+            // Encrypted (even with an owner password only): open it and merge a plain copy.
+            val plain = try {
+                load(open(), pw).use { d -> d.isAllSecurityToBeRemoved = true; java.io.ByteArrayOutputStream().also { d.save(it) }.toByteArray() }
+            } catch (e: WrongPasswordException) { throw PasswordNeededException(i) }
+            m.addSource(java.io.ByteArrayInputStream(plain))
+        }
         m.destinationStream = out
         m.mergeDocuments(memory())
+    }
+
+    /** Key in the document information that marks a copy Matita made for one kind of change. */
+    private const val COPY_KEY = "MatitaCopy"
+
+    /** The kind of change this PDF is a Matita copy for ("annotated"…), or null if it is not one. */
+    fun copyTag(input: InputStream, password: String?): String? =
+        load(input, password).use { it.documentInformation.getCustomMetadataValue(COPY_KEY) }
+
+    /** Writes [input] again marked as a Matita copy for [tag]. */
+    fun tagCopy(input: InputStream, password: String?, tag: String, out: OutputStream) {
+        load(input, password).use { d -> d.documentInformation.setCustomMetadataValue(COPY_KEY, tag); d.save(out) }
     }
 
     /**
@@ -228,6 +256,9 @@ object PdfTools {
             if (x !is PDImageXObject) continue
             if (x.isStencil || x.cosObject.containsKey(COSName.SMASK)) continue // keep transparency intact
             val bmp = runCatching { x.image }.getOrNull() ?: continue
+            // Logos, drawings and screenshots (few flat colours, stored losslessly) would come out
+            // blurred as JPEG: leave them as they are. Only photos are recompressed.
+            if (x.suffix != "jpg" && isGraphic(bmp)) { bmp.recycle(); continue }
             val scale = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height))
             val scaled = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
             val replacement = JPEGFactory.createFromImage(d, scaled, quality)
@@ -235,6 +266,14 @@ object PdfTools {
             if (scaled !== bmp) scaled.recycle()
             bmp.recycle()
         }
+    }
+
+    /** True for flat-colour artwork (logos, diagrams): at most 64 colours in a 64×64 sample. */
+    private fun isGraphic(bmp: Bitmap): Boolean {
+        val s = Bitmap.createScaledBitmap(bmp, 64, 64, false)
+        val px = IntArray(64 * 64).also { s.getPixels(it, 0, 64, 0, 0, 64, 64) }
+        if (s !== bmp) s.recycle()
+        return px.toSet().size <= 64
     }
 
     /**

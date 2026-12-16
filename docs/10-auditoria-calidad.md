@@ -147,12 +147,12 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 
 | | Grav. | Problema |
 |---|---|---|
-| | B | Memoria agotada con zoom o documentos largos (caché por número, no por bytes). |
-| | B | Organizar cierra la app con un PDF dañado. |
-| | B | Quitar contraseña: bucle sin salida si la contraseña es incorrecta. |
-| | B | Unir con un PDF cifrado: bucle sin salida. |
-| | B | Comprimir puede agrandar el archivo y degradar logotipos. |
-| | B | El guardado en el sitio se decide por el nombre: puede sobrescribir un archivo que no creó Matita. |
+| ✅ | B | Memoria agotada con zoom o documentos largos. La caché se mide ahora en memoria real, cada página tiene un máximo de ~8 megapíxeles y, si falta memoria, se libera y se reintenta a menor tamaño en vez de cerrarse. |
+| ✅ | B | Organizar cerraba la app con un PDF dañado. Ahora explica el problema en la pantalla. |
+| ✅ | B | Quitar contraseña: bucle si era incorrecta. Ahora lo dice bajo el campo donde la escribiste. |
+| ✅ | B | Unir con un PDF cifrado: bucle sin salida. Ahora pide la contraseña de ese archivo, por su nombre, y lo une. Test `mergeWithPasswords`. |
+| ✅ | B | Comprimir podía agrandar el archivo y emborronar logotipos. Ahora los logotipos y dibujos se dejan intactos, y si no se gana espacio no se crea copia y se explica. Test `compressKeepsLogos`; probado en el S21. |
+| ✅ | B | El guardado en la misma copia se decidía por el nombre y podía sobrescribir un archivo ajeno. Ahora la copia lleva una marca interna de Matita y solo se edita en el sitio si la tiene. Test `copyTags`. |
 | | A | Cancelar no cancela; sin progreso en trabajos largos. |
 | | A | Abrir un PDF grande es lento: se analiza entero varias veces. |
 | | A | Tras el primer guardado se vuelve a la página 1. |
