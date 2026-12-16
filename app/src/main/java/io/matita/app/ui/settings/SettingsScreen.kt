@@ -24,7 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalCafe
@@ -167,6 +169,25 @@ fun SettingsScreen(vm: AppViewModel) {
                     if (on) (ctx as MainActivity).authenticate { scope.launch { repo.setAppLock(true) } } else scope.launch { repo.setAppLock(false) }
                 }
             })
+
+            // ---- Backup: documents live only in the app; this is how they survive a new phone.
+            SectionTitle(stringResource(R.string.set_backup))
+            val backup = rememberBackup(vm)
+            val libVersion by vm.library.version.collectAsState()
+            var usage by remember { mutableStateOf<io.matita.core.files.Backup.Counts?>(null) }
+            androidx.compose.runtime.LaunchedEffect(libVersion) {
+                usage = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    io.matita.core.files.Backup.count(mapOf("d" to vm.library, "p" to MatitaApp.instance.privateLibrary))
+                }
+            }
+            Group(listOf(
+                { LinkRow(Icons.Outlined.Archive, stringResource(R.string.backup_make), onClick = backup.backup) },
+                { LinkRow(Icons.Outlined.SettingsBackupRestore, stringResource(R.string.backup_restore), onClick = backup.restore) },
+            ))
+            Note(listOfNotNull(
+                usage?.let { u -> if (u.files > 0) stringResource(R.string.library_usage, io.matita.app.ui.common.humanSize(u.bytes)) else null },
+                if (s.lastBackup > 0) stringResource(R.string.backup_last, io.matita.app.ui.common.relativeTime(s.lastBackup).replaceFirstChar { it.lowercase() }) else stringResource(R.string.backup_never),
+            ).joinToString(" · "))
 
             // ---- Data
             SectionTitle(stringResource(R.string.set_data))

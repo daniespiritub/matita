@@ -13,7 +13,7 @@ enum class GuideKind { SIGN_AND_SEND, SCAN_AND_SEND, MERGE_PDFS, PHOTOS_TO_PDF, 
 sealed interface Screen {
     data object Home : Screen
     data class Library(val privateDocs: Boolean = false, val family: DocFamily? = null, val favorites: Boolean = false, val folder: String = "") : Screen
-    data object Trash : Screen
+    data class Trash(val privateDocs: Boolean = false) : Screen
     data object Settings : Screen
     data object About : Screen
     data class Editor(val ref: DocRef, val readOnlyHint: Boolean = false) : Screen

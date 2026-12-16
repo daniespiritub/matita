@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nothing is backed up to the cloud or transferred: profile and documents stay on this device. -->
+<!--
+  Nothing goes to the cloud. When the user moves to a new phone with a cable or
+  Wi-Fi Direct transfer (Android's "copy apps and data", Smart Switch...), My
+  documents, the bin, recents, signatures and settings travel with it, phone to
+  phone. Protected documents never leave this phone this way: only through a
+  backup the user makes after unlocking.
+-->
 <data-extraction-rules>
     <cloud-backup><exclude domain="root" /><exclude domain="file" /><exclude domain="database" /><exclude domain="sharedpref" /></cloud-backup>
-    <device-transfer><exclude domain="root" /><exclude domain="file" /><exclude domain="database" /><exclude domain="sharedpref" /></device-transfer>
+    <device-transfer>
+        <include domain="file" path="documents/" />
+        <include domain="file" path="trash-documents/" />
+        <include domain="file" path="recents.json" />
+        <include domain="file" path="signatures/" />
+        <include domain="file" path="datastore/" />
+    </device-transfer>
 </data-extraction-rules>

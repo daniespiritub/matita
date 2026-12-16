@@ -635,4 +635,39 @@
     <string name="sheet_name_taken">A sheet with that name already exists</string>
     <string name="sheet_name_too_long">Up to 31 characters</string>
     <string name="sheet_name_bad_chars">A sheet name cannot contain \\ / ? * [ ] :</string>
+    <string name="set_backup">Backup</string>
+    <string name="backup_make">Save a backup</string>
+    <string name="backup_restore">Restore a backup</string>
+    <string name="backup_never">Your documents are only on this phone. If you uninstall Matita or change phones they are lost, unless you save a backup first: a ZIP file you keep on your computer, a USB stick or your own cloud.</string>
+    <string name="backup_last">Last backup: %1$s. Save a new one before changing phones.</string>
+    <string name="backup_file_name">Matita backup %1$s</string>
+    <string name="backup_saving">Saving the backup…</string>
+    <string name="backup_restoring">Restoring documents…</string>
+    <string name="backup_progress">%1$s %2$d of %3$d</string>
+    <string name="backup_nothing">There are no documents to copy yet.</string>
+    <string name="backup_private_q">Include protected documents?</string>
+    <string name="backup_private_body">You have %1$d protected documents. The backup has no password: if you include them, keep the file somewhere safe.</string>
+    <string name="backup_private_yes">Include them</string>
+    <string name="backup_private_no">Only My documents</string>
+    <string name="backup_not_ours">This file is not a Matita backup.</string>
+    <string name="backup_restored_title">Backup restored</string>
+    <string name="backup_nudge_title">Your documents are only on this phone</string>
+    <string name="backup_nudge_body">If you change phones or uninstall Matita they would be lost. Save a backup on your computer, a USB stick or your cloud.</string>
+    <string name="library_usage">%1$s in My documents</string>
+    <plurals name="backup_saved">
+        <item quantity="one">Backup saved: %1$d document (%2$s)</item>
+        <item quantity="other">Backup saved: %1$d documents (%2$s)</item>
+    </plurals>
+    <plurals name="backup_restored">
+        <item quantity="one">%1$d document restored.</item>
+        <item quantity="other">%1$d documents restored.</item>
+    </plurals>
+    <plurals name="backup_already">
+        <item quantity="one">%1$d was already there and was not duplicated.</item>
+        <item quantity="other">%1$d were already there and were not duplicated.</item>
+    </plurals>
+    <string name="lock_needed_title">Set a screen lock first</string>
+    <string name="lock_needed_body">To protect documents, your phone needs a PIN, pattern, password or fingerprint. Without one, anyone holding the phone could open them. Add it in the phone\'s settings, then come back.</string>
+    <string name="lock_needed_open">Open phone settings</string>
+    <string name="protected_short">Protected</string>
 </resources>

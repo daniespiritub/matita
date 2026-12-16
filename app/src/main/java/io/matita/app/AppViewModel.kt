@@ -34,6 +34,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Transient message shown in a snackbar (plain language, never a stack trace). */
     val message = mutableStateOf<String?>(null)
     val locked = mutableStateOf(false)
+    /** Set when something needs the phone's screen lock and there is none: explains how to add one. */
+    val needScreenLock = mutableStateOf(false)
     var lastBackground = 0L
 
     fun go(s: Screen) { stack.add(s) }

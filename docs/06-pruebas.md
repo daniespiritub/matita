@@ -7,6 +7,7 @@ Dispositivo: Samsung Galaxy S21 (SM-G991B), Android 15. Todas las pruebas de int
 | Suite | Dónde | Resultado |
 |---|---|---|
 | `core` · `ModePolicyTest` (límites de edad, omitir, valores configurables) | JVM | 3/3 ✅ |
+| `core` · `BackupTest` (copia y restauración, sin duplicados, ZIP ajeno, rutas `../`, recientes separados por zona) | JVM | 3/3 ✅ |
 | `core` · `LibraryRepositoryTest` (nombres únicos, renombrar sigue en recientes, papelera y restaurar, búsqueda sin acentos, rutas `../` bloqueadas, recientes persistentes, *writer* que cierra el flujo) | JVM | 5/5 ✅ |
 | `engine-office` · `EnginePocTest` (DOCX/XLSX/PPTX reales: abrir, editar, guardar, reabrir; DOCX nuevo; CSV; **imágenes y filas de tabla** insertar/borrar; **listas por estilo** desactivar/reactivar con `numId 0`) | S21 | 7/7 ✅ |
 | `engine-ocr` · `OcrEngineTest` (texto de una imagen; PDF buscable A4 con capa de texto) | S21 | 2/2 ✅ |
@@ -59,6 +60,11 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 21. Zoom rehecho: antes la página ampliada tapaba la barra de arriba y el zoom partía del centro, así que no siempre se llegaba al principio o al final de la página. Ahora la página se agranda de verdad, el zoom se centra entre los dedos y se recorre arriba/abajo y a los lados. Al girar el teléfono el zoom vuelve a tamaño normal.
 22. Con dos dedos, cada pequeña variación de distancia entre ellos programaba una corrección diferida que deshacía el desplazamiento (la hoja se movía menos que los dedos). Ahora todo se aplica al momento: la hoja sigue exactamente a los dedos. Probado en el S21 en vertical y en horizontal con gestos reales de dos dedos; smoke test sin cierres en las dos orientaciones.
 23. Color del resaltador: amarillo, verde, azul, rosa y naranja en la barra de resaltar; cada resaltado guarda su propio color (comprobado en el archivo con pypdf y al reabrir) y la app recuerda el último color. Cada color tiene nombre para TalkBack. Test: `PdfToolsTest` guarda dos colores y los lee de vuelta. Probado en vertical y horizontal.
+
+24. **Los documentos se perdían al desinstalar o cambiar de móvil.** Nueva copia de seguridad (ZIP con carpetas, guardado donde elija el usuario) y restauración que nunca sobrescribe ni duplica; recordatorio en Mis documentos; Android pregunta si conservar los datos al desinstalar; transferencia directa entre móviles (sin nube). Tests: `BackupTest` (copia y restauración en un «móvil nuevo», segunda restauración sin duplicados, ZIP ajeno rechazado sin copiar nada, rutas `../` ignoradas). Probado en el S21.
+25. Recientes y favoritos se borraban al operar en la zona protegida (las dos bibliotecas escribían el mismo `recents.json`). Test de regresión.
+26. Documentos protegidos inaccesibles en los modos Sencillo y Equilibrado; papelera de protegidos invisible; sin bloqueo de pantalla no pasaba nada al proteger. Corregido y probado en vertical y horizontal.
+27. Los avisos (snackbar) salían debajo de la barra de navegación.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

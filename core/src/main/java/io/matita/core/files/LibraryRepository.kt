@@ -53,7 +53,9 @@ class LibraryRepository(filesDir: File, private val rootName: String = "document
     val root: File = File(filesDir, rootName).apply { mkdirs() }
     private val trashDir = File(filesDir, "trash-$rootName").apply { mkdirs() }
     private val trashIndex = File(trashDir, "index.json")
-    private val recentsFile = File(filesDir, "recents.json")
+    // Each library keeps its own list: two repositories writing the same file
+    // made one overwrite the other's recents and favourites.
+    private val recentsFile = File(filesDir, if (rootName == "documents") "recents.json" else "recents-$rootName.json")
     private val lock = Any()
 
     private val _recents = MutableStateFlow(loadRecents())
@@ -256,6 +258,9 @@ class LibraryRepository(filesDir: File, private val rootName: String = "document
     }
 
     private fun changed() { _version.value++ }
+
+    /** For changes made directly in [root] (restoring a backup). */
+    fun notifyChanged() = changed()
 
     companion object {
         const val TRASH_DAYS = 30

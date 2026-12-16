@@ -40,6 +40,10 @@ data class AppSettings(
     val lastUpdateCheck: Long = 0,
     /** Version code the user chose to skip. */
     val skippedVersion: Int = 0,
+    /** When the user last saved a backup of their documents (0 = never). */
+    val lastBackup: Long = 0,
+    /** When the user last answered "Not now" to the backup reminder. */
+    val backupNudgeDismissed: Long = 0,
 )
 
 private val Context.store: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -65,6 +69,8 @@ class SettingsRepository(context: Context) {
         val autoUpdate = booleanPreferencesKey("auto_update")
         val lastCheck = androidx.datastore.preferences.core.longPreferencesKey("last_update_check")
         val skipped = intPreferencesKey("skipped_version")
+        val lastBackup = androidx.datastore.preferences.core.longPreferencesKey("last_backup")
+        val nudge = androidx.datastore.preferences.core.longPreferencesKey("backup_nudge_dismissed")
         val alias = stringPreferencesKey("profile_alias")
         val age = intPreferencesKey("profile_age")
         val gender = stringPreferencesKey("profile_gender")
@@ -87,6 +93,8 @@ class SettingsRepository(context: Context) {
             autoUpdate = p[K.autoUpdate] ?: true,
             lastUpdateCheck = p[K.lastCheck] ?: 0,
             skippedVersion = p[K.skipped] ?: 0,
+            lastBackup = p[K.lastBackup] ?: 0,
+            backupNudgeDismissed = p[K.nudge] ?: 0,
         )
     }
 
@@ -144,6 +152,8 @@ class SettingsRepository(context: Context) {
     suspend fun setAutoUpdate(v: Boolean) = ds.edit { it[K.autoUpdate] = v }
     suspend fun markUpdateChecked(time: Long = System.currentTimeMillis()) = ds.edit { it[K.lastCheck] = time }
     suspend fun skipVersion(code: Int) = ds.edit { it[K.skipped] = code }
+    suspend fun markBackup(time: Long = System.currentTimeMillis()) = ds.edit { it[K.lastBackup] = time }
+    suspend fun dismissBackupNudge(time: Long = System.currentTimeMillis()) = ds.edit { it[K.nudge] = time }
     suspend fun setPinned(ids: List<String>) = ds.edit { it[K.pinned] = ids.joinToString(",") }
 
     suspend fun recordUse(toolId: String) = ds.edit { p ->

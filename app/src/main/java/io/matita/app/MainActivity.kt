@@ -83,7 +83,8 @@ class MainActivity : AppCompatActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
                         !s.onboardingDone -> OnboardingScreen(vm)
-                        vm.locked.value -> LockScreen(onUnlock = { authenticate { vm.locked.value = false } })
+                        // Without a screen lock there is nothing to check against: never lock people out of their documents.
+                        vm.locked.value -> LockScreen(onUnlock = { authenticate(requireLock = false) { vm.locked.value = false } })
                         else -> AppContent(vm)
                     }
                 }
@@ -120,16 +121,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Fingerprint/face or the phone's own PIN/pattern. The app never stores a PIN itself. */
-    fun authenticate(onOk: () -> Unit) {
+    /** True when the phone has a PIN, pattern, password or fingerprint lock. */
+    fun deviceSecure(): Boolean = getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
+
+    /**
+     * Fingerprint/face or the phone's own PIN/pattern. The app never stores a PIN itself.
+     * Without a screen lock there is nothing to verify against: when [requireLock] is true
+     * the user is told how to set one up; otherwise (unlocking what is already theirs) they go on.
+     */
+    fun authenticate(requireLock: Boolean = true, onOk: () -> Unit) {
+        if (!deviceSecure()) {
+            if (requireLock) vm.needScreenLock.value = true else onOk()
+            return
+        }
         val authenticators = if (Build.VERSION.SDK_INT >= 30)
             BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         else BiometricManager.Authenticators.BIOMETRIC_WEAK
-        val can = BiometricManager.from(this).canAuthenticate(authenticators)
-        if (can == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED || can == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) {
-            // No lock configured on the phone: nothing to verify against. Explained in Settings.
-            if (Build.VERSION.SDK_INT < 30) { onOk(); return }
-        }
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(getString(R.string.lock_title))
             .setSubtitle(getString(R.string.lock_subtitle))
@@ -162,7 +169,7 @@ private fun AppContent(vm: AppViewModel) {
             when (screen) {
                 Screen.Home -> HomeScreen(vm)
                 is Screen.Library -> LibraryScreen(vm, screen)
-                Screen.Trash -> TrashScreen(vm)
+                is Screen.Trash -> TrashScreen(vm, screen.privateDocs)
                 Screen.Settings -> SettingsScreen(vm)
                 Screen.About -> AboutScreen(vm)
                 is Screen.Editor -> EditorRouter(vm, screen.ref)
@@ -174,7 +181,9 @@ private fun AppContent(vm: AppViewModel) {
                 is Screen.Guide -> GuideScreen(vm, screen.kind)
             }
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+        // Above the navigation bar and the keyboard, never under them.
+        if (vm.needScreenLock.value) io.matita.app.ui.common.ScreenLockNeededDialog { vm.needScreenLock.value = false }
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
         io.matita.app.update.AutoUpdateCheck(vm)
     }
 }

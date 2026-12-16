@@ -634,4 +634,39 @@
     <string name="sheet_name_taken">Ya hay una hoja con ese nombre</string>
     <string name="sheet_name_too_long">Como máximo 31 caracteres</string>
     <string name="sheet_name_bad_chars">El nombre no puede llevar \\ / ? * [ ] :</string>
+    <string name="set_backup">Copia de seguridad</string>
+    <string name="backup_make">Hacer copia de seguridad</string>
+    <string name="backup_restore">Restaurar una copia</string>
+    <string name="backup_never">Tus documentos solo están en este teléfono. Si desinstalas Matita o cambias de móvil se pierden, salvo que antes guardes una copia: un archivo ZIP que guardas en tu ordenador, un pendrive o tu propia nube.</string>
+    <string name="backup_last">Última copia: %1$s. Haz otra antes de cambiar de móvil.</string>
+    <string name="backup_file_name">Copia de Matita %1$s</string>
+    <string name="backup_saving">Guardando la copia…</string>
+    <string name="backup_restoring">Restaurando documentos…</string>
+    <string name="backup_progress">%1$s %2$d de %3$d</string>
+    <string name="backup_nothing">Todavía no hay documentos que copiar.</string>
+    <string name="backup_private_q">¿Incluir los documentos protegidos?</string>
+    <string name="backup_private_body">Tienes %1$d documentos protegidos. La copia no lleva contraseña: si los incluyes, guarda el archivo en un sitio seguro.</string>
+    <string name="backup_private_yes">Incluirlos</string>
+    <string name="backup_private_no">Solo Mis documentos</string>
+    <string name="backup_not_ours">Este archivo no es una copia de Matita.</string>
+    <string name="backup_restored_title">Copia restaurada</string>
+    <string name="backup_nudge_title">Tus documentos solo están en este teléfono</string>
+    <string name="backup_nudge_body">Si cambias de móvil o desinstalas Matita se perderían. Guarda una copia en tu ordenador, un pendrive o tu nube.</string>
+    <string name="library_usage">%1$s en Mis documentos</string>
+    <plurals name="backup_saved">
+        <item quantity="one">Copia guardada: %1$d documento (%2$s)</item>
+        <item quantity="other">Copia guardada: %1$d documentos (%2$s)</item>
+    </plurals>
+    <plurals name="backup_restored">
+        <item quantity="one">Se ha restaurado %1$d documento.</item>
+        <item quantity="other">Se han restaurado %1$d documentos.</item>
+    </plurals>
+    <plurals name="backup_already">
+        <item quantity="one">%1$d ya estaba y no se ha duplicado.</item>
+        <item quantity="other">%1$d ya estaban y no se han duplicado.</item>
+    </plurals>
+    <string name="lock_needed_title">Primero pon un bloqueo de pantalla</string>
+    <string name="lock_needed_body">Para proteger documentos, el teléfono necesita un PIN, patrón, contraseña o huella. Sin eso, cualquiera que tenga el móvil podría abrirlos. Añádelo en los ajustes del teléfono y vuelve.</string>
+    <string name="lock_needed_open">Abrir ajustes del teléfono</string>
+    <string name="protected_short">Protegidos</string>
 </resources>

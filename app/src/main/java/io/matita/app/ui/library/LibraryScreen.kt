@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
@@ -90,6 +91,7 @@ import io.matita.engine.format.DocFamily
 import io.matita.engine.format.DocFormat
 import kotlinx.coroutines.launch
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
     val app = MatitaApp.instance
@@ -107,6 +109,9 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
     var dialog by remember { mutableStateOf<LibDialog?>(null) }
 
     fun refOf(e: LibEntry) = DocRef(prefix + e.path, e.name)
+    val backup = io.matita.app.ui.settings.rememberBackup(vm)
+    var totalFiles by remember { mutableStateOf(0) }
+    LaunchedEffect(version) { if (!screen.privateDocs) totalFiles = repo.allFiles().size }
 
     LaunchedEffect(version, family, query, screen.folder) {
         entries = when {
@@ -186,14 +191,28 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
                 }
             }
             if (family == null && query.isBlank()) item {
-                Row(Modifier.padding(horizontal = 8.dp)) {
-                    TextButton(onClick = { dialog = LibDialog.NewFolder }) {
+                // Wraps instead of cutting off with large text or a narrow screen.
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = { dialog = LibDialog.NewFolder }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Outlined.CreateNewFolder, null); Spacer(Modifier.size(8.dp)); Text(stringResource(R.string.new_folder))
                     }
-                    if (!screen.privateDocs) TextButton(onClick = { vm.go(Screen.Trash) }) {
+                    if (screen.folder.isEmpty()) TextButton(onClick = { vm.go(Screen.Trash(screen.privateDocs)) }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Outlined.Delete, null); Spacer(Modifier.size(8.dp)); Text(stringResource(R.string.tool_trash))
                     }
+                    // The way back to protected documents, in every interface mode.
+                    if (!screen.privateDocs && screen.folder.isEmpty()) TextButton(onClick = { io.matita.app.ui.home.openProtected(ctx, vm) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Outlined.Shield, null); Spacer(Modifier.size(8.dp)); Text(stringResource(R.string.protected_short))
+                    }
                 }
+            }
+            val st = settings
+            if (!screen.privateDocs && screen.folder.isEmpty() && family == null && query.isBlank() && st != null &&
+                io.matita.app.ui.settings.shouldNudgeBackup(st.lastBackup, st.backupNudgeDismissed, totalFiles)) item(key = "backup-nudge") {
+                io.matita.app.ui.settings.BackupNudge(
+                    onBackup = backup.backup,
+                    onLater = { scope.launch { vm.settingsRepo.dismissBackupNudge() } },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
             if (entries.isEmpty()) item { Empty(stringResource(if (screen.privateDocs) R.string.private_empty else R.string.library_empty)) }
             items(entries, key = { it.path }) { e ->
@@ -210,7 +229,7 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
                             EntryAction.SHARE -> ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(refOf(e))), ctx.getString(R.string.share_with)))
                             EntryAction.EXPORT -> { exporting = e; exporter.launch(e.name) }
                             EntryAction.FAVORITE -> vm.library.setFavorite(refOf(e).uri, e.name, null, true)
-                            EntryAction.PROTECT -> scope.launch {
+                            EntryAction.PROTECT -> if (!screen.privateDocs && !(ctx as io.matita.app.MainActivity).deviceSecure()) vm.needScreenLock.value = true else scope.launch {
                                 // Move between normal and protected storage without leaving a copy in the trash.
                                 val other = if (screen.privateDocs) app.library else app.privateLibrary
                                 runCatching { other.import("", e.name, e.file.inputStream()); repo.deleteNow(e.path) }
@@ -328,8 +347,8 @@ private fun Empty(text: String) {
 }
 
 @Composable
-fun TrashScreen(vm: AppViewModel) {
-    val repo = vm.library
+fun TrashScreen(vm: AppViewModel, privateDocs: Boolean = false) {
+    val repo = if (privateDocs) MatitaApp.instance.privateLibrary else vm.library
     val scope = rememberCoroutineScope()
     val version by repo.version.collectAsState()
     var items by remember { mutableStateOf(repo.trash()) }

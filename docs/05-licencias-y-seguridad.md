@@ -41,7 +41,7 @@ Decisión tomada: GPL-3.0-or-later. Aplicación práctica:
 | Rutas maliciosas (`../`) | `LibraryRepository.resolve()` rechaza rutas fuera de la biblioteca (test `noPathEscape`). |
 | Escrituras a medias / corrupción | Escritura en temporal + `fsync` + renombrado atómico (test de regresión para *writers* que cierran el flujo). |
 | PDF descifrados en disco | Copia temporal en caché privada, borrada al cerrar y como máximo a las 24 h. |
-| Fuga de datos | Internet solo para el canal de actualizaciones (HTTPS, sin identificadores, desactivable); ninguna otra conexión; `allowBackup=false` y reglas de extracción que excluyen todo; perfil y uso solo en DataStore local. |
+| Fuga de datos | Internet solo para el canal de actualizaciones (HTTPS, sin identificadores, desactivable); ninguna otra conexión; `allowBackup=false` y nada a la nube; solo la transferencia directa entre móviles incluye Mis documentos y ajustes (nunca los protegidos); la copia manual es un ZIP que guarda el usuario; perfil y uso solo en DataStore local. |
 | Documentos protegidos | Carpeta privada aparte, acceso tras BiometricPrompt (huella/cara o PIN del teléfono); no aparecen en Recientes. Cifrado en reposo: el del sistema (File-Based Encryption). **No** hay todavía cifrado adicional propio por archivo. |
 | **PdfBox-Android sin mantenimiento** (última versión 2023-01, basada en PDFBox 2.0.27) | Riesgo aceptado temporalmente y documentado. Plan: *fork* propio actualizado a PDFBox 2.0.3x. Bouncy Castle se fuerza a una versión sin los CVE de 2024 (ver `engine-pdf/build.gradle.kts`). |
 | Contraseñas PDF | «Quitar contraseña» exige la contraseña correcta; no hay ataques de fuerza bruta. |

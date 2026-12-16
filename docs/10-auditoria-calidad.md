@@ -25,13 +25,13 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 
 | | Grav. | Problema |
 |---|---|---|
-| | B | Todos los documentos viven en almacenamiento privado: se borran al desinstalar o al cambiar de móvil, sin aviso, y sin copia de seguridad. Necesita `hasFragileUserData`, «Copia de seguridad / Exportar todo» y opción de guardar en Documentos/Matita. |
-| | B | Documentos protegidos: en los modos Sencillo y Equilibrado no hay forma de volver a ellos. |
-| | B | Recientes y favoritos se pierden al tocar algo en la zona protegida (dos copias del mismo `recents.json`). |
+| ✅ | B | Los documentos se borraban al desinstalar o cambiar de móvil, sin aviso ni copia. Ahora: **copia de seguridad** en un ZIP que guardas donde quieras y **restaurar** sin duplicar (Ajustes); aviso en Mis documentos si nunca has hecho copia; Android pregunta si conservar los datos al desinstalar; al pasar a un móvil nuevo por cable o Wi-Fi (Smart Switch, «copiar apps y datos») los documentos viajan, nunca a la nube. Probado en el S21: copia de 11 documentos, restaurar devuelve solo el que faltaba. |
+| ✅ | B | Documentos protegidos sin acceso en Sencillo y Equilibrado. Ahora hay un botón «Protegidos» en Mis documentos, en todos los modos. |
+| ✅ | B | Recientes y favoritos se perdían al tocar algo en la zona protegida. Cada zona tiene ya su propia lista (test). |
 | | A | Con guardado automático, «No guardar» engaña: el original ya se sobrescribió cada 15 s. Comprobado en el S21. Hace falta una copia del original al abrir y la opción «Volver a como estaba». |
-| | A | Bloqueo y zona protegida no funcionan en móviles sin bloqueo de pantalla (sin aviso ni explicación). |
+| ✅ | A | Sin bloqueo de pantalla, proteger no hacía nada. Ahora explica que hace falta un PIN/patrón/huella y abre los ajustes del teléfono; quien ya tenía documentos protegidos nunca se queda fuera. |
 | | A | Renombrar con un punto («Carta a la Sra. López») quita la extensión del archivo. |
-| | A | Papelera de documentos protegidos invisible. |
+| ✅ | A | Papelera de documentos protegidos invisible. Ahora tiene su propia papelera. |
 | | A | Mis documentos: no se puede ordenar, no hay selección múltiple ni cuadrícula con miniaturas. En horizontal la cabecera ocupa media pantalla. |
 | | A | Compartir texto hacia Matita no hace nada; faltan tipos en «Abrir con» (octet-stream, ODF, RTF, xlsm, ppt). |
 | | A | Los recientes abiertos desde WhatsApp o Gmail dejan de abrirse al reiniciar. |
@@ -40,7 +40,7 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | | A | Actualizador: posible rechazo de todas las actualizaciones en Android 9–12 (por verificar). |
 | | M | Iconos de la barra de estado invisibles con tema forzado; destello al arrancar. |
 | | M | Tamaño de letra sin tope (×4,5 posible), se pierde el escalado de Android 14. |
-| | M | El snackbar queda bajo la barra de navegación. |
+| ✅ | M | El snackbar quedaba bajo la barra de navegación. |
 | | M | Operaciones de la biblioteca sin captura de errores (duplicar, carpeta, papelera). |
 | | M | Renombrar o mover carpetas rompe recientes; renombrar sin cambios crea «(2)». |
 | | M | La edad en el onboarding empieza en 30 (42 toques para 72); el onboarding no tiene atrás ni tamaño de letra. |

@@ -245,6 +245,26 @@ fun BusyOverlay(text: String, onCancel: (() -> Unit)? = null) {
     )
 }
 
+/** The phone has no screen lock: protection would be pretend. Explains it and offers the phone's settings. */
+@Composable
+fun ScreenLockNeededDialog(onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.Lock, null) },
+        title = { Text(stringResource(R.string.lock_needed_title)) },
+        text = { Text(stringResource(R.string.lock_needed_body)) },
+        confirmButton = {
+            Button(onClick = {
+                onDismiss()
+                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+                    .onFailure { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } }
+            }) { Text(stringResource(R.string.lock_needed_open)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(Unit) { onUnlock() }

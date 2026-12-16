@@ -167,8 +167,8 @@ fun rememberToolRunner(vm: AppViewModel): ToolRunner {
             Tool.SEND -> pickToSend.launch(arrayOf("*/*"))
             Tool.MY_DOCS -> vm.go(Screen.Library())
             Tool.FAVORITES -> vm.go(Screen.Library(favorites = true))
-            Tool.PRIVATE -> (ctx as io.matita.app.MainActivity).authenticate { vm.go(Screen.Library(privateDocs = true)) }
-            Tool.TRASH -> vm.go(Screen.Trash)
+            Tool.PRIVATE -> openProtected(ctx, vm)
+            Tool.TRASH -> vm.go(Screen.Trash())
             Tool.MERGE_PDF -> vm.go(Screen.PdfTool(PdfToolKind.MERGE))
             Tool.ORGANIZE_PDF -> vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE))
             Tool.PROTECT_PDF -> vm.go(Screen.PdfTool(PdfToolKind.PROTECT))
@@ -185,6 +185,16 @@ fun rememberToolRunner(vm: AppViewModel): ToolRunner {
         }
     }
     return ToolRunner(run, showSlides, { showSlides = false }, { bg -> showSlides = false; create(Tool.NEW_SLIDES, bg) })
+}
+
+/**
+ * Opens the protected documents after the fingerprint/PIN check. If the phone has
+ * no screen lock but documents are already in there, they are still reachable:
+ * people must never be locked out of their own files.
+ */
+fun openProtected(ctx: android.content.Context, vm: AppViewModel) {
+    val hasDocs = io.matita.app.MatitaApp.instance.privateLibrary.root.list()?.any { !it.startsWith(".") } == true
+    (ctx as io.matita.app.MainActivity).authenticate(requireLock = !hasDocs) { vm.go(Screen.Library(privateDocs = true)) }
 }
 
 /** Templates for new presentations: light backgrounds that keep the default dark text readable. */
