@@ -152,28 +152,61 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
         bgPr.addNewEffectLst()
     }
 
-    /** Adds a text box at [box] (EMU) and returns its shape id. */
+    /**
+     * Adds a text box at [box] (EMU) and returns its shape id. POI's createTextBox() sets the
+     * anchor through java.awt, which Android lacks, so the XML is written directly.
+     */
     fun addTextBox(slide: Int, box: Box, text: String): Int {
-        val tb = ppt.slides[slide].createTextBox()
-        writeXfrm(tb.xmlObject as CTShape, box)
-        tb.text = text
-        return tb.shapeId
+        val id = newShapeId(ppt.slides[slide])
+        val sp = ppt.slides[slide].xmlObject.cSld.spTree.addNewSp()
+        sp.addNewNvSpPr().apply {
+            addNewCNvPr().apply { this.id = id.toLong(); name = "TextBox $id" }
+            addNewCNvSpPr().txBox = true
+            addNewNvPr()
+        }
+        writeXfrm(sp, box)
+        sp.spPr.addNewPrstGeom().apply { prst = STShapeType.RECT; addNewAvLst() }
+        sp.spPr.addNewNoFill()
+        sp.addNewTxBody().apply {
+            addNewBodyPr().apply { wrap = org.openxmlformats.schemas.drawingml.x2006.main.STTextWrappingType.SQUARE; addNewSpAutoFit() }
+            addNewLstStyle()
+            text.split('\n').forEach { line -> addNewP().apply { if (line.isNotEmpty()) addNewR().apply { addNewRPr(); t = line } } }
+        }
+        reload()
+        return id
     }
 
+    /** Adds a filled shape (rect, roundRect, ellipse…) that can also hold centred text. Written as XML (see [addTextBox]). */
     fun addShape(slide: Int, box: Box, geometry: String, fill: Int): Int {
-        val sh: XSLFAutoShape = ppt.slides[slide].createAutoShape()
-        val ct = sh.xmlObject as CTShape
-        writeXfrm(ct, box)
-        val spPr = ct.spPr
-        if (spPr.isSetPrstGeom) spPr.unsetPrstGeom()
-        spPr.addNewPrstGeom().apply { prst = STShapeType.Enum.forString(geometry) ?: STShapeType.RECT; addNewAvLst() }
-        if (spPr.isSetSolidFill) spPr.unsetSolidFill()
-        spPr.addNewSolidFill().addNewSrgbClr().`val` = rgbBytes(fill)
-        return sh.shapeId
+        val id = newShapeId(ppt.slides[slide])
+        val sp = ppt.slides[slide].xmlObject.cSld.spTree.addNewSp()
+        sp.addNewNvSpPr().apply {
+            addNewCNvPr().apply { this.id = id.toLong(); name = "Shape $id" }
+            addNewCNvSpPr()
+            addNewNvPr()
+        }
+        writeXfrm(sp, box)
+        sp.spPr.addNewPrstGeom().apply { prst = STShapeType.Enum.forString(geometry) ?: STShapeType.RECT; addNewAvLst() }
+        sp.spPr.addNewSolidFill().addNewSrgbClr().`val` = rgbBytes(fill)
+        sp.addNewTxBody().apply {
+            addNewBodyPr().apply { anchor = org.openxmlformats.schemas.drawingml.x2006.main.STTextAnchoringType.CTR }
+            addNewLstStyle()
+            addNewP().addNewPPr().algn = org.openxmlformats.schemas.drawingml.x2006.main.STTextAlignType.CTR
+        }
+        reload()
+        return id
     }
 
-    fun moveShape(slide: Int, shapeId: Int, box: Box) {
-        val shape = findShape(ppt.slides[slide].shapes, shapeId) ?: return
+    /** A shape id not used on the slide, groups included. */
+    private fun newShapeId(s: XSLFSlide): Int {
+        fun maxIn(shapes: List<XSLFShape>): Int = shapes.maxOfOrNull { if (it is XSLFGroupShape) maxOf(it.shapeId, maxIn(it.shapes)) else it.shapeId } ?: 1
+        return maxIn(s.shapes) + 1
+    }
+
+    /** [box] is in slide coordinates, as [slide] reports it; shapes inside groups are converted back. */
+    fun moveShape(slide: Int, shapeId: Int, box0: Box) {
+        val (shape, group) = findWithGroup(ppt.slides[slide].shapes, shapeId, null) ?: return
+        val box = group?.unmap(box0) ?: box0
         val obj = shape.xmlObject
         if (obj is CTShape) writeXfrm(obj, box)
         else if (obj is org.openxmlformats.schemas.presentationml.x2006.main.CTPicture) {
@@ -197,7 +230,7 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
         val s = ppt.slides[slide]
         val rel = s.addRelation(null, XSLFRelation.IMAGES, pd).relationship.id
         val tree = s.xmlObject.cSld.spTree
-        val id = (s.shapes.maxOfOrNull { it.shapeId } ?: 1) + 1
+        val id = newShapeId(s)
         val pic = tree.addNewPic()
         pic.addNewNvPicPr().apply {
             addNewCNvPr().apply { this.id = id.toLong(); name = "Picture $id" }
@@ -239,6 +272,19 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
         for (s in shapes) {
             if (s.shapeId == id) return s
             if (s is XSLFGroupShape) findShape(s.shapes, id)?.let { return it }
+        }
+        return null
+    }
+
+    /** The shape and the coordinate mapping of the groups it sits in. */
+    private fun findWithGroup(shapes: List<XSLFShape>, id: Int, group: GroupMap?): Pair<XSLFShape, GroupMap?>? {
+        for (s in shapes) {
+            if (s.shapeId == id) return s to group
+            if (s is XSLFGroupShape) {
+                val gx = readXfrm(s.xmlObject, child = true)
+                val map = readXfrm(s.xmlObject)?.let { outer -> gx?.let { GroupMap(outer, it, group) } } ?: group
+                findWithGroup(s.shapes, id, map)?.let { return it }
+            }
         }
         return null
     }
@@ -288,6 +334,17 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
                 (b.w * sx).toLong(), (b.h * sy).toLong(),
             )
             return parent?.map(m) ?: m
+        }
+
+        /** The inverse of [map]: slide coordinates back to the group's own child coordinates. */
+        fun unmap(b0: Box): Box {
+            val b = parent?.unmap(b0) ?: b0
+            val sx = if (child.w == 0L) 1.0 else outer.w.toDouble() / child.w
+            val sy = if (child.h == 0L) 1.0 else outer.h.toDouble() / child.h
+            return Box(
+                child.x + ((b.x - outer.x) / sx).toLong(), child.y + ((b.y - outer.y) / sy).toLong(),
+                (b.w / sx).toLong(), (b.h / sy).toLong(),
+            )
         }
     }
 

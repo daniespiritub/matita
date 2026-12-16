@@ -97,7 +97,7 @@
     <string name="delete_sheet_body">Its contents will be deleted when you save.</string>
     <string name="delete_sheet_q">Delete sheet \"%1$s\"?</string>
     <string name="delete_slide">Delete slide</string>
-    <string name="delete_slide_body">You can undo it by leaving without saving.</string>
+    <string name="delete_slide_body">You can undo it with Undo.</string>
     <string name="delete_slide_q">Delete slide %1$d?</string>
     <string name="delete_to_trash_body">It goes to the recycle bin. You can recover it for %1$d days.</string>
     <string name="deleted_ago">Deleted %1$s</string>
@@ -672,4 +672,7 @@
     <string name="protected_short">Protected</string>
     <string name="preparing_pdf">Preparing the PDF…</string>
     <string name="err_too_big">The document is too big for this phone’s memory. Try with fewer pictures.</string>
+    <string name="preparing_pdf_n">Preparing the PDF… slide %1$d of %2$d</string>
+    <string name="filter_empty">No documents of this type.</string>
+    <string name="folder_empty">This folder is empty.</string>
 </resources>

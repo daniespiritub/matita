@@ -24,7 +24,21 @@ import io.matita.engine.slides.SlideView
  */
 object SlideRenderer {
     private const val EMU_PER_PT = 12700f
-    private val images = LruCache<String, Bitmap>(24)
+    /**
+     * Decoded pictures, keyed by their content and the size they are drawn at, never by
+     * shape number (numbers repeat across slides and documents) and bounded by memory.
+     */
+    private val images = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+
+    private fun contentKey(bytes: ByteArray): String {
+        val crc = java.util.zip.CRC32()
+        val n = minOf(bytes.size, 8192)
+        crc.update(bytes, 0, n)
+        if (bytes.size > n) crc.update(bytes, bytes.size - n, n)
+        return "${bytes.size}:${crc.value}"
+    }
 
     fun draw(
         c: Canvas, v: SlideView, slideW: Long, slideH: Long, w: Int, h: Int,
@@ -44,7 +58,10 @@ object SlideRenderer {
             if (s.id == dragId) r = RectF(r.left + dragDx, r.top + dragDy, r.right + dragDx, r.bottom + dragDy)
             when (s.kind) {
                 ShapeKind.PICTURE -> s.image?.let { bytes ->
-                    val bmp = images.get("$key/${s.id}") ?: decode(bytes, r.width().toInt(), r.height().toInt())?.also { images.put("$key/${s.id}", it) }
+                    // Size bucket: thumbnails and the big slide each get a sharp copy.
+                    val bucket = Integer.highestOneBit(r.width().toInt().coerceAtLeast(1)) * 2
+                    val k = "${contentKey(bytes)}@$bucket"
+                    val bmp = images.get(k) ?: runCatching { decode(bytes, bucket, (bucket * r.height() / r.width().coerceAtLeast(1f)).toInt()) }.getOrNull()?.also { images.put(k, it) }
                     if (bmp != null) c.drawBitmap(bmp, null, r, p)
                 }
                 ShapeKind.SHAPE, ShapeKind.OTHER, ShapeKind.TEXT -> {
@@ -107,7 +124,6 @@ object SlideRenderer {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-    fun invalidate(key: String) { images.snapshot().keys.filter { it.startsWith("$key/") }.forEach { images.remove(it) } }
 
     /** Which shape is under a tap (topmost first). */
     fun hit(v: SlideView, slideW: Long, slideH: Long, w: Int, h: Int, x: Float, y: Float): SlideShape? {

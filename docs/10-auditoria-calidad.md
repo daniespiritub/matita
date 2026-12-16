@@ -48,6 +48,7 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | | M | Zona protegida abierta al volver a la app; sin FLAG_SECURE en multitarea. |
 | | M | Sencillo sin buscador; Ajustes sin borrar recientes, espacio ocupado, copia ni «Informar de un problema». |
 | | M | En Play, el enlace a Ko-fi puede chocar con la política de pagos; las licencias son markdown en bruto. |
+| ✅ | D | Con un filtro o una búsqueda sin resultados, Mis documentos decía «Todavía no hay documentos». Ahora: «No hay documentos de este tipo», «No se encontró nada» o «Esta carpeta está vacía». |
 | | D | Sin plurales («1 archivos»); «documento» fijo en español; «Puedes cambiarlo en Ajustes» dicho dentro de Ajustes; accesibilidad del 📌; vista previa del tamaño de letra. |
 
 ## 1 · Editor de textos
@@ -119,11 +120,11 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 
 | | Grav. | Problema |
 |---|---|---|
-| | B | La caché de imágenes mezcla fotos de distintas diapositivas y documentos (comprobado en el código). |
-| | B | Guardado en segundo plano mientras se edita en el hilo principal, sin bloqueo; posible cierre. |
-| | B | Sin deshacer; el aviso «puedes deshacerlo saliendo sin guardar» es falso con guardado automático. |
-| | B | Mover una forma dentro de un grupo la hace saltar. |
-| | B | «Aplicar» sin cambios reordena párrafos y pierde formato. |
+| ✅ | B | La caché de imágenes mezclaba fotos de distintas diapositivas y documentos. Ahora se identifican por su contenido y su tamaño, con límite de memoria (las miniaturas ya no se ven borrosas al ampliar). |
+| ✅ | B | Se guardaba en segundo plano mientras se editaba. Ahora todo acceso al documento es en el hilo principal y se escribe una copia en memoria; exportar a PDF muestra el progreso por diapositiva y no se cierra sin memoria. |
+| ✅ | B | Sin deshacer. Ahora Deshacer y Rehacer (hasta 30 pasos, con límite de memoria); deshacer hasta lo guardado vuelve a «Guardado»; el aviso falso se ha corregido. Probado en el S21 en vertical y horizontal. |
+| ✅ | B | Mover una forma dentro de un grupo la hacía saltar. Ahora se convierte a las coordenadas del grupo. Test `EnginePocTest.moveShapeInsideGroup`. |
+| ✅ | B | «Aplicar» sin cambios reescribía el texto y perdía formato. Ahora, si no cambias nada, no se toca. |
 | | A | Guardar como PDF o imprimir puede cerrar la app; sin progreso. |
 | | A | No se dibujan patrón, diseño, colores del tema: muchas presentaciones reales salen en blanco. |
 | | A | Tablas, gráficos y SmartArt invisibles pero seleccionables. |
@@ -138,6 +139,7 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | | A | Fotos de cámara giradas y archivos enormes. |
 | | A | Sin temas; las presentaciones nuevas son 4:3. |
 | | A | Presentar: sin pantalla completa real ni herramientas de presentador (notas, cronómetro, mando Bluetooth, pantalla externa). |
+| ✅ | B | **Nuevo:** añadir una forma o un cuadro de texto cerraba la app (la biblioteca usa `java.awt`, que Android no tiene). Ahora se escriben directamente. Test `EnginePocTest.addTextBoxAndShape`; probado en el S21. |
 | | M | Arrastrar mueve la forma aunque empieces fuera; cuadro vacío al cancelar; diálogo de fondo mal titulado; duplicar pierde notas; barra mezclada con ✕ para eliminar; doble toque para editar; diapositivas ocultas; rendimiento y memoria. |
 | | D | Pantalla final al presentar; medidas en píxeles; accesibilidad. |
 

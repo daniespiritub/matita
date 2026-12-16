@@ -36,6 +36,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -124,6 +126,8 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
     var error by remember { mutableStateOf<Throwable?>(null) }
     var askRecovery by remember { mutableStateOf<java.io.File?>(null) }
     var state by remember { mutableStateOf(SaveState.SAVED) }
+    // How deep the undo history was when the file last matched the screen (-1: no longer reachable).
+    var cleanDepth by remember { mutableIntStateOf(0) }
     var current by remember { mutableIntStateOf(0) }
     var version by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<Int?>(null) }
@@ -135,70 +139,129 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
     suspend fun load(from: java.io.File?) {
         session = withContext(Dispatchers.IO) { (from?.inputStream() ?: vm.io.open(initialRef)).use { SlidesSession.open(it) } }
         state = if (from != null) SaveState.DIRTY else SaveState.SAVED
+        cleanDepth = if (from != null) -1 else 0
     }
     LaunchedEffect(initialRef) { try { Recovery.find(ctx, initialRef.uri, "pptx")?.let { askRecovery = it } ?: load(null) } catch (t: Throwable) { error = t } }
     val s = session
-    fun changed() { version++; state = SaveState.DIRTY; SlideRenderer.invalidate(initialRef.uri) }
+    // Every change counts; a save only marks "saved" if nothing changed while it was writing.
+    var edits by remember { mutableIntStateOf(0) }
+    fun changed() { version++; edits++; state = SaveState.DIRTY }
+
+    // Undo/redo: a snapshot of the whole presentation before each change (bounded in memory).
+    val undoStack = remember { ArrayDeque<ByteArray>() }
+    val redoStack = remember { ArrayDeque<ByteArray>() }
+    fun snapshot(ss: SlidesSession): ByteArray = java.io.ByteArrayOutputStream().also { ss.save(it) }.toByteArray()
+    fun trim(stack: ArrayDeque<ByteArray>) {
+        while (stack.size > 30 || (stack.size > 1 && stack.sumOf { it.size.toLong() } > 64L * 1024 * 1024)) {
+            stack.removeFirst()
+            if (stack === undoStack) cleanDepth = if (cleanDepth > 0) cleanDepth - 1 else -1
+        }
+    }
+    /**
+     * Runs a change to the presentation. POI is not thread-safe, so every access to the
+     * session happens here, on the main thread; files are written from a copy in memory.
+     */
+    fun edit(block: (SlidesSession) -> Unit) {
+        val ss = s ?: return
+        val before = runCatching { snapshot(ss) }.getOrNull()
+        try { block(ss) } catch (t: Throwable) { vm.say(friendlyError(ctx, t)); return }
+        if (undoStack.size < cleanDepth) cleanDepth = -1 // the saved state was undone and replaced
+        if (before != null) { undoStack.addLast(before); trim(undoStack); redoStack.clear() }
+        changed()
+    }
+    fun restore(bytes: ByteArray, push: ArrayDeque<ByteArray>) {
+        val ss = s ?: return
+        val next = runCatching { SlidesSession.open(java.io.ByteArrayInputStream(bytes)) }.getOrElse { vm.say(friendlyError(ctx, it)); return }
+        runCatching { push.addLast(snapshot(ss)); trim(push) }
+        session = next
+        runCatching { ss.close() }
+        selected = null
+        current = current.coerceIn(0, next.slideCount - 1)
+        changed()
+        // Undoing back to what the file holds is not an unsaved change.
+        if (undoStack.size == cleanDepth) state = SaveState.SAVED
+    }
+    fun undo() { undoStack.removeLastOrNull()?.let { restore(it, redoStack) } }
+    fun redo() { redoStack.removeLastOrNull()?.let { restore(it, undoStack) } }
     val view: SlideView? = remember(s, current, version) { s?.let { runCatching { it.slide(current.coerceIn(0, it.slideCount - 1)) }.getOrNull() } }
 
     suspend fun save(silent: Boolean): Boolean {
         val ss = s ?: return false
         state = SaveState.SAVING
+        val startedAt = edits
         return try {
+            val bytes = snapshot(ss) // on the main thread, like every other access to the session
             withContext(Dispatchers.IO) {
                 var target = ref
                 if (!vm.io.canWrite(target)) { val e = vm.library.createFile("", target.name) {}; target = DocRef(e.uri, e.name) }
-                vm.io.save(target) { ss.save(it) }
+                vm.io.save(target) { it.write(bytes) }
                 Recovery.clear(ctx, initialRef.uri, "pptx")
                 if (target != ref) withContext(Dispatchers.Main) { ref = target; vm.library.recordOpened(target.uri, target.name, null); vm.say(ctx.getString(R.string.saved_as_copy, target.name)) }
             }
-            state = SaveState.SAVED
+            state = if (edits == startedAt) SaveState.SAVED.also { cleanDepth = undoStack.size } else SaveState.DIRTY
             if (!silent) vm.say(ctx.getString(R.string.saved))
             true
         } catch (t: Throwable) { state = SaveState.DIRTY; vm.say(friendlyError(ctx, t)); false }
+    }
+    suspend fun writeRecovery(ss: SlidesSession) = runCatching {
+        val bytes = snapshot(ss)
+        withContext(Dispatchers.IO) { Recovery.write(ctx, initialRef.uri, "pptx") { it.write(bytes) } }
     }
     LaunchedEffect(s) {
         while (s != null) {
             delay(15_000)
             if (state != SaveState.DIRTY) continue
             if (settings?.autosave == true && withContext(Dispatchers.IO) { vm.io.canWrite(ref) }) save(true)
-            else runCatching { withContext(Dispatchers.IO) { Recovery.write(ctx, initialRef.uri, "pptx") { s.save(it) } } }
+            else writeRecovery(s)
         }
     }
     OnStop { if (state == SaveState.DIRTY && s != null) scope.launch {
-        if (settings?.autosave == true && vm.io.canWrite(ref)) save(true) else runCatching { withContext(Dispatchers.IO) { Recovery.write(ctx, initialRef.uri, "pptx") { s.save(it) } } }
+        if (settings?.autosave == true && vm.io.canWrite(ref)) save(true) else writeRecovery(s)
     } }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val ss = s ?: return@rememberLauncherForActivityResult
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val (png, w, h) = normalizeImage(ctx.contentResolver.openInputStream(uri)!!.readBytes())
-                    val (sw, sh) = ss.size
-                    val boxW = sw / 2; val boxH = (boxW * h / w.toDouble()).toLong().coerceAtMost(sh * 3 / 4)
-                    ss.addPicture(current, png, true, EmuBox((sw - boxW) / 2, (sh - boxH) / 2, boxW, boxH))
+            runCatching { withContext(Dispatchers.IO) { normalizeImage(ctx.contentResolver.openInputStream(uri)!!.readBytes()) } }
+                .onSuccess { (png, w, h) ->
+                    edit { ss2 ->
+                        val (sw, sh) = ss2.size
+                        val boxW = sw / 2; val boxH = (boxW * h / w.toDouble()).toLong().coerceAtMost(sh * 3 / 4)
+                        selected = ss2.addPicture(current, png, true, EmuBox((sw - boxW) / 2, (sh - boxH) / 2, boxW, boxH))
+                    }
                 }
-            }.onSuccess { changed() }.onFailure { vm.say(friendlyError(ctx, it)) }
+                .onFailure { vm.say(friendlyError(ctx, it)) }
         }
     }
 
+    var exporting by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     fun exportPdf(then: (java.io.File) -> Unit) = scope.launch {
         val ss = s ?: return@launch
-        val file = withContext(Dispatchers.IO) {
-            val (sw, sh) = ss.size
-            val w = 842; val h = (842.0 * sh / sw).toInt()
-            val doc = PdfDocument()
-            for (i in 0 until ss.slideCount) {
-                val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, i + 1).create())
-                SlideRenderer.draw(page.canvas, ss.slide(i), sw, sh, w, h, key = initialRef.uri)
-                doc.finishPage(page)
+        if (exporting != null) return@launch
+        val (sw, sh) = ss.size
+        val w = 842; val h = (842.0 * sh / sw).toInt()
+        val n = ss.slideCount
+        val doc = PdfDocument()
+        try {
+            for (i in 0 until n) {
+                exporting = i + 1 to n
+                val v = ss.slide(i) // read on the main thread...
+                withContext(Dispatchers.Default) { // ...drawn in the background
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, i + 1).create())
+                    SlideRenderer.draw(page.canvas, v, sw, sh, w, h)
+                    doc.finishPage(page)
+                }
             }
-            val dir = java.io.File(ctx.cacheDir, "share").apply { mkdirs() }
-            java.io.File(dir, withExtension(initialRef.name, "pdf")).also { f -> f.outputStream().use { doc.writeTo(it) }; doc.close() }
-        }
-        then(file)
+            val file = withContext(Dispatchers.IO) {
+                val dir = java.io.File(ctx.cacheDir, "share").apply { mkdirs() }
+                java.io.File(dir, withExtension(initialRef.name, "pdf")).also { f -> f.outputStream().use { doc.writeTo(it) } }
+            }
+            then(file)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (t: Throwable) {
+            vm.say(if (t is OutOfMemoryError) ctx.getString(R.string.err_too_big) else friendlyError(ctx, t))
+        } finally { doc.close(); exporting = null }
     }
 
     var confirmLeave by remember { mutableStateOf(false) }
@@ -217,6 +280,8 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                 },
                 navigationIcon = { IconButton(onClick = { if (state == SaveState.DIRTY) confirmLeave = true else vm.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
+                    IconButton(onClick = { undo() }, enabled = undoStack.isNotEmpty() && version >= 0) { Icon(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.undo)) }
+                    IconButton(onClick = { redo() }, enabled = redoStack.isNotEmpty() && version >= 0) { Icon(Icons.AutoMirrored.Outlined.Redo, stringResource(R.string.redo)) }
                     IconButton(onClick = { presenting = true }, enabled = s != null) { Icon(Icons.Outlined.PlayArrow, stringResource(R.string.present)) }
                     IconButton(onClick = { scope.launch { save(false) } }, enabled = s != null && state != SaveState.SAVING) { Icon(Icons.Outlined.Save, stringResource(R.string.save)) }
                     Box {
@@ -244,9 +309,8 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                             }
                         b(Icons.Outlined.Add, R.string.add_slide) { dialog = "layout" }
                         b(Icons.Outlined.TextFields, R.string.add_text) {
-                            val (sw, sh) = s.size
-                            selected = s.addTextBox(current, EmuBox(sw / 6, sh * 2 / 5, sw * 2 / 3, sh / 6), ""); changed()
-                            editText = selected!! to ""
+                            edit { ss -> val (sw, sh) = ss.size; selected = ss.addTextBox(current, EmuBox(sw / 6, sh * 2 / 5, sw * 2 / 3, sh / 6), "") }
+                            selected?.let { editText = it to "" }
                         }
                         b(Icons.Outlined.Interests, R.string.add_shape) { dialog = "shape" }
                         b(Icons.Outlined.Image, R.string.add_image) { pickImage.launch("image/*") }
@@ -254,10 +318,10 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                         b(Icons.Outlined.Edit, R.string.edit_text, enabled = selected != null && view?.shapes?.firstOrNull { it.id == selected }?.kind.let { it == ShapeKind.TEXT || it == ShapeKind.SHAPE }) {
                             view?.shapes?.firstOrNull { it.id == selected }?.let { editText = it.id to it.paragraphs.joinToString("\n") }
                         }
-                        b(Icons.Outlined.Delete, R.string.delete_element, enabled = selected != null) { s.deleteShape(current, selected!!); selected = null; changed() }
-                        b(Icons.Outlined.ContentCopy, R.string.duplicate_slide) { current = s.duplicateSlide(current); changed() }
-                        b(Icons.AutoMirrored.Outlined.ArrowBack, R.string.move_left, enabled = current > 0) { s.moveSlide(current, current - 1); current--; changed() }
-                        b(Icons.AutoMirrored.Outlined.ArrowForward, R.string.move_right, enabled = current < s.slideCount - 1) { s.moveSlide(current, current + 1); current++; changed() }
+                        b(Icons.Outlined.Delete, R.string.delete_element, enabled = selected != null) { val id = selected!!; edit { it.deleteShape(current, id) }; selected = null }
+                        b(Icons.Outlined.ContentCopy, R.string.duplicate_slide) { edit { current = it.duplicateSlide(current) } }
+                        b(Icons.AutoMirrored.Outlined.ArrowBack, R.string.move_left, enabled = current > 0) { edit { it.moveSlide(current, current - 1) }; current-- }
+                        b(Icons.AutoMirrored.Outlined.ArrowForward, R.string.move_right, enabled = current < s.slideCount - 1) { edit { it.moveSlide(current, current + 1) }; current++ }
                         b(Icons.Outlined.Close, R.string.delete_slide, enabled = s.slideCount > 1) { dialog = "deleteSlide" }
                     }
                 }
@@ -296,7 +360,8 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                                             val sh0 = view.shapes.firstOrNull { it.id == selected }?.box
                                             if (sh0 != null && (drag.first != 0f || drag.second != 0f)) {
                                                 val dx = (drag.first * sw / wPx).toLong(); val dy = (drag.second * sh / hPx).toLong()
-                                                s.moveShape(current, selected!!, sh0.copy(x = sh0.x + dx, y = sh0.y + dy)); changed()
+                                                val id = selected!!
+                                                edit { it.moveShape(current, id, sh0.copy(x = sh0.x + dx, y = sh0.y + dy)) }
                                             }
                                             drag = 0f to 0f
                                         },
@@ -313,29 +378,30 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
         }
     }
 
+    exporting?.let { (i, n) -> io.matita.app.ui.common.BusyOverlay(stringResource(R.string.preparing_pdf_n, i, n)) }
     if (presenting && s != null) Presenter(s, initialRef.uri, current) { presenting = false }
     editText?.let { (id, text) ->
         var value by remember(id) { mutableStateOf(text) }
         AlertDialog(onDismissRequest = { editText = null }, title = { Text(stringResource(R.string.edit_text)) },
             text = { OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp), label = { Text(stringResource(R.string.one_line_per_paragraph)) }) },
-            confirmButton = { Button(onClick = { s?.setText(current, id, value); changed(); editText = null }) { Text(stringResource(R.string.apply)) } },
+            // Nothing changed: leave the shape exactly as it is (rewriting it could lose formatting).
+            confirmButton = { Button(onClick = { if (value != text) edit { it.setText(current, id, value) }; editText = null }) { Text(stringResource(R.string.apply)) } },
             dismissButton = { TextButton(onClick = { editText = null }) { Text(stringResource(R.string.cancel)) } })
     }
     when (dialog) {
         "layout" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.add_slide)) },
             text = { Column { listOf(NewSlideLayout.TITLE_AND_CONTENT to R.string.layout_title_content, NewSlideLayout.TITLE to R.string.layout_title, NewSlideLayout.TITLE_ONLY to R.string.layout_title_only, NewSlideLayout.BLANK to R.string.layout_blank).forEach { (l, label) ->
-                TextButton(onClick = { current = s!!.addSlide(l, current); changed(); dialog = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(label), Modifier.fillMaxWidth()) }
+                TextButton(onClick = { edit { current = it.addSlide(l, current) }; dialog = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(label), Modifier.fillMaxWidth()) }
             } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } })
         "shape" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.add_shape)) },
             text = { Column { listOf("rect" to R.string.shape_rect, "roundRect" to R.string.shape_round, "ellipse" to R.string.shape_ellipse).forEach { (g, label) ->
                 TextButton(onClick = {
-                    val (sw, sh) = s!!.size
-                    selected = s.addShape(current, EmuBox(sw / 3, sh / 3, sw / 3, sh / 4), g, 0x7FC4B8); changed(); dialog = null
+                    edit { ss -> val (sw, sh) = ss.size; selected = ss.addShape(current, EmuBox(sw / 3, sh / 3, sw / 3, sh / 4), g, 0x7FC4B8) }; dialog = null
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(label), Modifier.fillMaxWidth()) }
             } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } })
-        "bg" -> ColorDialog(onPick = { c -> s?.setBackground(current, c ?: 0xFFFFFF); changed(); dialog = null }, onDismiss = { dialog = null }, highlight = false)
+        "bg" -> ColorDialog(onPick = { c -> edit { it.setBackground(current, c ?: 0xFFFFFF) }; dialog = null }, onDismiss = { dialog = null }, highlight = false)
         "deleteSlide" -> ConfirmDialog(stringResource(R.string.delete_slide_q, current + 1), stringResource(R.string.delete_slide_body), stringResource(R.string.delete),
-            onConfirm = { s?.deleteSlide(current); current = (current - 1).coerceAtLeast(0); selected = null; changed() }, onDismiss = { dialog = null })
+            onConfirm = { edit { it.deleteSlide(current) }; current = (current - 1).coerceAtLeast(0); selected = null }, onDismiss = { dialog = null })
         "notes" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.notes)) },
             text = { Text(view?.notes?.ifBlank { null } ?: stringResource(R.string.notes_empty)) },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.close)) } })

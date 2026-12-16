@@ -160,6 +160,57 @@ class EnginePocTest {
         r.close()
     }
 
+    /** Regression: adding a text box or a shape crashed on Android (POI positions them through java.awt). */
+    @Test
+    fun addTextBoxAndShape() {
+        val bytes = SlidesSession.open(ByteArrayInputStream(asset("prueba.pptx"))).use { s ->
+            val (sw, sh) = s.size
+            val box = io.matita.engine.slides.Box(sw / 6, sh / 3, sw / 2, sh / 6)
+            val tb = s.addTextBox(0, box, "Hola\nmundo")
+            val shape = s.addShape(0, box.copy(y = sh / 2), "ellipse", 0x7FC4B8)
+            assertTrue(tb != shape)
+            s.setText(0, shape, "Dentro")
+            ByteArrayOutputStream().also { s.save(it) }.toByteArray()
+        }
+        SlidesSession.open(ByteArrayInputStream(bytes)).use { r ->
+            val shapes = r.slide(0).shapes
+            val t = shapes.single { it.paragraphs == listOf("Hola", "mundo") }
+            assertEquals(io.matita.engine.slides.ShapeKind.TEXT, t.kind)
+            val e = shapes.single { it.paragraphs == listOf("Dentro") }
+            assertEquals("ellipse", e.geometry)
+            assertEquals(0x7FC4B8, e.fill)
+            assertTrue(shapes.map { it.id }.distinct().size == shapes.size) // ids stay unique
+        }
+    }
+
+    /** Regression: dragging a shape that sits inside a (scaled) group made it jump elsewhere. */
+    @Test
+    fun moveShapeInsideGroup() {
+        val src = ByteArrayOutputStream().also { out ->
+            org.apache.poi.xslf.usermodel.XMLSlideShow().use { ppt ->
+                val tree = ppt.createSlide().xmlObject.cSld.spTree
+                val g = tree.addNewGrpSp()
+                g.addNewNvGrpSpPr().apply { addNewCNvPr().apply { id = 10; name = "Group" }; addNewCNvGrpSpPr(); addNewNvPr() }
+                // Outer box at (1 000 000, 1 000 000), 2 000 000 wide; children use a space half that size (scale ×2).
+                g.addNewGrpSpPr().addNewXfrm().apply {
+                    addNewOff().apply { x = 1_000_000; y = 1_000_000 }; addNewExt().apply { cx = 2_000_000; cy = 2_000_000 }
+                    addNewChOff().apply { x = 0; y = 0 }; addNewChExt().apply { cx = 1_000_000; cy = 1_000_000 }
+                }
+                val sp = g.addNewSp()
+                sp.addNewNvSpPr().apply { addNewCNvPr().apply { id = 11; name = "Child" }; addNewCNvSpPr(); addNewNvPr() }
+                sp.addNewSpPr().addNewXfrm().apply { addNewOff().apply { x = 100_000; y = 100_000 }; addNewExt().apply { cx = 200_000; cy = 200_000 } }
+                ppt.write(out)
+            }
+        }.toByteArray()
+        SlidesSession.open(ByteArrayInputStream(src)).use { s ->
+            val before = s.slide(0).shapes.single { it.id == 11 }.box!!
+            assertEquals(io.matita.engine.slides.Box(1_200_000, 1_200_000, 400_000, 400_000), before) // mapped to the slide
+            s.moveShape(0, 11, before.copy(x = before.x + 500_000))
+            val after = s.slide(0).shapes.single { it.id == 11 }.box!!
+            assertEquals(before.copy(x = before.x + 500_000), after) // moved exactly as far as the finger
+        }
+    }
+
     @Test
     fun csvParse() {
         val rows = SheetSession.parseCsv("a;\"b;c\";\"d\"\"e\"\n1;2;3\n", ';')

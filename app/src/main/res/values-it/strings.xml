@@ -96,7 +96,7 @@
     <string name="delete_sheet_body">Il suo contenuto verrà eliminato al salvataggio.</string>
     <string name="delete_sheet_q">Eliminare il foglio «%1$s»?</string>
     <string name="delete_slide">Elimina diapositiva</string>
-    <string name="delete_slide_body">Puoi annullare uscendo senza salvare.</string>
+    <string name="delete_slide_body">Puoi annullarlo con «Annulla».</string>
     <string name="delete_slide_q">Eliminare la diapositiva %1$d?</string>
     <string name="delete_to_trash_body">Andrà nel cestino. Potrai recuperarlo per %1$d giorni.</string>
     <string name="deleted_ago">Eliminato %1$s</string>
@@ -671,4 +671,7 @@
     <string name="protected_short">Protetti</string>
     <string name="preparing_pdf">Preparazione del PDF…</string>
     <string name="err_too_big">Il documento è troppo grande per la memoria di questo telefono. Prova con meno immagini.</string>
+    <string name="preparing_pdf_n">Preparazione del PDF… diapositiva %1$d di %2$d</string>
+    <string name="filter_empty">Nessun documento di questo tipo.</string>
+    <string name="folder_empty">Questa cartella è vuota.</string>
 </resources>

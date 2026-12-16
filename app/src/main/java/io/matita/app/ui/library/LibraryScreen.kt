@@ -214,7 +214,15 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            if (entries.isEmpty()) item { Empty(stringResource(if (screen.privateDocs) R.string.private_empty else R.string.library_empty)) }
+            if (entries.isEmpty()) item {
+                Empty(stringResource(when {
+                    query.isNotBlank() -> R.string.search_none
+                    family != null -> R.string.filter_empty
+                    screen.privateDocs -> R.string.private_empty
+                    screen.folder.isNotEmpty() -> R.string.folder_empty
+                    else -> R.string.library_empty
+                }))
+            }
             items(entries, key = { it.path }) { e ->
                 EntryRow(e,
                     onOpen = {
