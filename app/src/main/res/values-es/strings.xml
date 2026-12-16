@@ -669,4 +669,6 @@
     <string name="lock_needed_body">Para proteger documentos, el teléfono necesita un PIN, patrón, contraseña o huella. Sin eso, cualquiera que tenga el móvil podría abrirlos. Añádelo en los ajustes del teléfono y vuelve.</string>
     <string name="lock_needed_open">Abrir ajustes del teléfono</string>
     <string name="protected_short">Protegidos</string>
+    <string name="preparing_pdf">Preparando el PDF…</string>
+    <string name="err_too_big">El documento es demasiado grande para la memoria de este teléfono. Prueba con menos imágenes.</string>
 </resources>

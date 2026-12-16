@@ -38,6 +38,14 @@ class HeadingWeightSpan : MetricAffectingSpan() {
     override fun updateDrawState(p: TextPaint) { p.isFakeBoldText = true }
 }
 
+/** A picture in the text, with the identity of its content so a save removes exactly the one deleted. */
+class PictureSpan(d: android.graphics.drawable.Drawable, val id: Long) : android.text.style.ImageSpan(d, ALIGN_BOTTOM)
+
+/** Temporary mark on the current search result; never saved, never part of undo. */
+class FindMark(private val color: Int) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+    override fun updateDrawState(tp: TextPaint) { tp.bgColor = color }
+}
+
 /** Font family name from the file; carried through editing, not substituted. */
 class FontNameSpan(val name: String) : MetricAffectingSpan() {
     override fun updateMeasureState(p: TextPaint) {}
@@ -137,11 +145,24 @@ object RichText {
                 styleId = para?.styleId,
                 headingLevel = para?.heading ?: 0,
                 isList = para?.list ?: false,
+                pictureIds = pictureIds(text, start, end),
             )
             if (end >= text.length) break
             start = end + 1
         }
         return out
+    }
+
+    /** The identity of each picture in [start, end), or null if one cannot be identified. */
+    private fun pictureIds(text: Spanned, start: Int, end: Int): List<Long>? {
+        val ids = mutableListOf<Long>()
+        for (i in start until end) {
+            if (text[i] != io.matita.engine.word.WordSession.PICTURE) continue
+            val span = text.getSpans(i, i + 1, PictureSpan::class.java).firstOrNull { text.getSpanStart(it) == i } ?: return null
+            if (span.id < 0) return null
+            ids += span.id
+        }
+        return ids
     }
 
     fun paraAt(text: Spanned, start: Int, end: Int): ParaSpan? =

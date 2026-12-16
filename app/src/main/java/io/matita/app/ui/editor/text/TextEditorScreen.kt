@@ -30,6 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.outlined.FindReplace
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
@@ -86,6 +89,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -217,7 +221,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     suspend fun save(silent: Boolean): Boolean {
         val c = controller ?: return false
         val data = loaded ?: return false
-        val content = c.content(); val text = c.plainText()
+        val content = c.content(); val text = c.plainText(); val at = c.edits
         state = SaveState.SAVING
         return try {
             val warnings = mutex.withLock {
@@ -239,7 +243,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                     w
                 }
             }
-            c.markSaved(); state = SaveState.SAVED
+            // Typing that happened while the file was being written stays marked as unsaved.
+            c.markSaved(at); state = if (c.dirty.value) SaveState.DIRTY else SaveState.SAVED
             if (warnings.isNotEmpty()) vm.say(warningText(warnings)) else if (!silent) vm.say(ctx.getString(R.string.saved))
             true
         } catch (t: Throwable) {
@@ -289,14 +294,27 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val dictate = rememberDictation { text -> controller?.insertAtCursor(if (text.isNotEmpty()) "$text " else text) }
     val tick by (controller?.selectionTick ?: kotlinx.coroutines.flow.MutableStateFlow(0)).collectAsState()
 
+    var exporting by remember { mutableStateOf(false) }
     fun exportPdf(then: (java.io.File) -> Unit) = scope.launch {
         val c = controller ?: return@launch
-        val areas = c.areas(); val h = c.header?.text?.toString().orEmpty(); val f = c.footer?.text?.toString().orEmpty(); val pn = c.pageNumbers
-        val file = withContext(Dispatchers.IO) {
-            val dir = java.io.File(ctx.cacheDir, "share").apply { mkdirs() }
-            java.io.File(dir, withExtension(initialRef.name, "pdf")).also { out -> out.outputStream().use { PdfExport.write(areas, h, f, pn, it) } }
-        }
-        then(file)
+        if (exporting) return@launch
+        // Read the views here, on the main thread; lay out the pages in the background.
+        val areas = PdfExport.snapshot(c.areas()); val h = c.header?.text?.toString().orEmpty(); val f = c.footer?.text?.toString().orEmpty(); val pn = c.pageNumbers
+        val density = ctx.resources.displayMetrics.density
+        exporting = true
+        try {
+            val file = withContext(Dispatchers.IO) {
+                val dir = java.io.File(ctx.cacheDir, "share").apply { mkdirs() }
+                java.io.File(dir, withExtension(initialRef.name, "pdf")).also { out ->
+                    try { out.outputStream().use { PdfExport.write(areas, h, f, pn, it, density) } } catch (t: Throwable) { out.delete(); throw t }
+                }
+            }
+            then(file)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (t: Throwable) {
+            // Includes running out of memory on a huge document: say so instead of closing the app.
+            vm.say(if (t is OutOfMemoryError) ctx.getString(R.string.err_too_big) else friendlyError(ctx, t))
+        } finally { exporting = false }
     }
 
     Scaffold(
@@ -367,13 +385,17 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                     if (findOpen) FindBar(controller) { findOpen = false }
                     // Keyed: inserting a picture rebuilds the controller, and the new views must replace the old ones.
                     androidx.compose.runtime.key(controller) {
-                        AndroidView(factory = { controller.root.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } }, modifier = Modifier.fillMaxSize().imePadding())
+                        // With the format bar (which already sits above the keyboard) the document must not add the
+                        // keyboard's height again: that double gap hid the text being typed in landscape.
+                        AndroidView(factory = { controller.root.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } },
+                            modifier = (if (isTxt) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize()).clipToBounds())
                     }
                 }
             }
         }
     }
 
+    if (exporting) io.matita.app.ui.common.BusyOverlay(stringResource(R.string.preparing_pdf))
     askRecovery?.let { f ->
         AlertDialog(
             onDismissRequest = {},
@@ -488,27 +510,51 @@ private fun FindBar(c: TextEditorController, onClose: () -> Unit) {
     var q by remember { mutableStateOf("") }
     var r by remember { mutableStateOf("") }
     var matchCase by remember { mutableStateOf(false) }
+    var showReplace by remember { mutableStateOf(false) }
     var idx by remember { mutableIntStateOf(0) }
     var version by remember { mutableIntStateOf(0) }
+    var lastQuery by remember { mutableStateOf("" to false) }
     val ctx = LocalContext.current
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val matches = remember(q, matchCase, version) { c.findAll(q, matchCase) }
-    LaunchedEffect(matches) { idx = 0; matches.firstOrNull()?.let { c.select(it) } }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(matches) {
+        // A new search starts at the first result; after replacing one, stay where you were.
+        idx = if (lastQuery != (q to matchCase)) 0 else idx.coerceIn(0, (matches.size - 1).coerceAtLeast(0))
+        lastQuery = q to matchCase
+        matches.getOrNull(idx)?.let { c.select(it, focus = false) } ?: c.clearFindMark()
+    }
+    fun go(step: Int) { if (matches.isNotEmpty()) { idx = (idx + step + matches.size) % matches.size; c.select(matches[idx], focus = false) } }
+    fun close() {
+        // Leave the cursor on the result you were looking at, ready to edit it.
+        c.clearFindMark(); matches.getOrNull(idx)?.let { c.select(it, focus = true) }; onClose()
+    }
+    BackHandler { close() }
     Surface(tonalElevation = 2.dp) {
-        Column(Modifier.fillMaxWidth().padding(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(q, { q = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.find)) })
-                Text(if (matches.isEmpty()) "0" else "${idx + 1}/${matches.size}", Modifier.padding(horizontal = 6.dp))
-                IconButton(onClick = { if (matches.isNotEmpty()) { idx = (idx - 1 + matches.size) % matches.size; c.select(matches[idx]) } }) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.previous)) }
-                IconButton(onClick = { if (matches.isNotEmpty()) { idx = (idx + 1) % matches.size; c.select(matches[idx]) } }) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.next)) }
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
+                OutlinedTextField(q, { q = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true,
+                    placeholder = { Text(stringResource(R.string.find)) },
+                    trailingIcon = { if (q.isNotEmpty()) Text(if (matches.isEmpty()) "0" else "${idx + 1}/${matches.size}", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelLarge,
+                        color = if (matches.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { go(1) }))
+                IconButton(onClick = { go(-1) }, enabled = matches.size > 1) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.previous)) }
+                IconButton(onClick = { go(1) }, enabled = matches.size > 1) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.next)) }
+                IconButton(onClick = { showReplace = !showReplace }) {
+                    Icon(Icons.Outlined.FindReplace, stringResource(R.string.replace), tint = if (showReplace) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = { close() }) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(r, { r = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.replace_with)) })
-                TextButton(onClick = { matches.getOrNull(idx)?.let { c.replace(it, r); version++ } }, enabled = matches.isNotEmpty()) { Text(stringResource(R.string.replace)) }
-                TextButton(onClick = { val n = c.replaceAll(q, r, matchCase); version++; android.widget.Toast.makeText(ctx, ctx.getString(R.string.replaced_n, n), android.widget.Toast.LENGTH_SHORT).show() }, enabled = matches.isNotEmpty()) { Text(stringResource(R.string.replace_all)) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(matchCase, { matchCase = it }); Text(stringResource(R.string.match_case))
+            if (showReplace) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(r, { r = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(stringResource(R.string.replace_with)) })
+                    TextButton(onClick = { matches.getOrNull(idx)?.let { c.replace(it, r); version++ } }, enabled = matches.isNotEmpty()) { Text(stringResource(R.string.replace)) }
+                    TextButton(onClick = { val n = c.replaceAll(q, r, matchCase); version++; android.widget.Toast.makeText(ctx, ctx.getString(R.string.replaced_n, n), android.widget.Toast.LENGTH_SHORT).show() }, enabled = matches.isNotEmpty()) { Text(stringResource(R.string.replace_all)) }
+                }
+                Row(Modifier.heightIn(min = 48.dp).toggleable(matchCase, role = androidx.compose.ui.semantics.Role.Checkbox) { matchCase = it }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(matchCase, null); Text(stringResource(R.string.match_case))
+                }
             }
         }
     }

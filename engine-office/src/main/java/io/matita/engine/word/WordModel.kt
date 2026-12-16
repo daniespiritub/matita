@@ -36,6 +36,12 @@ data class WordParagraph(
     val isList: Boolean = false,
     /** True when the paragraph holds content the text editor cannot show (images, fields, links). */
     val hasObjects: Boolean = false,
+    /**
+     * Which pictures the paragraph keeps, in order: one [WordSession.pictureId] per
+     * U+FFFC. Lets a save remove exactly the picture the user deleted. null = unknown
+     * (then the last pictures are removed).
+     */
+    val pictureIds: List<Long>? = null,
 ) {
     val text: String get() = runs.joinToString("") { it.text }
 }

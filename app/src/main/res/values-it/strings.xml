@@ -669,4 +669,6 @@
     <string name="lock_needed_body">Per proteggere i documenti, il telefono deve avere un PIN, una sequenza, una password o l\'impronta. Senza, chiunque abbia il telefono potrebbe aprirli. Aggiungilo nelle impostazioni del telefono e torna qui.</string>
     <string name="lock_needed_open">Apri impostazioni del telefono</string>
     <string name="protected_short">Protetti</string>
+    <string name="preparing_pdf">Preparazione del PDF…</string>
+    <string name="err_too_big">Il documento è troppo grande per la memoria di questo telefono. Prova con meno immagini.</string>
 </resources>

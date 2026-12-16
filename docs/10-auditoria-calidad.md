@@ -54,13 +54,13 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 
 | | Grav. | Problema |
 |---|---|---|
-| | B | Buscar roba el foco: lo que escribes en «Buscar» acaba dentro del documento. |
-| | B | Negrita/cursiva sobre una selección mixta invierte cada trozo. |
-| | B | Lo escrito mientras se guarda se marca como guardado y se pierde. |
-| | B | Al borrar una imagen se elimina otra del mismo párrafo. |
-| | B | PDF con imágenes: tamaño en píxeles en vez de puntos; bucle infinito de páginas en pantallas grandes. |
-| | B | Exportar/imprimir/enviar PDF puede cerrar la app; sin progreso. |
-| | B | En horizontal, con el teclado abierto, el documento desaparece y no se ve lo que escribes (visto en el S21; doble hueco del teclado). |
+| ✅ | B | Buscar robaba el foco y lo escrito acababa en el documento. Ahora el resultado solo se marca y el teclado sigue en el buscador; al cerrar, el cursor queda en el resultado. Probado en el S21. |
+| ✅ | B | Negrita/cursiva sobre una selección mixta invertía cada trozo. Ahora, como Word: si falta en alguna parte, se aplica a toda. Test `TextEditorTest`. |
+| ✅ | B | Lo escrito mientras se guardaba se daba por guardado. Ahora sigue marcado como pendiente. Test `TextEditorTest`. |
+| ✅ | B | Al borrar una imagen se eliminaba otra del mismo párrafo. Ahora cada imagen se identifica por su contenido y el texto vuelve a su sitio entre imágenes. Test `EnginePocTest.deletesTheRightPicture`. |
+| ✅ | B | PDF con imágenes: tamaño en píxeles y bucle infinito de páginas. Ahora en puntos, ajustadas al ancho y nunca más altas que la página; «Convertir a PDF» también incluye las imágenes. Comprobado el PDF generado en el S21. |
+| ✅ | B | Exportar/imprimir/enviar PDF podía cerrar la app y no mostraba progreso. Ahora lee el documento en el hilo principal, muestra «Preparando el PDF…» y avisa si no hay memoria en vez de cerrarse. |
+| ✅ | B | En horizontal con el teclado, el documento desaparecía (doble hueco del teclado). Corregido, y al abrirse el teclado el documento se desplaza hasta la línea del cursor. Probado en el S21. |
 | | A | Formato, deshacer, dictado e imagen actúan sobre el cuerpo aunque estés en una tabla, encabezado o pie; la barra no refleja dónde está el cursor (visto en el S21). |
 | | A | Al editar una letra, todo el párrafo hereda el formato de la primera palabra (superíndices, estilos de carácter). |
 | | A | Notas al pie, comentarios y campos se mueven al editar el párrafo; los enlaces se pierden. |
@@ -72,7 +72,7 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | | A | Rendimiento con documentos largos (copias completas en cada pausa). |
 | | A | Acceso a vistas fuera del hilo principal. |
 | | M | Deshacer por zona, no global; deshacer hasta el estado guardado sigue marcando «Cambios sin guardar» y el cursor salta al principio (visto en el S21). |
-| | M | Buscar/reemplazar ignora tablas, encabezado y pie, y siempre vuelve a la primera coincidencia; la barra ocupa 3 filas. |
+| ⏳ | M | Buscar/reemplazar: ✅ ya no vuelve a la primera coincidencia al reemplazar; ✅ una sola fila (reemplazar se despliega), contador dentro del campo, Intro = siguiente. Pendiente: buscar en tablas, encabezado y pie. |
 | | M | Documento nuevo: el primer campo es «Encabezado». |
 | | M | Tablas: solo quitar la última fila, sin columnas, sin desplazamiento horizontal. |
 | | M | Editar encabezado o celda borra imágenes. |

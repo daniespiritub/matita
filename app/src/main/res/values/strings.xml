@@ -670,4 +670,6 @@
     <string name="lock_needed_body">To protect documents, your phone needs a PIN, pattern, password or fingerprint. Without one, anyone holding the phone could open them. Add it in the phone\'s settings, then come back.</string>
     <string name="lock_needed_open">Open phone settings</string>
     <string name="protected_short">Protected</string>
+    <string name="preparing_pdf">Preparing the PDF…</string>
+    <string name="err_too_big">The document is too big for this phone’s memory. Try with fewer pictures.</string>
 </resources>

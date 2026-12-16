@@ -325,6 +325,8 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             writeParagraphProps(p, after)
         }
         if (before.runs == after.runs) return // byte-identical runs: nothing to do
+        val ids = after.pictureIds
+        if (ids != null && before.text.contains(PICTURE)) { updateWithPictures(p, after, ids, warnings); return }
         // Pictures the user deleted in the editor (fewer object characters) are removed, last first.
         var toRemove = before.text.count { it == PICTURE } - after.text.count { it == PICTURE }
         var k = p.runs.size - 1
@@ -350,6 +352,55 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         }
         if (insertAt < 0) insertAt = p.runs.size
         writeRuns(p, after.runs, baseRPr, insertAt.coerceAtMost(p.runs.size))
+    }
+
+    /**
+     * A paragraph with pictures: removes exactly the pictures that are gone (matched by
+     * content, so the right one goes even when several share a paragraph) and puts each
+     * piece of text back between the pictures where the user typed it.
+     */
+    private fun updateWithPictures(p: XWPFParagraph, after: WordParagraph, ids: List<Long>, warnings: MutableMap<String, Int>) {
+        val wanted = ids.groupingBy { it }.eachCount().toMutableMap()
+        for (r in p.runs.toList()) {
+            val pics = r.embeddedPictures
+            if (pics.isEmpty()) continue
+            val keep = pics.count { pic ->
+                // A picture whose data cannot be read cannot be matched: keep it rather than guess.
+                val id = runCatching { pictureId(pic.pictureData.data) }.getOrNull() ?: return@count true
+                val left = wanted[id] ?: 0
+                if (left > 0) { wanted[id] = left - 1; true } else false
+            }
+            if (keep == 0) p.removeRun(p.runs.indexOf(r))
+        }
+        val hyperlinks = p.runs.count { it is XWPFHyperlinkRun }
+        val fields = p.runs.count { it is XWPFFieldRun }
+        if (hyperlinks > 0) warnings.merge("hyperlink_flattened", hyperlinks, Int::plus)
+        if (fields > 0) warnings.merge("field_flattened", fields, Int::plus)
+        val baseRPr = p.runs.firstOrNull { !isObjectRun(it) }?.ctr?.rPr?.copy() as CTRPr?
+        for (i in p.runs.indices.reversed()) if (!isObjectRun(p.runs[i])) p.removeRun(i)
+
+        // Text between the pictures: segment j goes right before the j-th remaining picture.
+        val segments = mutableListOf(mutableListOf<TextRun>())
+        for (run in after.runs) {
+            val buf = StringBuilder()
+            for (ch in run.text) {
+                if (ch == PICTURE) {
+                    if (buf.isNotEmpty()) { segments.last() += TextRun(buf.toString(), run.style); buf.clear() }
+                    segments += mutableListOf<TextRun>()
+                } else buf.append(ch)
+            }
+            if (buf.isNotEmpty()) segments.last() += TextRun(buf.toString(), run.style)
+        }
+        val pictureRuns = p.runs.filter { it.embeddedPictures.isNotEmpty() }
+        for (j in segments.indices.reversed()) {
+            if (segments[j].isEmpty()) continue
+            val pos = when {
+                j < pictureRuns.size -> p.runs.indexOf(pictureRuns[j])
+                pictureRuns.isNotEmpty() -> p.runs.indexOf(pictureRuns.last()) + 1
+                else -> p.runs.size
+            }
+            writeRuns(p, segments[j], baseRPr, pos.coerceIn(0, p.runs.size))
+        }
     }
 
     private fun writeParagraphProps(p: XWPFParagraph, m: WordParagraph) {
@@ -595,6 +646,9 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
 
         /** A picture inside a paragraph, as seen by the editor (Unicode OBJECT REPLACEMENT CHARACTER). */
         const val PICTURE = '\uFFFC'
+
+        /** Identity of a picture by its content (CRC-32 of its bytes), shared by the editor and the writer. */
+        fun pictureId(data: ByteArray): Long = java.util.zip.CRC32().apply { update(data) }.value
 
         private val HIGHLIGHTS = mapOf(
             "yellow" to 0xFFFF00, "green" to 0x00FF00, "cyan" to 0x00FFFF, "magenta" to 0xFF00FF,

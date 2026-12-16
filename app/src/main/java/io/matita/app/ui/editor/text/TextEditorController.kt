@@ -56,7 +56,7 @@ private class History(private val et: EditText, private val onChange: () -> Unit
     private val commit = Runnable { commitPending = false; record() }
     private val limit get() = if (et.length() > 200_000) 8 else 40
 
-    private fun snap() = SpannableStringBuilder(et.text) to et.selectionStart.coerceAtLeast(0)
+    private fun snap() = SpannableStringBuilder(et.text).also { sb -> sb.getSpans(0, sb.length, FindMark::class.java).forEach { sb.removeSpan(it) } } to et.selectionStart.coerceAtLeast(0)
 
     /** Called after every edit; typing is grouped into one step per pause. */
     fun touched() {
@@ -118,6 +118,8 @@ class TextEditorController(
     )
 
     val dirty = MutableStateFlow(false)
+    /** Grows with every change; a save only clears [dirty] if nothing changed while it was writing. */
+    @Volatile var edits = 0L; private set
     /** A destructive step waiting for the person's confirmation (shown by the screen). */
     val confirmRemoveRow = MutableStateFlow<(() -> Unit)?>(null)
     /** Bumped when the toolbar should re-read the current style. */
@@ -164,6 +166,25 @@ class TextEditorController(
             }
         }
         if (!plainOnly) footer = smallField(original.footer, labels.footer).also { paper.addView(it) }
+        // When the keyboard opens (or the phone turns) the visible area shrinks: keep the line
+        // being typed on screen, not just the top of its text area.
+        root.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) root.post { revealCursor() }
+        }
+    }
+
+    /** Scrolls just enough to show the cursor's line, with a little room around it. */
+    fun revealCursor() {
+        val et = focused?.takeIf { it.hasFocus() } ?: return
+        val l = et.layout ?: return
+        val line = l.getLineForOffset(et.selectionEnd.coerceIn(0, et.length()))
+        val y0 = paper.top + et.top + l.getLineTop(line)
+        val y1 = paper.top + et.top + l.getLineBottom(line)
+        val margin = (24 * dp).toInt()
+        when {
+            y1 > root.scrollY + root.height - margin -> root.scrollTo(0, y1 - root.height + margin)
+            y0 < root.scrollY + margin -> root.scrollTo(0, (y0 - margin).coerceAtLeast(0))
+        }
     }
 
     private fun textArea(b: WordBlock.Text): DocEditText {
@@ -213,8 +234,9 @@ class TextEditorController(
             var k = 0
             p.text.forEachIndexed { i, ch ->
                 if (ch == WordSession.PICTURE) {
-                    val d = pictureDrawable(pics.getOrNull(k++), maxW)
-                    sb.setSpan(ImageSpan(d, ImageSpan.ALIGN_BOTTOM), offset + i, offset + i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val bytes = pics.getOrNull(k++)
+                    val d = pictureDrawable(bytes, maxW)
+                    sb.setSpan(PictureSpan(d, bytes?.let { WordSession.pictureId(it) } ?: -1L), offset + i, offset + i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
             offset += p.text.length + 1
@@ -336,8 +358,9 @@ class TextEditorController(
         })
     }
 
-    private fun markDirty() { dirty.value = true }
-    fun markSaved() { dirty.value = false }
+    private fun markDirty() { edits++; dirty.value = true }
+    /** Clears the unsaved mark only if the document is still as it was when [at] was read. */
+    fun markSaved(at: Long = edits) { if (edits == at) dirty.value = false }
 
     fun setZoom(z: Float) {
         baseSp = 17f * z
@@ -410,7 +433,19 @@ class TextEditorController(
         h?.record(); markDirty(); selectionTick.value++
     }
 
-    fun toggle(t: RichText.Toggle) = charCommand { st ->
+    fun toggle(t: RichText.Toggle) {
+        val (et, s, e) = target() ?: return
+        if (s != e) {
+            // Mixed selection: if any part lacks the style, the whole selection gets it (as Word does).
+            val h = histories[et]
+            h?.record(); RichText.toggle(et.text, minOf(s, e), maxOf(s, e), t); h?.record()
+            markDirty(); selectionTick.value++
+            return
+        }
+        toggleAtCursor(t)
+    }
+
+    private fun toggleAtCursor(t: RichText.Toggle) = charCommand { st ->
         val on = when (t) { RichText.Toggle.BOLD -> st.bold; RichText.Toggle.ITALIC -> st.italic; RichText.Toggle.UNDERLINE -> st.underline; RichText.Toggle.STRIKE -> st.strike }
         when (t) {
             RichText.Toggle.BOLD -> st.copy(bold = !on)
@@ -466,12 +501,20 @@ class TextEditorController(
         return out
     }
 
-    fun select(m: Match) {
-        val et = textBlocks[m.block]
-        et.requestFocus()
-        et.setSelection(m.start, m.end)
+    /**
+     * Shows a search result. While the search field is being typed in ([focus] false) the
+     * result is only marked and scrolled to: the keyboard keeps writing in the search field.
+     */
+    fun select(m: Match, focus: Boolean = true) {
+        clearFindMark()
+        val et = textBlocks.getOrNull(m.block) ?: return
+        if (m.end > et.length()) return
+        if (focus) { et.requestFocus(); et.setSelection(m.start, m.end) }
+        else et.text.setSpan(FindMark(0xFFFFD54F.toInt()), m.start, m.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         et.post { et.layout?.let { l -> root.smoothScrollTo(0, (et.top + paper.top + l.getLineTop(l.getLineForOffset(m.start)) - 80 * dp).toInt().coerceAtLeast(0)) } }
     }
+
+    fun clearFindMark() = textBlocks.forEach { et -> et.text.getSpans(0, et.length(), FindMark::class.java).forEach { et.text.removeSpan(it) } }
 
     fun replace(m: Match, with: String) {
         val et = textBlocks[m.block]

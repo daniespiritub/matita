@@ -9,7 +9,8 @@ Dispositivo: Samsung Galaxy S21 (SM-G991B), Android 15. Todas las pruebas de int
 | `core` · `ModePolicyTest` (límites de edad, omitir, valores configurables) | JVM | 3/3 ✅ |
 | `core` · `BackupTest` (copia y restauración, sin duplicados, ZIP ajeno, rutas `../`, recientes separados por zona) | JVM | 3/3 ✅ |
 | `core` · `LibraryRepositoryTest` (nombres únicos, renombrar sigue en recientes, papelera y restaurar, búsqueda sin acentos, rutas `../` bloqueadas, recientes persistentes, *writer* que cierra el flujo) | JVM | 5/5 ✅ |
-| `engine-office` · `EnginePocTest` (DOCX/XLSX/PPTX reales: abrir, editar, guardar, reabrir; DOCX nuevo; CSV; **imágenes y filas de tabla** insertar/borrar; **listas por estilo** desactivar/reactivar con `numId 0`) | S21 | 7/7 ✅ |
+| `engine-office` · `EnginePocTest` (DOCX/XLSX/PPTX reales: abrir, editar, guardar, reabrir; DOCX nuevo; CSV; **imágenes y filas de tabla** insertar/borrar; **listas por estilo** desactivar/reactivar con `numId 0`; **borrar la imagen correcta** entre varias del mismo párrafo) | S21 | 8/8 ✅ |
+| `app` · `TextEditorTest` (negrita en selección mixta, cambios durante el guardado) | S21 | 2/2 ✅ |
 | `engine-ocr` · `OcrEngineTest` (texto de una imagen; PDF buscable A4 con capa de texto) | S21 | 2/2 ✅ |
 | `engine-pdf` · `PdfToolsTest` (unir, reordenar, girar, proteger AES-256, contraseña errónea, quitar contraseña, imágenes→PDF, extraer imágenes, firma, texto Unicode, resaltado, comentario, compresión de foto, posición de cada letra para resaltar por texto) | S21 | 4/4 ✅ |
 
@@ -65,6 +66,9 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 25. Recientes y favoritos se borraban al operar en la zona protegida (las dos bibliotecas escribían el mismo `recents.json`). Test de regresión.
 26. Documentos protegidos inaccesibles en los modos Sencillo y Equilibrado; papelera de protegidos invisible; sin bloqueo de pantalla no pasaba nada al proteger. Corregido y probado en vertical y horizontal.
 27. Los avisos (snackbar) salían debajo de la barra de navegación.
+
+28. Editor de textos: buscar escribía en el documento; negrita en selección mixta invertía trozos; lo tecleado durante el guardado se daba por guardado; borrar una imagen quitaba otra; PDF con imágenes gigantes y páginas sin fin (cierre por memoria); en horizontal el teclado tapaba el documento. Todo corregido. Tests: `TextEditorTest` (app, en el S21) y `EnginePocTest.deletesTheRightPicture`; PDF generado comprobado con pypdf y renderizado.
+29. Los tests instrumentados de la app desinstalaban la app al terminar (se borraban los documentos de prueba). `gradle.properties` lo impide ahora; comprobado.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

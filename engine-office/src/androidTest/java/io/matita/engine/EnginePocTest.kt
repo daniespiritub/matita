@@ -214,6 +214,47 @@ class EnginePocTest {
         r2.close()
     }
 
+    /** Regression: deleting the first of two pictures in a paragraph removed the second one. */
+    @Test
+    fun deletesTheRightPicture() {
+        fun png(color: Int) = ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+                .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        val red = png(android.graphics.Color.RED); val blue = png(android.graphics.Color.BLUE)
+        val src = ByteArrayOutputStream().also { out ->
+            org.apache.poi.xwpf.usermodel.XWPFDocument().use { d ->
+                val p = d.createParagraph()
+                p.createRun().setText("A")
+                p.createRun().addPicture(ByteArrayInputStream(red), org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_PNG, "r.png", 100000, 100000)
+                p.createRun().setText("B")
+                p.createRun().addPicture(ByteArrayInputStream(blue), org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_PNG, "b.png", 100000, 100000)
+                p.createRun().setText("C")
+                d.write(out)
+            }
+        }.toByteArray()
+        val pic = WordSession.PICTURE
+        val edited = WordSession.open(ByteArrayInputStream(src)).use { s ->
+            val c = s.read()
+            val para = c.blocks.filterIsInstance<WordBlock.Text>().first().paragraphs.first()
+            assertEquals("A${pic}B${pic}C", para.text)
+            // The editor deletes the red picture and types after the blue one.
+            val after = para.copy(runs = listOf(TextRun("AB$pic", RunStyle()), TextRun("C!", RunStyle())), pictureIds = listOf(WordSession.pictureId(blue)))
+            s.apply(c.copy(blocks = listOf(WordBlock.Text(listOf(after)))))
+            // A second save in the same session keeps working on the new state.
+            s.apply(s.read())
+            ByteArrayOutputStream().also { s.save(it) }.toByteArray()
+        }
+        WordSession.open(ByteArrayInputStream(edited)).use { s ->
+            val c = s.read()
+            val para = c.blocks.filterIsInstance<WordBlock.Text>().first().paragraphs.first()
+            assertEquals("AB${pic}C!", para.text)
+            val kept = c.pictures.values.single()
+            assertEquals(1, kept.size)
+            assertTrue("the blue picture must remain", kept.single().contentEquals(blue))
+        }
+    }
+
     /** Lists that come from the paragraph style (Word's "List Bullet") are seen as lists and can be switched off and on. */
     @Test
     fun docxStyleLists() {
