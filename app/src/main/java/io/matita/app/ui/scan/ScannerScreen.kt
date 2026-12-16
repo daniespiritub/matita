@@ -79,6 +79,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -105,6 +107,25 @@ import java.util.concurrent.Executors
 
 private enum class Stage { CAMERA, CROP, FILTER, DONE }
 
+/**
+ * A scanned page: the full image as a JPEG file in the draft folder (so many pages never
+ * fill the memory, and a closed app does not lose them) and a small picture for the list.
+ */
+private class ScanPage(val file: java.io.File, val thumb: Bitmap)
+
+private fun thumbOf(b: Bitmap): Bitmap {
+    val s = 360f / maxOf(b.width, b.height)
+    return if (s >= 1f) b.copy(Bitmap.Config.ARGB_8888, false) else Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), (b.height * s).toInt().coerceAtLeast(1), true)
+}
+
+private fun readThumb(f: java.io.File): Bitmap? {
+    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(f.path, o)
+    var sample = 1
+    while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 360) sample *= 2
+    return android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
 /** Multi-page document scanner. Everything runs on the phone; images never leave it. */
 @Composable
 fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
@@ -120,10 +141,38 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
     var cropped by remember { mutableStateOf<Bitmap?>(null) }
     var filter by remember { mutableStateOf(ScanFilter.ENHANCED) }
     var filtered by remember { mutableStateOf<Bitmap?>(null) }
-    val pages = remember { mutableStateListOf<Bitmap>() }
+    val pages = remember { mutableStateListOf<ScanPage>() }
     var busy by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<DocRef?>(null) }
     var recognise by remember { mutableStateOf(true) }
+    val draftDir = remember { java.io.File(ctx.filesDir, "scan-draft").apply { mkdirs() } }
+    var askResume by remember { mutableStateOf<List<java.io.File>?>(null) }
+    var askLeave by remember { mutableStateOf(false) }
+
+    // Pages left from a scan that was interrupted (app closed, phone restarted…): offer them back.
+    LaunchedEffect(Unit) {
+        val left = withContext(Dispatchers.IO) { draftDir.listFiles { f -> f.name.endsWith(".jpg") }?.sortedBy { it.name }.orEmpty() }
+        if (left.isNotEmpty() && pages.isEmpty()) askResume = left
+    }
+
+    /** Keeps a finished page as a JPEG in the draft folder; only a small picture stays in memory. */
+    fun keepPage(b: Bitmap, then: () -> Unit) {
+        busy = ctx.getString(R.string.working)
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val f = java.io.File(draftDir, "p${System.currentTimeMillis()}.jpg")
+                    f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    ScanPage(f, thumbOf(b))
+                }
+            }.onSuccess { pages.add(it); shot = null; cropped = null; filtered = null; then() }
+                .onFailure { vm.say(friendlyError(ctx, it)) }
+            busy = null
+        }
+    }
+    fun discardDraft() { pages.clear(); scope.launch(Dispatchers.IO) { draftDir.listFiles()?.forEach { it.delete() } } }
+    /** Leaving with pages not yet saved asks first; nothing scanned is lost silently. */
+    fun leave() { if (result == null && pages.isNotEmpty()) askLeave = true else vm.back() }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -134,8 +183,9 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
     }
 
     BackHandler(enabled = stage == Stage.CROP || stage == Stage.FILTER) { stage = Stage.CAMERA }
+    BackHandler(enabled = (stage == Stage.CAMERA || stage == Stage.DONE) && result == null && pages.isNotEmpty()) { askLeave = true }
 
-    Scaffold(topBar = { MatitaTopBar(stringResource(R.string.tool_scan), onBack = { vm.back() }) }) { pad ->
+    Scaffold(topBar = { MatitaTopBar(stringResource(R.string.tool_scan), onBack = { leave() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             when (stage) {
                 Stage.CAMERA -> {
@@ -186,8 +236,8 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                         } }) { Icon(Icons.AutoMirrored.Outlined.RotateRight, stringResource(R.string.rotate)) }
                     }
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { pages.add(f); stage = Stage.CAMERA }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.add_another_page)) }
-                        Button(onClick = { pages.add(f); stage = Stage.DONE }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.finish)) }
+                        OutlinedButton(onClick = { keepPage(f) { stage = Stage.CAMERA } }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.add_another_page)) }
+                        Button(onClick = { keepPage(f) { stage = Stage.DONE } }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.finish)) }
                     }
                 }
                 Stage.DONE -> {
@@ -195,10 +245,10 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                     if (r == null) Column(Modifier.fillMaxSize().padding(16.dp)) {
                         Text(stringResource(R.string.scan_pages_n, pages.size), style = MaterialTheme.typography.titleLarge)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 12.dp)) {
-                            itemsIndexed(pages) { i, p ->
+                            itemsIndexed(pages, key = { _, p -> p.file.name }) { i, p ->
                                 Box {
-                                    Image(p.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.size(110.dp, 150.dp).background(Color.White))
-                                    IconButton(onClick = { pages.removeAt(i) }, Modifier.align(Alignment.TopEnd).background(Color(0x88000000), CircleShape).size(36.dp)) {
+                                    Image(p.thumb.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.size(110.dp, 150.dp).background(Color.White))
+                                    IconButton(onClick = { pages.removeAt(i); p.file.delete() }, Modifier.align(Alignment.TopEnd).background(Color(0x88000000), CircleShape).size(36.dp)) {
                                         Icon(Icons.Outlined.Close, stringResource(R.string.remove), tint = Color.White)
                                     }
                                 }
@@ -218,24 +268,23 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                             scope.launch {
                                 if (recognise) busy = ctx.getString(R.string.ocr_working)
                                 runCatching {
+                                    val files = pages.map { it.file }
                                     withContext(Dispatchers.IO) {
-                                        val jpgs = pages.map { p -> ByteArrayOutputStream().also { p.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray() }
                                         val name = ctx.getString(R.string.scan_name) + " " + SimpleDateFormat("d MMM yyyy HH.mm", Locale.getDefault()).format(Date()) + ".pdf"
                                         // With recognition: Tesseract writes the page images plus an invisible,
                                         // searchable text layer. Any OCR failure falls back to an image-only PDF.
                                         val searchable = if (!recognise) null else runCatching {
                                             val dir = java.io.File(ctx.cacheDir, "tmp/scan-${System.nanoTime()}").apply { mkdirs() }
                                             try {
-                                                val files = jpgs.mapIndexed { i, b -> java.io.File(dir, "p$i.jpg").also { it.writeBytes(b) } }
                                                 val pdf = java.io.File(dir, "scan.pdf")
                                                 io.matita.ocr.OcrEngine.open(ctx).use { it.searchablePdf(files, pdf, name) }
                                                 vm.library.createFile("", name) { out -> pdf.inputStream().use { it.copyTo(out) } }
                                             } finally { dir.deleteRecursively() }
                                         }.getOrNull()
-                                        val e = searchable ?: vm.library.createFile("", name) { out -> PdfTools.imagesToPdf(jpgs.map { b -> { ByteArrayInputStream(b) } }, true, 0.88f, out) }
+                                        val e = searchable ?: vm.library.createFile("", name) { out -> PdfTools.imagesToPdf(files.map { f -> { f.inputStream() } }, true, 0.88f, out) }
                                         DocRef(e.uri, e.name, DocFormat.PDF.mime)
                                     }
-                                }.onSuccess { result = it; vm.library.recordOpened(it.uri, it.name, it.mime) }.onFailure { vm.say(friendlyError(ctx, it)) }
+                                }.onSuccess { result = it; vm.library.recordOpened(it.uri, it.name, it.mime); discardDraft() }.onFailure { vm.say(friendlyError(ctx, it)) }
                                 busy = null
                             }
                         }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 8.dp)) { Text(stringResource(R.string.save_as_pdf)) }
@@ -253,6 +302,35 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
         }
     }
     busy?.let { BusyOverlay(it) }
+    askResume?.let { files ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.scan_resume_title)) },
+            text = { Text(pluralStringResource(R.plurals.scan_resume_body, files.size, files.size)) },
+            confirmButton = {
+                Button(onClick = {
+                    askResume = null
+                    scope.launch {
+                        val restored = withContext(Dispatchers.IO) { files.mapNotNull { f -> readThumb(f)?.let { ScanPage(f, it) } } }
+                        pages.addAll(restored); stage = Stage.DONE
+                    }
+                }) { Text(stringResource(R.string.scan_resume)) }
+            },
+            dismissButton = { TextButton(onClick = { askResume = null; discardDraft() }) { Text(stringResource(R.string.discard)) } },
+        )
+    }
+    if (askLeave) AlertDialog(
+        onDismissRequest = { askLeave = false },
+        title = { Text(stringResource(R.string.scan_leave_title)) },
+        text = { Text(pluralStringResource(R.plurals.scan_leave_body, pages.size, pages.size)) },
+        confirmButton = { Button(onClick = { askLeave = false; stage = Stage.DONE }) { Text(stringResource(R.string.save_as_pdf)) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { askLeave = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { askLeave = false; discardDraft(); vm.back() }) { Text(stringResource(R.string.discard)) }
+            }
+        },
+    )
 }
 
 @Composable

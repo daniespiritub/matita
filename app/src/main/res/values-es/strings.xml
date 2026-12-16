@@ -676,4 +676,15 @@
     <string name="folder_empty">Esta carpeta está vacía.</string>
     <string name="pdf_password_for">«%1$s» tiene contraseña. Escríbela para incluirlo.</string>
     <string name="compress_no_gain">Este PDF ya está todo lo reducido que puede estar sin perder calidad (%1$s). No se ha creado ninguna copia.</string>
+    <string name="scan_resume_title">¿Continuar el último escaneo?</string>
+    <string name="scan_leave_title">¿Salir sin guardar?</string>
+    <string name="scan_resume">Continuar</string>
+    <plurals name="scan_resume_body">
+        <item quantity="one">Tienes %1$d página escaneada que aún no se ha guardado.</item>
+        <item quantity="other">Tienes %1$d páginas escaneadas que aún no se han guardado.</item>
+    </plurals>
+    <plurals name="scan_leave_body">
+        <item quantity="one">Tienes %1$d página escaneada. Si la descartas, se pierde.</item>
+        <item quantity="other">Tienes %1$d páginas escaneadas. Si las descartas, se pierden.</item>
+    </plurals>
 </resources>

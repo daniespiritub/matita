@@ -677,4 +677,15 @@
     <string name="folder_empty">This folder is empty.</string>
     <string name="pdf_password_for">“%1$s” has a password. Type it to include it.</string>
     <string name="compress_no_gain">This PDF is already as small as it can be without losing quality (%1$s). No copy was made.</string>
+    <string name="scan_resume_title">Continue the last scan?</string>
+    <string name="scan_leave_title">Back without saving?</string>
+    <string name="scan_resume">Continue</string>
+    <plurals name="scan_resume_body">
+        <item quantity="one">You have %1$d scanned page that was not saved yet.</item>
+        <item quantity="other">You have %1$d scanned pages that were not saved yet.</item>
+    </plurals>
+    <plurals name="scan_leave_body">
+        <item quantity="one">You have %1$d scanned page. If you discard it, it is lost.</item>
+        <item quantity="other">You have %1$d scanned pages. If you discard them, they are lost.</item>
+    </plurals>
 </resources>

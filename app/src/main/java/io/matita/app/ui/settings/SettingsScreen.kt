@@ -252,6 +252,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 app.library.wipe(); app.privateLibrary.wipe()
                 app.filesDir.resolve("signatures").deleteRecursively()
                 app.filesDir.resolve("recovery").deleteRecursively()
+                app.filesDir.resolve("scan-draft").deleteRecursively()
                 app.cacheDir.deleteRecursively()
                 repo.clearAll() // returns to the welcome screen
                 vm.home()

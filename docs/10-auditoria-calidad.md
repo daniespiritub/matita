@@ -173,8 +173,8 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 
 | | Grav. | Problema |
 |---|---|---|
-| | B | Salir del escáner pierde todas las páginas sin aviso. |
-| | B | Varias páginas escaneadas agotan la memoria y cierran la app. |
+| ✅ | B | Salir del escáner perdía todas las páginas sin aviso. Ahora pregunta (Guardar como PDF / Cancelar / Descartar) y, si la app se cierra a mitad, al volver ofrece continuar el escaneo. Probado en el S21. |
+| ✅ | B | Varias páginas agotaban la memoria (~20 MB cada una). Ahora cada página se guarda como JPEG en un borrador y en memoria solo queda una miniatura. Probado: PDF de 2 páginas con texto reconocido. |
 | | A | Permiso de cámara denegado para siempre: el botón no hace nada. |
 | | A | Sin flash, sin nombre al guardar, sin reordenar ni recortar de nuevo. |
 | | A | Demasiados toques por página (sin ráfaga). |

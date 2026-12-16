@@ -74,6 +74,8 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 
 31. PDF: memoria agotada con zoom (páginas de 51 MB, 8 en caché); Organizar se cerraba con un PDF dañado; bucles de contraseña al quitarla y al unir; comprimir agrandaba archivos y emborronaba logotipos; se podía sobrescribir un archivo ajeno con nombre «(anotado)». Todo corregido. Tests: `mergeWithPasswords`, `copyTags`, `compressKeepsLogos`. Comprimir sin ganancia probado en el S21.
 
+32. Escáner: salir perdía las páginas sin preguntar y varias páginas agotaban la memoria. Ahora cada página va a un borrador en disco (JPEG + miniatura), se pregunta al salir y se ofrece continuar un escaneo interrumpido. Probado en el S21 (continuar 2 páginas, aviso al salir, PDF buscable creado y borrador vaciado).
+
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 
 - **Escáner con la cámara sobre papel real** (compila y la pantalla de permisos funciona, pero la detección de bordes y la captura automática no se han validado con documentos físicos).
