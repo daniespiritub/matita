@@ -16,7 +16,7 @@ sealed interface Screen {
     data class Trash(val privateDocs: Boolean = false) : Screen
     data object Settings : Screen
     data object About : Screen
-    data class Editor(val ref: DocRef, val readOnlyHint: Boolean = false) : Screen
+    data class Editor(val ref: DocRef, val readOnlyHint: Boolean = false, val page: Int = 0) : Screen
     data class PdfTool(val kind: PdfToolKind, val refs: List<DocRef> = emptyList()) : Screen
     data class Sign(val ref: DocRef, val guided: Boolean = false) : Screen
     data class Scanner(val sendAfter: Boolean = false) : Screen

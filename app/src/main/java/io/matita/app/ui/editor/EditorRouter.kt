@@ -46,7 +46,7 @@ import io.matita.engine.format.DocFormat
 
 /** Detects the real format of a document and opens the matching editor. */
 @Composable
-fun EditorRouter(vm: AppViewModel, ref: DocRef) {
+fun EditorRouter(vm: AppViewModel, ref: DocRef, page: Int = 0) {
     var format by remember(ref) { mutableStateOf<DocFormat?>(null) }
     var error by remember(ref) { mutableStateOf<Throwable?>(null) }
     LaunchedEffect(ref) { runCatching { vm.io.detect(ref) }.onSuccess { format = it }.onFailure { error = it } }
@@ -57,7 +57,7 @@ fun EditorRouter(vm: AppViewModel, ref: DocRef) {
             DocFormat.DOCX, DocFormat.DOC, DocFormat.TXT -> TextEditorScreen(vm, ref, f)
             DocFormat.XLSX, DocFormat.XLS, DocFormat.CSV -> SheetEditorScreen(vm, ref, f)
             DocFormat.PPTX -> SlidesEditorScreen(vm, ref)
-            DocFormat.PDF -> PdfViewerScreen(vm, ref)
+            DocFormat.PDF -> PdfViewerScreen(vm, ref, page)
             DocFormat.JPEG, DocFormat.PNG -> ImageScreen(vm, ref)
             DocFormat.ODT, DocFormat.ODS, DocFormat.ODP, DocFormat.RTF, DocFormat.PPT ->
                 Unsupported(vm, ref, stringResource(R.string.unsupported_format, f.extension.uppercase()), canShare = true)

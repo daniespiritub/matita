@@ -34,6 +34,10 @@ class PdfDoc private constructor(
     private val marks: List<List<PdfMark>> = emptyList(),
     /** Reads the text characters of a page (with their boxes) on demand. */
     private val loadGlyphs: (Int) -> List<PdfGlyph> = { emptyList() },
+    /** Links per page (web addresses and jumps inside the document). */
+    private val links: List<List<io.matita.pdf.PdfLink>> = emptyList(),
+    /** The document's table of contents, if it has one. */
+    val outline: List<io.matita.pdf.OutlineItem> = emptyList(),
 ) : Closeable {
     private val renderer = PdfRenderer(pfd)
     val pageCount: Int get() = renderer.pageCount
@@ -99,6 +103,24 @@ class PdfDoc private constructor(
         }
     }
 
+    /** The link under a point of the displayed page (fractions 0–1), if any. */
+    fun linkAt(page: Int, u: Float, v: Float): io.matita.pdf.PdfLink? {
+        // The link that really contains the point wins; otherwise the closest one within a finger's width.
+        val all = links.getOrNull(page).orEmpty().map { it to displayBox(page, it.rect) }
+        all.firstOrNull { (_, f) -> u in f.left..f.right && v in f.top..f.bottom }?.let { return it.first }
+        return all.map { (l, f) -> l to maxOf(f.left - u, 0f, u - f.right) + maxOf(f.top - v, 0f, v - f.bottom) }
+            .filter { it.second < 0.012f }.minByOrNull { it.second }?.first
+    }
+
+    /** The sticky note under a point, if any. */
+    fun noteAt(page: Int, u: Float, v: Float): PdfMark? =
+        marks.getOrNull(page).orEmpty().filter { it.kind == PdfMark.Kind.NOTE }.firstOrNull { m ->
+            m.rects.any { r -> displayBox(page, r).let { f -> u in f.left - 0.03f..f.right + 0.03f && v in f.top - 0.03f..f.bottom + 0.03f } }
+        }
+
+    /** Every annotation with text (comments, notes on highlights), for the comments list. */
+    fun comments(): List<Pair<Int, PdfMark>> = marks.flatMapIndexed { p, list -> list.filter { !it.text.isNullOrBlank() }.map { p to it } }
+
     /** Saved highlights of a page, in PDF user space. */
     fun highlights(page: Int): List<PdfMark> = marks.getOrNull(page).orEmpty().filter { it.kind == PdfMark.Kind.HIGHLIGHT }
 
@@ -124,6 +146,71 @@ class PdfDoc private constructor(
      * per line. Null when the page has no text there (scans, images): the
      * caller then falls back to a plain rectangle.
      */
+    /** The text a selection covers (words separated by spaces, lines by line breaks). */
+    fun selectedText(page: Int, u1: Float, v1: Float, u2: Float, v2: Float): String? {
+        val t = texts[page]?.takeIf { it.glyphs.isNotEmpty() } ?: return null
+        val r = glyphRange(t, u1, v1, u2, v2) ?: return null
+        val g = t.glyphs
+        val sb = StringBuilder()
+        for (k in r) {
+            if (k > r.first) sb.append(if (g[k].line != g[k - 1].line) "\n" else if (g[k].word != g[k - 1].word) " " else "")
+            sb.append(g[k].text)
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Where [query] appears on a page (accents and capitals ignored), one list of
+     * line rectangles per occurrence. Needs [loadText] first.
+     */
+    fun find(page: Int, query: String): List<List<PdfRect>> {
+        val t = texts[page]?.takeIf { it.glyphs.isNotEmpty() } ?: return emptyList()
+        val q = fold(query).replace(Regex("\\s+"), " ").trim()
+        if (q.isEmpty()) return emptyList()
+        // The page as one string (a space between words), remembering which glyph each character came from.
+        val sb = StringBuilder(); val owner = ArrayList<Int>()
+        t.glyphs.forEachIndexed { k, gl ->
+            if (k > 0 && (gl.word != t.glyphs[k - 1].word || gl.line != t.glyphs[k - 1].line)) { sb.append(' '); owner.add(k) }
+            val f = fold(gl.text)
+            sb.append(f); repeat(f.length) { owner.add(k) }
+        }
+        val text = sb.toString()
+        val out = mutableListOf<List<PdfRect>>()
+        var at = text.indexOf(q)
+        while (at >= 0) {
+            val ks = (at until at + q.length).map { owner[it] }.distinct()
+            out += ks.map { t.glyphs[it] }.groupBy { it.line }.values.map { line ->
+                val x1 = line.minOf { it.rect.x }; val y1 = line.minOf { it.rect.y }
+                PdfRect(x1, y1, line.maxOf { it.rect.x + it.rect.w } - x1, line.maxOf { it.rect.y + it.rect.h } - y1)
+            }
+            at = text.indexOf(q, at + q.length)
+        }
+        return out
+    }
+
+    private fun fold(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
+
+    private fun glyphRange(t: PageText, u1: Float, v1: Float, u2: Float, v2: Float): IntRange? {
+        fun nearest(u: Float, v: Float): Pair<Int, Float> {
+            var best = -1; var bestD = Float.MAX_VALUE
+            t.boxes.forEachIndexed { k, b ->
+                val dx = maxOf(b.left - u, 0f, u - b.right)
+                val dy = maxOf(b.top - v, 0f, v - b.bottom)
+                val d = dx * dx + 4 * dy * dy
+                if (d < bestD) { bestD = d; best = k }
+            }
+            return best to kotlin.math.sqrt(bestD)
+        }
+        val (a, da) = nearest(u1, v1)
+        if (a < 0 || da > 0.05f) return null
+        val (b, _) = nearest(u2, v2)
+        var lo = minOf(a, b); var hi = maxOf(a, b)
+        val g = t.glyphs
+        while (lo > 0 && g[lo - 1].word == g[lo].word) lo--
+        while (hi < g.size - 1 && g[hi + 1].word == g[hi].word) hi++
+        return lo..hi
+    }
+
     fun textSelection(page: Int, u1: Float, v1: Float, u2: Float, v2: Float): List<PdfRect>? {
         val t = texts[page]?.takeIf { it.glyphs.isNotEmpty() } ?: return null
         fun nearest(u: Float, v: Float): Pair<Int, Float> {
@@ -136,14 +223,9 @@ class PdfDoc private constructor(
             }
             return best to kotlin.math.sqrt(bestD)
         }
-        val (a, da) = nearest(u1, v1)
-        if (a < 0 || da > 0.05f) return null // started away from any text
-        val (b, _) = nearest(u2, v2)
-        var lo = minOf(a, b); var hi = maxOf(a, b)
+        val r = glyphRange(t, u1, v1, u2, v2) ?: return null // started away from any text
         val g = t.glyphs
-        while (lo > 0 && g[lo - 1].word == g[lo].word) lo--
-        while (hi < g.size - 1 && g[hi + 1].word == g[hi].word) hi++
-        return g.subList(lo, hi + 1).groupBy { it.line }.values.map { line ->
+        return g.subList(r.first, r.last + 1).groupBy { it.line }.values.map { line ->
             val x1 = line.minOf { it.rect.x }; val y1 = line.minOf { it.rect.y }
             val x2 = line.maxOf { it.rect.x + it.rect.w }; val y2 = line.maxOf { it.rect.y + it.rect.h }
             PdfRect(x1, y1, x2 - x1, y2 - y1)
@@ -188,28 +270,34 @@ class PdfDoc private constructor(
         /** @throws NeedsPasswordException when the file is encrypted and no (or a wrong) password is given. */
         fun open(io: DocumentIO, ref: DocRef, password: String?): PdfDoc {
             var marks: List<List<PdfMark>> = emptyList()
+            var links: List<List<io.matita.pdf.PdfLink>> = emptyList()
+            var outline: List<io.matita.pdf.OutlineItem> = emptyList()
+            var encrypted = false
             val glyphs: (Int) -> List<PdfGlyph> = { page -> PdfTools.glyphs(io.open(ref), password, page) }
+            // The file is read once for everything the viewer needs (big PDFs used to be parsed several times).
             val geometry = runCatching {
                 PdfTools.load(io.open(ref), password).use { d ->
+                    encrypted = d.isEncrypted
                     marks = d.pages.map { PdfTools.marks(it) }
+                    links = d.pages.map { runCatching { PdfTools.links(d, it) }.getOrDefault(emptyList()) }
+                    outline = PdfTools.outline(d)
                     d.pages.map { p -> val b = p.cropBox; PageGeom(b.lowerLeftX, b.lowerLeftY, b.width, b.height, p.rotation) }
                 }
             }.getOrElse { if (it is io.matita.pdf.WrongPasswordException) throw NeedsPasswordException() else throw it }
-            val encrypted = runCatching { PdfTools.isEncrypted(io.open(ref)) }.getOrDefault(false)
             if (encrypted) {
                 val tmp = io.tempFile("pdf")
                 tmp.outputStream().use { out -> PdfTools.unlock(io.open(ref), password ?: "", out) }
-                return PdfDoc(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY), tmp, geometry, marks, glyphs)
+                return PdfDoc(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY), tmp, geometry, marks, glyphs, links, outline)
             }
             val file = io.fileOf(ref)
             val pfd = if (file != null) ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             else runCatching { io.contextResolver().openFileDescriptor(Uri.parse(ref.uri), "r") }.getOrNull()
             // Some providers give non-seekable streams: fall back to a private copy.
-            if (pfd != null && runCatching { android.system.Os.lseek(pfd.fileDescriptor, 0, android.system.OsConstants.SEEK_SET) }.isSuccess) return PdfDoc(pfd, null, geometry, marks, glyphs)
+            if (pfd != null && runCatching { android.system.Os.lseek(pfd.fileDescriptor, 0, android.system.OsConstants.SEEK_SET) }.isSuccess) return PdfDoc(pfd, null, geometry, marks, glyphs, links, outline)
             pfd?.close()
             val tmp = io.tempFile("pdf")
             io.open(ref).use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            return PdfDoc(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY), tmp, geometry, marks, glyphs)
+            return PdfDoc(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY), tmp, geometry, marks, glyphs, links, outline)
         }
     }
 }

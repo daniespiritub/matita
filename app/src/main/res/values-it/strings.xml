@@ -767,4 +767,17 @@
     <string name="sheet_options">Opzioni del foglio</string>
     <string name="nf_currency">Valuta</string>
     <string name="chart_pie_first">La torta mostra solo la prima serie (%1$s).</string>
+    <string name="go_to_page">Vai alla pagina</string>
+    <string name="pages_overview">Tutte le pagine</string>
+    <string name="pdf_outline">Indice</string>
+    <string name="pdf_comments">Commenti</string>
+    <string name="page_number_of">Pagina (1–%1$d)</string>
+    <string name="page_number_bad">Scrivi una pagina da 1 a %1$d</string>
+    <string name="open_link_q">Aprire questo link?</string>
+    <string name="note_empty">(nota vuota)</string>
+    <string name="mark_highlight">Evidenzia</string>
+    <string name="mark_underline">Sottolinea</string>
+    <string name="mark_strike">Barra</string>
+    <string name="color_black">Nero</string>
+    <string name="color_red">Rosso</string>
 </resources>

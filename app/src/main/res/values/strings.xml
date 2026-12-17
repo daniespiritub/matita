@@ -768,4 +768,17 @@
     <string name="sheet_options">Sheet options</string>
     <string name="nf_currency">Currency</string>
     <string name="chart_pie_first">The pie shows only the first series (%1$s).</string>
+    <string name="go_to_page">Go to page</string>
+    <string name="pages_overview">All pages</string>
+    <string name="pdf_outline">Contents</string>
+    <string name="pdf_comments">Comments</string>
+    <string name="page_number_of">Page (1–%1$d)</string>
+    <string name="page_number_bad">Type a page from 1 to %1$d</string>
+    <string name="open_link_q">Open this link?</string>
+    <string name="note_empty">(empty note)</string>
+    <string name="mark_highlight">Marker</string>
+    <string name="mark_underline">Underline</string>
+    <string name="mark_strike">Strike through</string>
+    <string name="color_black">Black</string>
+    <string name="color_red">Red</string>
 </resources>

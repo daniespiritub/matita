@@ -42,18 +42,28 @@ data class PdfRect(val x: Float, val y: Float, val w: Float, val h: Float)
 
 /** An annotation the viewer draws over the page: a highlight or a sticky note. */
 /** [index] is the annotation's position in the page's annotation list (used to remove it). */
-data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val text: String?, val index: Int = -1) {
+data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val text: String?, val index: Int = -1, val style: MarkStyle = MarkStyle.HIGHLIGHT) {
     enum class Kind { HIGHLIGHT, NOTE }
 }
 
+/** How marked text looks: a marker over it, a line under it, or a line through it. */
+enum class MarkStyle { HIGHLIGHT, UNDERLINE, STRIKE }
+
 /** A highlight to add: one rectangle per line, in PDF user space, with its colour (0xRRGGBB). */
-data class PdfHighlight(val page: Int, val rects: List<PdfRect>, val rgb: Int)
+data class PdfHighlight(val page: Int, val rects: List<PdfRect>, val rgb: Int, val style: MarkStyle = MarkStyle.HIGHLIGHT)
+
+/** A link on a page: to a web address or to another page of the document. */
+data class PdfLink(val rect: PdfRect, val uri: String?, val page: Int?)
+
+/** An entry of the document's table of contents (bookmarks). */
+data class OutlineItem(val title: String, val page: Int, val level: Int)
 
 /** One character of a page's text: its box in PDF user space, and which word and line it belongs to (reading order). */
 data class PdfGlyph(val text: String, val rect: PdfRect, val word: Int, val line: Int)
 
-data class FormField(val name: String, val kind: Kind, val value: String, val readOnly: Boolean) {
-    enum class Kind { TEXT, CHECKBOX, OTHER }
+/** [label] is what the form shows the person (its tooltip), not its internal name; [options] for lists and radio groups. */
+data class FormField(val name: String, val kind: Kind, val value: String, val readOnly: Boolean, val label: String = name.substringAfterLast('.'), val options: List<String> = emptyList()) {
+    enum class Kind { TEXT, CHECKBOX, CHOICE, RADIO, OTHER }
 }
 
 /** Merging needs the password of the file at [index]. */
@@ -167,7 +177,10 @@ object PdfTools {
                 setCanPrint(allowPrint)
                 setCanExtractContent(allowCopy)
             }
-            val policy = StandardProtectionPolicy(ownerPassword?.takeIf { it.isNotEmpty() } ?: userPassword, userPassword, ap)
+            // Without its own owner password the permissions would mean nothing (opening = owning):
+            // a random one keeps "no printing" / "no copying" in force.
+            val owner = ownerPassword?.takeIf { it.isNotEmpty() } ?: java.util.UUID.randomUUID().toString()
+            val policy = StandardProtectionPolicy(owner, userPassword, ap)
             policy.encryptionKeyLength = 256
             d.protect(policy)
             d.save(out)
@@ -287,7 +300,18 @@ object PdfTools {
             val img = LosslessFactory.createFromImage(d, bmp) // keeps transparency
             bmp.recycle()
             PDPageContentStream(d, p, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-                cs.drawImage(img, rect.x, rect.y, rect.w, rect.h)
+                // On a rotated page the picture is turned too, so it reads upright on screen.
+                val rot = ((p.rotation % 360) + 360) % 360
+                if (rot == 0) cs.drawImage(img, rect.x, rect.y, rect.w, rect.h)
+                else {
+                    val cx = rect.x + rect.w / 2; val cy = rect.y + rect.h / 2
+                    val (w, h) = if (rot == 90 || rot == 270) rect.h to rect.w else rect.w to rect.h
+                    cs.saveGraphicsState()
+                    cs.transform(com.tom_roush.pdfbox.util.Matrix.getTranslateInstance(cx, cy))
+                    cs.transform(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(Math.toRadians(rot.toDouble()), 0f, 0f))
+                    cs.drawImage(img, -w / 2, -h / 2, w, h)
+                    cs.restoreGraphicsState()
+                }
             }
             d.save(out)
         }
@@ -302,7 +326,10 @@ object PdfTools {
                 cs.setFont(font, sizePt)
                 cs.setNonStrokingColor((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f)
                 cs.setLeading(sizePt * 1.2f)
-                cs.newLineAtOffset(x, y)
+                // Rotated pages: the text turns with the page so it reads upright on screen.
+                val rot = ((d.getPage(page).rotation % 360) + 360) % 360
+                if (rot == 0) cs.newLineAtOffset(x, y)
+                else cs.setTextMatrix(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(Math.toRadians(rot.toDouble()), x, y))
                 text.split('\n').forEachIndexed { i, line ->
                     if (i > 0) cs.newLine()
                     cs.showText(line)
@@ -331,9 +358,14 @@ object PdfTools {
                 for (idx in list.distinct().sortedDescending()) if (idx in annots.indices && annots[idx] is PDAnnotationTextMarkup) annots.removeAt(idx)
                 d.getPage(page).annotations = annots
             }
-            for ((page, rects, rgb) in items) {
+            for (it in items) {
+                val page = it.page; val rects = it.rects; val rgb = it.rgb
                 if (rects.isEmpty()) continue
-                val a = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT)
+                val a = PDAnnotationTextMarkup(when (it.style) {
+                    MarkStyle.UNDERLINE -> PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE
+                    MarkStyle.STRIKE -> PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
+                    else -> PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT
+                })
                 val minX = rects.minOf { it.x }; val minY = rects.minOf { it.y }
                 val maxX = rects.maxOf { it.x + it.w }; val maxY = rects.maxOf { it.y + it.h }
                 a.rectangle = PDRectangle(minX, minY, maxX - minX, maxY - minY)
@@ -342,7 +374,7 @@ object PdfTools {
                     floatArrayOf((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f),
                     com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE,
                 )
-                a.constantOpacity = 0.4f
+                if (it.style == MarkStyle.HIGHLIGHT) a.constantOpacity = 0.4f
                 if (note != null) a.contents = note
                 a.constructAppearances(d)
                 d.getPage(page).annotations.add(a)
@@ -359,19 +391,68 @@ object PdfTools {
         val rgb = a.color?.let { c -> runCatching { c.toRGB() }.getOrNull() }
         when (a) {
             is PDAnnotationTextMarkup -> {
-                if (a.subtype != PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT) return@mapNotNull null
+                val style = when (a.subtype) {
+                    PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT -> MarkStyle.HIGHLIGHT
+                    PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE -> MarkStyle.UNDERLINE
+                    PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT -> MarkStyle.STRIKE
+                    else -> return@mapNotNull null
+                }
                 val q = a.quadPoints
                 val rects = if (q != null && q.size >= 8) (0 until q.size / 8).map { k ->
                     val xs = (0 until 4).map { q[k * 8 + it * 2] }; val ys = (0 until 4).map { q[k * 8 + it * 2 + 1] }
                     PdfRect(xs.min(), ys.min(), xs.max() - xs.min(), ys.max() - ys.min())
                 } else listOfNotNull(a.rectangle?.let { PdfRect(it.lowerLeftX, it.lowerLeftY, it.width, it.height) })
-                PdfMark(PdfMark.Kind.HIGHLIGHT, rects, rgb ?: 0xFFFF00, a.contents, index)
+                PdfMark(PdfMark.Kind.HIGHLIGHT, rects, rgb ?: 0xFFFF00, a.contents, index, style)
             }
             is PDAnnotationText -> a.rectangle?.let { r ->
                 PdfMark(PdfMark.Kind.NOTE, listOf(PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)), rgb ?: 0xFFD54F, a.contents, index)
             }
             else -> null
         }
+    }
+
+    /** Links of a page: web addresses and jumps to other pages (internal destinations). */
+    fun links(d: PDDocument, page: PDPage): List<PdfLink> = runCatching { page.annotations }.getOrDefault(emptyList())
+        .filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink>().mapNotNull { a ->
+            val r = a.rectangle ?: return@mapNotNull null
+            val rect = PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)
+            runCatching {
+                when (val act = a.action) {
+                    is com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI -> PdfLink(rect, act.uri, null)
+                    is com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo -> destPage(d, act.destination)?.let { PdfLink(rect, null, it) }
+                    else -> destPage(d, a.destination)?.let { PdfLink(rect, null, it) }
+                }
+            }.getOrNull()
+        }
+
+    private fun destPage(d: PDDocument, dest: com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination?): Int? {
+        val pd = when (dest) {
+            is com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination -> dest
+            is com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination ->
+                d.documentCatalog.findNamedDestinationPage(dest)
+            else -> null
+        } ?: return null
+        return pd.retrievePageNumber().takeIf { it >= 0 } ?: pd.page?.let { d.pages.indexOf(it) }?.takeIf { it >= 0 }
+    }
+
+    /** The document's bookmarks (table of contents), flattened with their depth. */
+    fun outline(d: PDDocument): List<OutlineItem> {
+        val out = mutableListOf<OutlineItem>()
+        fun walk(node: com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode, level: Int) {
+            for (item in node.children()) {
+                val page = runCatching { destPage(d, item.destination) ?: (item.action as? com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo)?.let { destPage(d, it.destination) } }.getOrNull()
+                if (page != null) out += OutlineItem(item.title.orEmpty().trim(), page, level)
+                if (level < 4) walk(item, level + 1)
+            }
+        }
+        runCatching { d.documentCatalog.documentOutline?.let { walk(it, 0) } }
+        return out
+    }
+
+    /** The text of every page, reading the file once (for search). */
+    fun pageTexts(input: InputStream, password: String?): List<String> = load(input, password).use { d ->
+        val s = PDFTextStripper()
+        (0 until d.numberOfPages).map { i -> runCatching { s.startPage = i + 1; s.endPage = i + 1; s.getText(d) }.getOrDefault("") }
     }
 
     /**
@@ -430,9 +511,15 @@ object PdfTools {
     fun formFields(input: InputStream, password: String?): List<FormField> = load(input, password).use { d ->
         val form = d.documentCatalog.acroForm ?: return emptyList()
         form.fieldTree.mapNotNull { f: PDField ->
+            // The label a person reads: the field's tooltip, else its own name (not "form1[0].page1[0].field3").
+            val label = f.alternateFieldName?.takeIf { it.isNotBlank() } ?: f.partialName?.takeIf { it.isNotBlank() } ?: f.fullyQualifiedName
             when (f) {
-                is PDTextField -> FormField(f.fullyQualifiedName, FormField.Kind.TEXT, f.value.orEmpty(), f.isReadOnly)
-                is PDCheckBox -> FormField(f.fullyQualifiedName, FormField.Kind.CHECKBOX, if (f.isChecked) "true" else "false", f.isReadOnly)
+                is PDTextField -> FormField(f.fullyQualifiedName, FormField.Kind.TEXT, f.value.orEmpty(), f.isReadOnly, label)
+                is PDCheckBox -> FormField(f.fullyQualifiedName, FormField.Kind.CHECKBOX, if (f.isChecked) "true" else "false", f.isReadOnly, label)
+                is com.tom_roush.pdfbox.pdmodel.interactive.form.PDChoice ->
+                    FormField(f.fullyQualifiedName, FormField.Kind.CHOICE, f.value.firstOrNull().orEmpty(), f.isReadOnly, label, f.optionsDisplayValues.ifEmpty { f.optionsExportValues })
+                is com.tom_roush.pdfbox.pdmodel.interactive.form.PDRadioButton ->
+                    FormField(f.fullyQualifiedName, FormField.Kind.RADIO, f.value.orEmpty(), f.isReadOnly, label, f.onValues.toList())
                 else -> null
             }
         }
@@ -445,6 +532,8 @@ object PdfTools {
                 when (val f = form.getField(name)) {
                     is PDTextField -> f.value = v
                     is PDCheckBox -> if (v == "true") f.check() else f.unCheck()
+                    is com.tom_roush.pdfbox.pdmodel.interactive.form.PDChoice -> f.setValue(v)
+                    is com.tom_roush.pdfbox.pdmodel.interactive.form.PDRadioButton -> f.setValue(v)
                 }
             }
             d.save(out)

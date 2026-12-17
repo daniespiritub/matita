@@ -234,7 +234,7 @@ private fun AppContent(vm: AppViewModel) {
                 is Screen.Trash -> TrashScreen(vm, screen.privateDocs)
                 Screen.Settings -> SettingsScreen(vm)
                 Screen.About -> AboutScreen(vm)
-                is Screen.Editor -> EditorRouter(vm, screen.ref)
+                is Screen.Editor -> EditorRouter(vm, screen.ref, screen.page)
                 is Screen.PdfTool -> PdfToolScreen(vm, screen)
                 is Screen.Sign -> SignScreen(vm, screen.ref, screen.guided)
                 is Screen.Scanner -> ScannerScreen(vm, screen.sendAfter)

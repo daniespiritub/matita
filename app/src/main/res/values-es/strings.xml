@@ -767,4 +767,17 @@
     <string name="sheet_options">Opciones de la hoja</string>
     <string name="nf_currency">Moneda</string>
     <string name="chart_pie_first">El circular muestra solo la primera serie (%1$s).</string>
+    <string name="go_to_page">Ir a la página</string>
+    <string name="pages_overview">Todas las páginas</string>
+    <string name="pdf_outline">Índice</string>
+    <string name="pdf_comments">Comentarios</string>
+    <string name="page_number_of">Página (1–%1$d)</string>
+    <string name="page_number_bad">Escribe una página del 1 al %1$d</string>
+    <string name="open_link_q">¿Abrir este enlace?</string>
+    <string name="note_empty">(nota vacía)</string>
+    <string name="mark_highlight">Resaltar</string>
+    <string name="mark_underline">Subrayar</string>
+    <string name="mark_strike">Tachar</string>
+    <string name="color_black">Negro</string>
+    <string name="color_red">Rojo</string>
 </resources>
