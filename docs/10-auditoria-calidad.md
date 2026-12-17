@@ -125,23 +125,23 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | ✅ | B | Sin deshacer. Ahora Deshacer y Rehacer (hasta 30 pasos, con límite de memoria); deshacer hasta lo guardado vuelve a «Guardado»; el aviso falso se ha corregido. Probado en el S21 en vertical y horizontal. |
 | ✅ | B | Mover una forma dentro de un grupo la hacía saltar. Ahora se convierte a las coordenadas del grupo. Test `EnginePocTest.moveShapeInsideGroup`. |
 | ✅ | B | «Aplicar» sin cambios reescribía el texto y perdía formato. Ahora, si no cambias nada, no se toca. |
-| | A | Guardar como PDF o imprimir puede cerrar la app; sin progreso. |
-| | A | No se dibujan patrón, diseño, colores del tema: muchas presentaciones reales salen en blanco. |
-| | A | Tablas, gráficos y SmartArt invisibles pero seleccionables. |
-| | A | Texto sin ajuste, sin herencia de tamaños, alineación ni fuentes. |
-| | A | Formas sin contorno, sin geometrías, sin rotación; imágenes sin recorte. |
-| | A | Los tiradores de las esquinas no cambian el tamaño. |
-| | A | Texto en un diálogo aparte, sin formato. |
-| | A | Sin zoom en la diapositiva. |
-| | A | En horizontal la diapositiva es diminuta (visto en el S21). |
-| | A | Miniaturas sin arrastrar ni menú. |
-| | A | Notas del orador solo de lectura. |
-| | A | Fotos de cámara giradas y archivos enormes. |
-| | A | Sin temas; las presentaciones nuevas son 4:3. |
-| | A | Presentar: sin pantalla completa real ni herramientas de presentador (notas, cronómetro, mando Bluetooth, pantalla externa). |
+| ✅ | A | Guardar como PDF o imprimir: progreso por diapositiva y, sin memoria, un aviso en vez de cerrarse (corregido con el punto B de guardado). |
+| ✅ | A | Se dibujan los colores del tema (con sus aclarados y oscurecidos), los fondos lisos, degradados y con imagen, y el diseño del patrón y del diseño de diapositiva (bandas, logotipos, líneas). Probado en el S21 con una presentación con tema. |
+| ✅ | A | Las tablas se ven con su texto y su cuadrícula; gráficos y SmartArt se ven como un recuadro con su nombre (se conservan intactos en el archivo). |
+| ✅ | A | Texto con ajuste de línea, tamaño, negrita, cursiva, color, alineación, nivel y viñeta de cada párrafo tal como los hereda del patrón; márgenes internos, posición vertical y «reducir al desbordar». |
+| ✅ | A | Formas con contorno, rotación y volteo, las geometrías habituales (elipse, triángulos, rombo, flechas, polígonos, estrella, galón, más, líneas y conectores) y las imágenes con su recorte. |
+| ✅ | A | Los tiradores de las esquinas cambian el tamaño (las imágenes mantienen su proporción). Probado en el S21. |
+| ✅ | A | El texto se escribe sobre la propia diapositiva, con su tamaño, color y alineación, y una barra de formato (tamaño, negrita, cursiva, color, alineación). Un toque sobre el texto seleccionado lo edita. Probado en el S21. |
+| ✅ | A | Zoom con dos dedos en la diapositiva y botón «Ajustar». |
+| ✅ | A | En horizontal las miniaturas pasan a un lado y la diapositiva ocupa el resto. Probado en el S21. |
+| ✅ | A | Miniaturas: mantener pulsado y arrastrar las reordena; mantener pulsado sin mover abre su menú (duplicar, ocultar, mover, borrar). Probado en el S21. |
+| ✅ | A | Notas del orador editables (y se ven al presentar). Test `SlidesFidelityTest.notesHiddenAndDuplicate`. |
+| ✅ | A | Fotos derechas según la cámara (EXIF), como máximo 1920 px y en JPEG (PNG solo si tienen transparencia). |
+| ✅ | A | Presentaciones nuevas en 16:9 con temas de color (blanco, arena, cielo, menta, noche) que siguen formas, textos y fondos. Test `SlidesFidelityTest.newDeckThemeAndColours`. |
+| ✅ | A | Presentar: pantalla completa real, salta las diapositivas ocultas, mandos y teclados (siguiente, anterior, pantalla negra con B), vista del presentador (notas, tiempo, siguiente diapositiva) y, con una pantalla externa conectada, las diapositivas van a ella y el móvil queda como vista del presentador. Probado en el S21 (la pantalla externa no se ha probado con un proyector real). |
 | ✅ | B | **Nuevo:** añadir una forma o un cuadro de texto cerraba la app (la biblioteca usa `java.awt`, que Android no tiene). Ahora se escriben directamente. Test `EnginePocTest.addTextBoxAndShape`; probado en el S21. |
-| | M | Arrastrar mueve la forma aunque empieces fuera; cuadro vacío al cancelar; diálogo de fondo mal titulado; duplicar pierde notas; barra mezclada con ✕ para eliminar; doble toque para editar; diapositivas ocultas; rendimiento y memoria. |
-| | D | Pantalla final al presentar; medidas en píxeles; accesibilidad. |
+| ⏳ | M | ✅ Arrastrar solo si empiezas sobre la forma; ✅ el cuadro de texto nuevo vacío desaparece; ✅ título «Fondo de la diapositiva»; ✅ duplicar conserva notas y visibilidad; ✅ barra sin ✕ (acciones de diapositiva en las miniaturas); ✅ un toque sobre lo seleccionado edita; ✅ diapositivas ocultas. Pendiente: rendimiento y memoria con presentaciones muy grandes. |
+| ⏳ | D | ✅ Pantalla final al presentar. Pendiente: medidas en píxeles y repaso de accesibilidad. |
 
 ## 4 · PDF
 

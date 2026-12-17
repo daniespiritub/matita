@@ -854,4 +854,26 @@
     <string name="color_purple">Purple</string>
     <string name="color_cyan">Cyan</string>
     <string name="color_magenta">Magenta</string>
+    <string name="chart_box">Chart</string>
+    <string name="diagram_box">SmartArt diagram</string>
+    <string name="object_box">Object</string>
+    <string name="slide_background">Slide background</string>
+    <string name="white">White</string>
+    <string name="notes_for">Notes for slide %1$d</string>
+    <string name="notes_hint">What to say on this slide (only you see it while presenting)</string>
+    <string name="shape_triangle">Triangle</string>
+    <string name="shape_arrow">Arrow</string>
+    <string name="shape_star">Star</string>
+    <string name="shape_diamond">Diamond</string>
+    <string name="shape_chevron">Chevron</string>
+    <string name="fit_slide">Fit</string>
+    <string name="hidden">hidden</string>
+    <string name="show_slide">Show slide</string>
+    <string name="hide_slide">Hide slide</string>
+    <string name="open_slide">Open slide %1$d</string>
+    <string name="presentation_end">End of the presentation. Tap to leave.</string>
+    <string name="presenter_view">Presenter view (notes and time)</string>
+    <string name="audience_view">Slide only</string>
+    <string name="next_slide">Next</string>
+    <string name="tpl_night">Night</string>
 </resources>

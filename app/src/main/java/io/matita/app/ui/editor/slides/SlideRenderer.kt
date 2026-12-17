@@ -7,23 +7,43 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.AlignmentSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.util.LruCache
 import io.matita.engine.slides.ShapeKind
 import io.matita.engine.slides.SlideShape
 import io.matita.engine.slides.SlideView
 
 /**
- * Draws a slide from the engine's model with Android's Canvas.
- * This is an approximation: theme colours, effects, gradients, SmartArt,
- * charts and animations are not reproduced (they are kept in the file).
+ * Draws a slide from the engine's model with Android's Canvas: theme colours, backgrounds
+ * (plain, gradient, picture), the master's design, shapes with their outlines, turns and
+ * common geometries, cropped pictures, tables and text with each paragraph's look.
+ * Charts and SmartArt are shown as labelled boxes (they are kept untouched in the file).
  */
 object SlideRenderer {
     private const val EMU_PER_PT = 12700f
+
+    /** Labels for objects that are not drawn (set from the app's resources). */
+    var chartLabel = "Chart"
+    var diagramLabel = "SmartArt"
+    var objectLabel = "Object"
+
     /**
      * Decoded pictures, keyed by their content and the size they are drawn at, never by
      * shape number (numbers repeat across slides and documents) and bounded by memory.
@@ -40,57 +60,168 @@ object SlideRenderer {
         return "${bytes.size}:${crc.value}"
     }
 
+    private fun rgb(c: Int) = Color.rgb(c shr 16 and 255, c shr 8 and 255, c and 255)
+
     fun draw(
         c: Canvas, v: SlideView, slideW: Long, slideH: Long, w: Int, h: Int,
         selected: Int? = null, editing: Boolean = false, hint: String = "", key: String = "",
         dragId: Int? = null, dragDx: Float = 0f, dragDy: Float = 0f,
+        /** While resizing: the shape's new box in screen pixels. */
+        resizeId: Int? = null, resizeBox: RectF? = null,
     ) {
         val sx = w / slideW.toFloat(); val sy = h / slideH.toFloat()
-        val bg = v.background?.let { Color.rgb(it shr 16 and 255, it shr 8 and 255, it and 255) } ?: Color.WHITE
+        val bg = v.background?.let { rgb(it) } ?: Color.WHITE
+        val full = RectF(0f, 0f, w.toFloat(), h.toFloat())
         // drawRect, not drawColor: Compose canvases are not clipped, drawColor would paint the whole screen.
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { color = bg })
-        c.save(); c.clipRect(0f, 0f, w.toFloat(), h.toFloat())
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg }
+        v.gradient?.takeIf { it.size >= 2 }?.let { g ->
+            val a = Math.toRadians(v.gradientAngle.toDouble())
+            val dx = (Math.cos(a) * w / 2).toFloat(); val dy = (Math.sin(a) * h / 2).toFloat()
+            bgPaint.shader = LinearGradient(w / 2f - dx, h / 2f - dy, w / 2f + dx, h / 2f + dy, g.map { rgb(it) }.toIntArray(), null, Shader.TileMode.CLAMP)
+        }
+        c.drawRect(full, bgPaint)
+        c.save(); c.clipRect(full)
+        v.backgroundImage?.let { bytes -> picture(bytes, w, h)?.let { c.drawBitmap(it, null, full, Paint(Paint.FILTER_BITMAP_FLAG)) } }
         val dark = Color.luminance(bg) < 0.35f
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // The design first (never selectable), then the slide's own shapes.
+        for (s in v.decor) drawShape(c, s, sx, sy, dark, false, "", null)
         for (s in v.shapes) {
             val b = s.box ?: continue
             var r = RectF(b.x * sx, b.y * sy, (b.x + b.w) * sx, (b.y + b.h) * sy)
             if (s.id == dragId) r = RectF(r.left + dragDx, r.top + dragDy, r.right + dragDx, r.bottom + dragDy)
-            when (s.kind) {
-                ShapeKind.PICTURE -> s.image?.let { bytes ->
-                    // Size bucket: thumbnails and the big slide each get a sharp copy.
-                    val bucket = Integer.highestOneBit(r.width().toInt().coerceAtLeast(1)) * 2
-                    val k = "${contentKey(bytes)}@$bucket"
-                    val bmp = images.get(k) ?: runCatching { decode(bytes, bucket, (bucket * r.height() / r.width().coerceAtLeast(1f)).toInt()) }.getOrNull()?.also { images.put(k, it) }
-                    if (bmp != null) c.drawBitmap(bmp, null, r, p)
-                }
-                ShapeKind.SHAPE, ShapeKind.OTHER, ShapeKind.TEXT -> {
-                    s.fill?.let { f ->
-                        p.style = Paint.Style.FILL; p.color = Color.rgb(f shr 16 and 255, f shr 8 and 255, f and 255)
-                        when (s.geometry) {
-                            "ellipse" -> c.drawOval(r, p)
-                            "roundRect" -> c.drawRoundRect(r, r.height() * 0.15f, r.height() * 0.15f, p)
-                            else -> c.drawRect(r, p)
-                        }
-                    }
-                    drawText(c, s, r, sx, dark, editing, hint)
-                }
-            }
+            if (s.id == resizeId && resizeBox != null) r = RectF(resizeBox)
+            drawShape(c, s, sx, sy, dark, editing, hint, r)
             if (editing && s.id == selected) {
-                p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = 0xFF14403B.toInt(); p.pathEffect = null
+                val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = 0xFF14403B.toInt()
                 c.drawRect(r, p)
-                p.style = Paint.Style.FILL
-                for ((x, y) in listOf(r.left to r.top, r.right to r.top, r.left to r.bottom, r.right to r.bottom)) c.drawCircle(x, y, 10f, p)
+                // Corner handles: drag them to change the size.
+                for ((x, y) in listOf(r.left to r.top, r.right to r.top, r.left to r.bottom, r.right to r.bottom)) {
+                    p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(x, y, 16f, p)
+                    p.style = Paint.Style.STROKE; p.color = 0xFF14403B.toInt(); p.strokeWidth = 4f; c.drawCircle(x, y, 16f, p)
+                }
             }
         }
         c.restore()
     }
 
+    private fun drawShape(c: Canvas, s: SlideShape, sx: Float, sy: Float, dark: Boolean, editing: Boolean, hint: String, box: RectF?) {
+        val b = s.box ?: return
+        val r = box ?: RectF(b.x * sx, b.y * sy, (b.x + b.w) * sx, (b.y + b.h) * sy)
+        c.save()
+        if (s.rotation != 0f) c.rotate(s.rotation, r.centerX(), r.centerY())
+        if (s.flipH || s.flipV) c.scale(if (s.flipH) -1f else 1f, if (s.flipV) -1f else 1f, r.centerX(), r.centerY())
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        when {
+            s.kind == ShapeKind.PICTURE -> s.image?.let { bytes ->
+                val bmp = picture(bytes, r.width().toInt(), r.height().toInt())
+                if (bmp != null) {
+                    val crop = s.crop
+                    val src = if (crop != null) Rect((bmp.width * crop[0]).toInt(), (bmp.height * crop[1]).toInt(), (bmp.width * (1 - crop[2])).toInt(), (bmp.height * (1 - crop[3])).toInt()) else null
+                    c.drawBitmap(bmp, src?.takeIf { it.width() > 0 && it.height() > 0 }, r, Paint(Paint.FILTER_BITMAP_FLAG))
+                }
+                outline(c, s, r, sx)
+            }
+            s.table != null -> drawTable(c, s, r, sx, sy, dark)
+            s.objectKind != null -> {
+                // A chart or diagram we cannot draw: a visible, labelled box (it stays in the file as it is).
+                p.style = Paint.Style.FILL; p.color = 0x1A607080; c.drawRoundRect(r, 12f, 12f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = 0x66607080; p.pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f); c.drawRoundRect(r, 12f, 12f, p)
+                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF505A66.toInt(); textSize = (minOf(r.width(), r.height()) / 8).coerceIn(12f, 40f); textAlign = Paint.Align.CENTER }
+                c.drawText(when (s.objectKind) { "chart" -> chartLabel; "diagram" -> diagramLabel; else -> objectLabel }, r.centerX(), r.centerY() + tp.textSize / 3, tp)
+            }
+            else -> {
+                val path = geometryPath(s.geometry, r)
+                s.fill?.let { f -> p.style = Paint.Style.FILL; p.color = rgb(f); if (path != null) c.drawPath(path, p) }
+                if (s.geometry == "line" || s.geometry?.contains("Connector") == true || s.geometry == "straightConnector1") {
+                    val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+                        color = rgb(s.line ?: 0); strokeWidth = (s.lineWidthPt.coerceAtLeast(0.75f) * EMU_PER_PT * sx).coerceAtLeast(1.5f) }
+                    c.drawLine(r.left, r.top, r.right, r.bottom, lp)
+                } else if (path != null) outline(c, s, r, sx, path)
+                drawText(c, s, r, sx, dark || (s.fill?.let { Color.luminance(rgb(it)) < 0.35f } ?: false), editing, hint)
+            }
+        }
+        c.restore()
+    }
+
+    private fun outline(c: Canvas, s: SlideShape, r: RectF, sx: Float, path: Path? = null) {
+        val color = s.line ?: return
+        if (s.lineWidthPt <= 0f) return
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; this.color = rgb(color); strokeWidth = (s.lineWidthPt * EMU_PER_PT * sx).coerceAtLeast(1f) }
+        if (path != null) c.drawPath(path, p) else c.drawRect(r, p)
+    }
+
+    /** The outline of the common preset shapes; anything else is drawn as its box. */
+    private fun geometryPath(g: String?, r: RectF): Path? {
+        val p = Path()
+        val l = r.left; val t = r.top; val rr = r.right; val bb = r.bottom; val w = r.width(); val h = r.height(); val cx = r.centerX(); val cy = r.centerY()
+        fun poly(vararg pts: Float) { p.moveTo(pts[0], pts[1]); var i = 2; while (i < pts.size) { p.lineTo(pts[i], pts[i + 1]); i += 2 }; p.close() }
+        when (g) {
+            "ellipse", "circle" -> p.addOval(r, Path.Direction.CW)
+            "roundRect", "flowChartAlternateProcess" -> p.addRoundRect(r, minOf(w, h) * 0.166f, minOf(w, h) * 0.166f, Path.Direction.CW)
+            "triangle", "flowChartExtract" -> poly(cx, t, rr, bb, l, bb)
+            "rtTriangle" -> poly(l, t, rr, bb, l, bb)
+            "diamond", "flowChartDecision" -> poly(cx, t, rr, cy, cx, bb, l, cy)
+            "parallelogram", "flowChartInputOutput" -> poly(l + w * 0.25f, t, rr, t, rr - w * 0.25f, bb, l, bb)
+            "trapezoid" -> poly(l + w * 0.25f, t, rr - w * 0.25f, t, rr, bb, l, bb)
+            "pentagon", "homePlate" -> if (g == "homePlate") poly(l, t, rr - w * 0.2f, t, rr, cy, rr - w * 0.2f, bb, l, bb)
+                else poly(cx, t, rr, t + h * 0.38f, rr - w * 0.19f, bb, l + w * 0.19f, bb, l, t + h * 0.38f)
+            "hexagon" -> poly(l + w * 0.25f, t, rr - w * 0.25f, t, rr, cy, rr - w * 0.25f, bb, l + w * 0.25f, bb, l, cy)
+            "octagon" -> { val k = 0.29f; poly(l + w * k, t, rr - w * k, t, rr, t + h * k, rr, bb - h * k, rr - w * k, bb, l + w * k, bb, l, bb - h * k, l, t + h * k) }
+            "chevron" -> poly(l, t, rr - w * 0.25f, t, rr, cy, rr - w * 0.25f, bb, l, bb, l + w * 0.25f, cy)
+            "rightArrow" -> poly(l, t + h * 0.25f, rr - w * 0.35f, t + h * 0.25f, rr - w * 0.35f, t, rr, cy, rr - w * 0.35f, bb, rr - w * 0.35f, bb - h * 0.25f, l, bb - h * 0.25f)
+            "leftArrow" -> poly(rr, t + h * 0.25f, l + w * 0.35f, t + h * 0.25f, l + w * 0.35f, t, l, cy, l + w * 0.35f, bb, l + w * 0.35f, bb - h * 0.25f, rr, bb - h * 0.25f)
+            "upArrow" -> poly(l + w * 0.25f, bb, l + w * 0.25f, t + h * 0.35f, l, t + h * 0.35f, cx, t, rr, t + h * 0.35f, rr - w * 0.25f, t + h * 0.35f, rr - w * 0.25f, bb)
+            "downArrow" -> poly(l + w * 0.25f, t, l + w * 0.25f, bb - h * 0.35f, l, bb - h * 0.35f, cx, bb, rr, bb - h * 0.35f, rr - w * 0.25f, bb - h * 0.35f, rr - w * 0.25f, t)
+            "star5" -> {
+                val pts = FloatArray(20)
+                for (i in 0 until 10) {
+                    val a = Math.toRadians((-90 + i * 36).toDouble())
+                    val k = if (i % 2 == 0) 1f else 0.38f
+                    pts[i * 2] = cx + (Math.cos(a) * w / 2 * k).toFloat(); pts[i * 2 + 1] = cy + (Math.sin(a) * h / 2 * k).toFloat()
+                }
+                poly(*pts)
+            }
+            "plus", "flowChartSummingJunction" -> { val k = 0.3f; poly(l + w * k, t, rr - w * k, t, rr - w * k, t + h * k, rr, t + h * k, rr, bb - h * k, rr - w * k, bb - h * k, rr - w * k, bb, l + w * k, bb, l + w * k, bb - h * k, l, bb - h * k, l, t + h * k, l + w * k, t + h * k) }
+            "line", "straightConnector1" -> return null
+            else -> p.addRect(r, Path.Direction.CW)
+        }
+        return p
+    }
+
+    private fun drawTable(c: Canvas, s: SlideShape, r: RectF, sx: Float, sy: Float, dark: Boolean) {
+        val rows = s.table ?: return
+        if (rows.isEmpty()) return
+        val cols = rows.maxOf { it.size }.coerceAtLeast(1)
+        val widths = s.colWidths?.takeIf { it.size == cols }?.map { it * sx } ?: List(cols) { r.width() / cols }
+        val heights0 = s.rowHeights?.takeIf { it.size == rows.size }?.map { it * sy } ?: List(rows.size) { r.height() / rows.size }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = if (dark) 0x99FFFFFF.toInt() else 0x99404040.toInt() }
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) Color.WHITE else 0xFF1B1D1B.toInt(); textSize = (14 * EMU_PER_PT * sx).coerceAtLeast(6f) }
+        var y = r.top
+        rows.forEachIndexed { ri, row ->
+            val hRow = heights0[ri]
+            // Header row on a band, as Office's default table style shows it.
+            if (ri == 0) c.drawRect(r.left, y, r.right, y + hRow, Paint().apply { color = if (dark) 0x33FFFFFF else 0x224472C4 })
+            var x = r.left
+            for (ci in 0 until cols) {
+                val cw = widths[ci]
+                c.drawRect(x, y, x + cw, y + hRow, p)
+                val text = row.getOrNull(ci).orEmpty()
+                if (text.isNotEmpty()) {
+                    val pad = 4f * EMU_PER_PT * sx
+                    val lay = StaticLayout.Builder.obtain(text, 0, text.length, tp, (cw - 2 * pad).toInt().coerceAtLeast(1)).build()
+                    c.save(); c.clipRect(x, y, x + cw, y + hRow); c.translate(x + pad, y + pad); lay.draw(c); c.restore()
+                }
+                x += cw
+            }
+            y += hRow
+        }
+    }
+
     private fun drawText(c: Canvas, s: SlideShape, r: RectF, scale: Float, darkBg: Boolean, editing: Boolean, hint: String) {
-        val text = s.paragraphs.mapIndexed { i, t -> if (s.isBulleted && t.isNotBlank() && s.paragraphs.size >= 1) "•  $t" else t }.joinToString("\n")
         val empty = s.paragraphs.all { it.isBlank() }
         if (empty && s.kind == ShapeKind.TEXT) {
-            if (editing) {
+            if (editing && !s.decor) {
                 val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = 0x66000000; pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f) }
                 c.drawRect(r, dp)
                 val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt(); textSize = (r.height() / 4).coerceIn(14f, 36f) }
@@ -98,22 +229,64 @@ object SlideRenderer {
             }
             return
         }
-        if (text.isEmpty()) return
-        val pt = s.fontSizePt ?: if (s.isTitle) 40f else 20f
-        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = pt * EMU_PER_PT * scale
-            color = s.textColor?.let { Color.rgb(it shr 16 and 255, it shr 8 and 255, it and 255) } ?: if (darkBg) Color.WHITE else 0xFF1B1D1B.toInt()
-            isFakeBoldText = s.bold
+        if (empty) return
+        val defaultPt = s.fontSizePt ?: if (s.isTitle) 40f else 18f
+        val defaultColor = s.textColor?.let { rgb(it) } ?: if (darkBg) Color.WHITE else 0xFF1B1D1B.toInt()
+        val px = EMU_PER_PT * scale * s.fontScale
+        // Each paragraph with its own size, weight, colour, alignment, level and bullet.
+        val sb = SpannableStringBuilder()
+        s.paragraphs.forEachIndexed { i, t ->
+            val look = s.looks.getOrNull(i)
+            val start = sb.length
+            val bullet = look?.bullet ?: if (s.looks.isEmpty() && s.isBulleted && t.isNotBlank()) "•" else null
+            if (bullet != null) sb.append(bullet).append("  ")
+            sb.append(t)
+            val end = sb.length
+            if (i < s.paragraphs.lastIndex) sb.append('\n')
+            val pEnd = sb.length
+            val pt = look?.sizePt ?: defaultPt
+            sb.setSpan(AbsoluteSizeSpan((pt * px).toInt().coerceAtLeast(1)), start, end.coerceAtLeast(start), Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            look?.color?.let { sb.setSpan(ForegroundColorSpan(rgb(it)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            val style = (if (look?.bold ?: s.bold) Typeface.BOLD else 0) or (if (look?.italic == true) Typeface.ITALIC else 0)
+            if (style != 0) sb.setSpan(StyleSpan(style), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (look?.underline == true) sb.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            familyOf(look?.font)?.let { f -> sb.setSpan(android.text.style.TypefaceSpan(f), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            val align = when (look?.align ?: if (s.isTitle && !s.isBulleted) 1 else 0) { 1 -> Layout.Alignment.ALIGN_CENTER; 2 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
+            sb.setSpan(AlignmentSpan.Standard(align), start, pEnd, Spanned.SPAN_PARAGRAPH)
+            val level = look?.level ?: 0
+            if (level > 0) sb.setSpan(LeadingMarginSpan.Standard((level * 0.5f * 72 * px).toInt()), start, pEnd, Spanned.SPAN_PARAGRAPH)
         }
-        val inset = 7.2f * EMU_PER_PT * scale
-        val width = (r.width() - 2 * inset).toInt().coerceAtLeast(1)
-        val align = if (s.isTitle && !s.isBulleted) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
-        val layout = StaticLayout.Builder.obtain(text, 0, text.length, tp, width).setAlignment(align).setLineSpacing(0f, 1.05f).build()
-        val top = if (s.isTitle || s.kind == ShapeKind.SHAPE) r.top + (r.height() - layout.height) / 2 else r.top + inset
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = defaultPt * px; color = defaultColor }
+        val ins = s.insets
+        val left = ins[0] * scale; val top = ins[1] * scale; val right = ins[2] * scale; val bottom = ins[3] * scale
+        val width = if (s.wrap) (r.width() - left - right).toInt().coerceAtLeast(1) else 100_000
+        val layout = StaticLayout.Builder.obtain(sb, 0, sb.length, tp, width).setLineSpacing(0f, 1.0f).setIncludePad(false).build()
+        val avail = r.height() - top - bottom
+        val y = when (s.anchor) {
+            1 -> r.top + top + (avail - layout.height) / 2
+            2 -> r.bottom - bottom - layout.height
+            else -> r.top + top
+        }
         c.save()
-        c.translate(r.left + inset, top)
+        c.translate(r.left + left, y)
         layout.draw(c)
         c.restore()
+    }
+
+    private fun familyOf(name: String?): String? {
+        val n = name?.lowercase() ?: return null
+        return when {
+            listOf("courier", "consolas", "mono").any { it in n } -> "monospace"
+            listOf("times", "georgia", "garamond", "cambria", "serif", "palatino", "baskerville", "constantia").any { it in n } && "sans" !in n -> "serif"
+            else -> null
+        }
+    }
+
+    /** A picture decoded at about the size it is drawn at, cached by content. */
+    private fun picture(bytes: ByteArray, w: Int, h: Int): Bitmap? {
+        val bucket = Integer.highestOneBit(w.coerceAtLeast(1)) * 2
+        val k = "${contentKey(bytes)}@$bucket"
+        return images.get(k) ?: runCatching { decode(bytes, bucket, (bucket * h / w.coerceAtLeast(1).toFloat()).toInt()) }.getOrNull()?.also { images.put(k, it) }
     }
 
     private fun decode(bytes: ByteArray, w: Int, h: Int): Bitmap? {
@@ -124,10 +297,17 @@ object SlideRenderer {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-
-    /** Which shape is under a tap (topmost first). */
+    /** Which of the slide's own shapes is under a tap (topmost first); the design is never picked. */
     fun hit(v: SlideView, slideW: Long, slideH: Long, w: Int, h: Int, x: Float, y: Float): SlideShape? {
         val sx = w / slideW.toFloat(); val sy = h / slideH.toFloat()
         return v.shapes.lastOrNull { s -> s.box?.let { b -> x >= b.x * sx && x <= (b.x + b.w) * sx && y >= b.y * sy && y <= (b.y + b.h) * sy } == true }
+    }
+
+    /** Which corner handle of [s] is under the finger (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right), or -1. */
+    fun handleAt(s: SlideShape, slideW: Long, slideH: Long, w: Int, h: Int, x: Float, y: Float, radius: Float): Int {
+        val b = s.box ?: return -1
+        val sx = w / slideW.toFloat(); val sy = h / slideH.toFloat()
+        val pts = listOf(b.x * sx to b.y * sy, (b.x + b.w) * sx to b.y * sy, b.x * sx to (b.y + b.h) * sy, (b.x + b.w) * sx to (b.y + b.h) * sy)
+        return pts.indexOfFirst { (px, py) -> (px - x) * (px - x) + (py - y) * (py - y) <= radius * radius }
     }
 }

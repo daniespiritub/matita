@@ -29,6 +29,12 @@ data class Box(val x: Long, val y: Long, val w: Long, val h: Long)
 
 enum class ShapeKind { TEXT, PICTURE, SHAPE, OTHER }
 
+/** How one paragraph looks (size in points, colour 0xRRGGBB, align 0 left · 1 centre · 2 right · 3 justified). */
+data class ParaLook(
+    val sizePt: Float?, val bold: Boolean, val italic: Boolean, val color: Int?, val align: Int, val level: Int,
+    val bullet: String?, val font: String?, val underline: Boolean = false,
+)
+
 data class SlideShape(
     val id: Int,
     val kind: ShapeKind,
@@ -43,6 +49,27 @@ data class SlideShape(
     val isBulleted: Boolean,
     val geometry: String?,
     val image: ByteArray? = null,
+    /** Turn in degrees, clockwise; mirrored left-right / top-bottom. */
+    val rotation: Float = 0f, val flipH: Boolean = false, val flipV: Boolean = false,
+    /** Outline colour and width in points (0 = no outline). */
+    val line: Int? = null, val lineWidthPt: Float = 0f,
+    /** The look of each paragraph (sizes, colours, alignment and bullets as the theme gives them). */
+    val looks: List<ParaLook> = emptyList(),
+    /** Vertical position of the text: 0 top, 1 middle, 2 bottom. */
+    val anchor: Int = 0,
+    /** Inner margins in EMU: left, top, right, bottom. */
+    val insets: LongArray = longArrayOf(91440, 45720, 91440, 45720),
+    /** "Shrink text on overflow" scale. */
+    val fontScale: Float = 1f,
+    val wrap: Boolean = true,
+    /** Picture cropping: fractions cut from the left, top, right and bottom. */
+    val crop: FloatArray? = null,
+    /** A table: the text of each cell, column widths and row heights (EMU). */
+    val table: List<List<String>>? = null, val colWidths: List<Long>? = null, val rowHeights: List<Long>? = null,
+    /** "chart" or "diagram" for objects shown as a labelled box. */
+    val objectKind: String? = null,
+    /** From the master or layout (design): drawn, never selected. */
+    val decor: Boolean = false,
 ) {
     override fun equals(other: Any?) = other is SlideShape && other.id == id && other.paragraphs == paragraphs && other.box == box
     override fun hashCode() = id
@@ -54,9 +81,19 @@ data class SlideView(
     val background: Int?,
     val hasTransition: Boolean,
     val notes: String,
+    /** Gradient background: colours from first to last stop, and its angle in degrees. */
+    val gradient: IntArray? = null, val gradientAngle: Float = 90f,
+    /** Picture background. */
+    val backgroundImage: ByteArray? = null,
+    /** Design from the master and layout (logos, bands, lines), drawn under the slide's own shapes. */
+    val decor: List<SlideShape> = emptyList(),
+    val hidden: Boolean = false,
 )
 
 enum class NewSlideLayout { TITLE, TITLE_AND_CONTENT, TITLE_ONLY, BLANK }
+
+/** Colours of a new presentation: background, text and the six accents (0xRRGGBB). */
+data class DeckTheme(val background: Int, val text: Int, val accents: List<Int>)
 
 /**
  * A PPTX presentation backed by Apache POI's XSLF model.
@@ -75,15 +112,158 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
 
     fun slide(index: Int): SlideView {
         val s = ppt.slides[index]
+        val th = theme(s)
         val shapes = mutableListOf<SlideShape>()
-        s.shapes.forEach { collect(s, it, null, shapes) }
+        s.shapes.forEach { collect(s, it, null, shapes, th) }
+        // The design behind the slide: the master's and the layout's own shapes (not their placeholders).
+        val decor = mutableListOf<SlideShape>()
+        val layout = s.slideLayout
+        if (runCatching { s.followMasterGraphics }.getOrDefault(true)) {
+            if (runCatching { layout.followMasterGraphics }.getOrDefault(true))
+                s.slideMaster.shapes.filter { phOf(it.xmlObject) == null }.forEach { collect(s, it, null, decor, th, decor = true) }
+            layout.shapes.filter { phOf(it.xmlObject) == null }.forEach { collect(s, it, null, decor, th, decor = true) }
+        }
+        val bg = listOf<XSLFSheet>(s, layout, s.slideMaster).firstNotNullOfOrNull { sheet -> backgroundOf(sheet, th) }
         return SlideView(
             index = index,
             shapes = shapes,
-            background = backgroundOf(s.xmlObject) ?: backgroundOf(s.slideLayout.xmlObject) ?: backgroundOf(s.slideMaster.xmlObject),
+            background = bg?.color ?: th.scheme("bg1"),
             hasTransition = s.xmlObject.isSetTransition,
             notes = s.notes?.let { n -> n.placeholders.filter { it.textType == Placeholder.BODY }.joinToString("\n") { it.text } }.orEmpty(),
+            gradient = bg?.gradient, gradientAngle = bg?.angle ?: 90f, backgroundImage = bg?.image,
+            decor = decor,
+            hidden = s.xmlObject.isSetShow && !s.xmlObject.show,
         )
+    }
+
+    // ----------------------------------------------------------- theme
+
+    /** The theme's colours and the master's colour map (bg1 → lt1, tx1 → dk1…). */
+    private class Theme(val colors: Map<String, Int>, val map: Map<String, String>) {
+        fun scheme(name: String?): Int? {
+            if (name == null) return null
+            val real = map[name] ?: when (name) { "bg1" -> "lt1"; "tx1" -> "dk1"; "bg2" -> "lt2"; "tx2" -> "dk2"; else -> name }
+            return colors[real]
+        }
+    }
+
+    private val themes = HashMap<Any, Theme>()
+
+    private fun theme(slide: XSLFSlide): Theme {
+        val master = slide.slideMaster
+        return themes.getOrPut(master) {
+            val colors = HashMap<String, Int>()
+            runCatching {
+                val clr = master.theme?.xmlObject?.let { sel(it, "./a:themeElements/a:clrScheme") }
+                clr?.newCursor()?.let { c ->
+                    try {
+                        if (c.toFirstChild()) do {
+                            val name = c.name.localPart
+                            c.push()
+                            if (c.toFirstChild()) {
+                                val v = when (c.name.localPart) {
+                                    "srgbClr" -> c.getAttributeText(QName("val"))?.toIntOrNull(16)
+                                    "sysClr" -> c.getAttributeText(QName("lastClr"))?.toIntOrNull(16) ?: if (c.getAttributeText(QName("val")) == "window") 0xFFFFFF else 0
+                                    else -> null
+                                }
+                                if (v != null) colors[name] = v
+                            }
+                            c.pop()
+                        } while (c.toNextSibling())
+                    } finally { c.dispose() }
+                }
+            }
+            val map = HashMap<String, String>()
+            runCatching {
+                sel(master.xmlObject, "./p:clrMap")?.newCursor()?.let { c ->
+                    try {
+                        if (c.toFirstAttribute()) do { map[c.name.localPart] = c.textValue } while (c.toNextAttribute())
+                    } finally { c.dispose() }
+                }
+            }
+            Theme(colors, map)
+        }
+    }
+
+    private fun sel(o: XmlObject, path: String): XmlObject? = runCatching { o.selectPath("$NSDECL $path").firstOrNull() }.getOrNull()
+
+    /** The colour inside [holder] (srgbClr, schemeClr, sysClr, prstClr) with its changes (lighter, darker…). */
+    private fun colorOf(holder: XmlObject?, th: Theme): Int? {
+        holder ?: return null
+        val c = holder.newCursor()
+        try {
+            if (!c.toFirstChild()) return null
+            do {
+                val base: Int = when (c.name?.localPart) {
+                    "srgbClr" -> c.getAttributeText(QName("val"))?.toIntOrNull(16)
+                    "schemeClr" -> th.scheme(c.getAttributeText(QName("val")))
+                    "sysClr" -> c.getAttributeText(QName("lastClr"))?.toIntOrNull(16) ?: if (c.getAttributeText(QName("val")) == "window") 0xFFFFFF else 0
+                    "prstClr" -> PRESET[c.getAttributeText(QName("val"))]
+                    "scrgbClr" -> listOf("r", "g", "b").map { ((c.getAttributeText(QName(it))?.toIntOrNull() ?: 0) / 100000f * 255).toInt().coerceIn(0, 255) }.let { (r, g, b) -> (r shl 16) or (g shl 8) or b }
+                    else -> null
+                } ?: continue
+                return withMods(base, c)
+            } while (c.toNextSibling())
+            return null
+        } finally { c.dispose() }
+    }
+
+    /** lumMod / lumOff (in HSL), tint (towards white) and shade (towards black), as Office applies them. */
+    private fun withMods(rgb: Int, c: XmlCursor): Int {
+        var r = (rgb shr 16 and 255) / 255f; var g = (rgb shr 8 and 255) / 255f; var b = (rgb and 255) / 255f
+        c.push()
+        if (c.toFirstChild()) do {
+            val v = (c.getAttributeText(QName("val"))?.toFloatOrNull() ?: 100000f) / 100000f
+            when (c.name.localPart) {
+                "lumMod", "lumOff" -> {
+                    val hsl = hsl(r, g, b)
+                    val l = if (c.name.localPart == "lumMod") hsl[2] * v else hsl[2] + v
+                    val back = rgbOf(hsl[0], hsl[1], l.coerceIn(0f, 1f)); r = back[0]; g = back[1]; b = back[2]
+                }
+                "tint" -> { r += (1 - r) * (1 - v); g += (1 - g) * (1 - v); b += (1 - b) * (1 - v) }
+                "shade" -> { r *= v; g *= v; b *= v }
+            }
+        } while (c.toNextSibling())
+        c.pop()
+        fun i(x: Float) = (x.coerceIn(0f, 1f) * 255 + 0.5f).toInt()
+        return (i(r) shl 16) or (i(g) shl 8) or i(b)
+    }
+
+    private fun hsl(r: Float, g: Float, b: Float): FloatArray {
+        val max = maxOf(r, g, b); val min = minOf(r, g, b); val l = (max + min) / 2
+        if (max == min) return floatArrayOf(0f, 0f, l)
+        val d = max - min
+        val s = if (l > 0.5f) d / (2 - max - min) else d / (max + min)
+        val h = when (max) { r -> (g - b) / d + (if (g < b) 6 else 0); g -> (b - r) / d + 2; else -> (r - g) / d + 4 } / 6
+        return floatArrayOf(h, s, l)
+    }
+
+    private fun rgbOf(h: Float, s: Float, l: Float): FloatArray {
+        if (s == 0f) return floatArrayOf(l, l, l)
+        fun hue(p: Float, q: Float, t0: Float): Float { var t = t0; if (t < 0) t += 1; if (t > 1) t -= 1
+            return when { t < 1f / 6 -> p + (q - p) * 6 * t; t < 0.5f -> q; t < 2f / 3 -> p + (q - p) * (2f / 3 - t) * 6; else -> p } }
+        val q = if (l < 0.5f) l * (1 + s) else l + s - l * s; val p = 2 * l - q
+        return floatArrayOf(hue(p, q, h + 1f / 3), hue(p, q, h), hue(p, q, h - 1f / 3))
+    }
+
+    private class Bg(val color: Int?, val gradient: IntArray?, val angle: Float, val image: ByteArray?)
+
+    /** A sheet's own background: plain, gradient, picture, or a theme background reference. */
+    private fun backgroundOf(sheet: XSLFSheet, th: Theme): Bg? {
+        val bg = sel(sheet.xmlObject, "./p:cSld/p:bg") ?: return null
+        sel(bg, "./p:bgPr/a:solidFill")?.let { return Bg(colorOf(it, th), null, 90f, null) }
+        sel(bg, "./p:bgPr/a:gradFill")?.let { gf ->
+            val stops = runCatching { gf.selectPath("$NSDECL ./a:gsLst/a:gs").mapNotNull { colorOf(it, th) } }.getOrDefault(emptyList())
+            val ang = sel(gf, "./a:lin")?.newCursor()?.let { c -> try { c.getAttributeText(QName("ang"))?.toFloatOrNull()?.div(60000f) } finally { c.dispose() } } ?: 90f
+            if (stops.isNotEmpty()) return Bg(stops.first(), stops.toIntArray(), ang, null)
+        }
+        sel(bg, "./p:bgPr/a:blipFill/a:blip")?.let { blip ->
+            val id = blip.newCursor().let { c -> try { c.getAttributeText(QName(NS_R, "embed")) } finally { c.dispose() } }
+            val data = runCatching { (sheet.getRelationById(id) as? org.apache.poi.xslf.usermodel.XSLFPictureData)?.data }.getOrNull()
+            if (data != null) return Bg(null, null, 90f, data)
+        }
+        sel(bg, "./p:bgRef")?.let { return Bg(colorOf(it, th), null, 90f, null) }
+        return null
     }
 
     /** Replaces the text of a shape; the first run of each paragraph keeps its formatting. */
@@ -133,8 +313,52 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
         val s = ppt.createSlide(src.slideLayout)
         s.importContent(src)
         ppt.setSlideOrder(s, index + 1)
+        // The copy keeps the speaker notes and whether it is hidden.
+        val notes = slide(index).notes
+        if (notes.isNotBlank()) setNotes(index + 1, notes)
+        if (src.xmlObject.isSetShow) ppt.slides[index + 1].xmlObject.show = src.xmlObject.show
         return index + 1
     }
+
+    /** Speaker notes of a slide (created when the slide has none yet). */
+    fun setNotes(slide: Int, text: String) {
+        val notes = ppt.getNotesSlide(ppt.slides[slide])
+        val body = notes.placeholders.firstOrNull { it.textType == Placeholder.BODY }
+        if (body != null) { body.text = text; return }
+        // A notes page without a body placeholder: a text box holds them.
+        notes.createTextBox().text = text
+    }
+
+    /** Hidden slides stay in the file but are skipped when presenting. */
+    fun setHidden(slide: Int, hidden: Boolean) {
+        val x = ppt.slides[slide].xmlObject
+        if (hidden) x.show = false else if (x.isSetShow) x.unsetShow()
+    }
+
+    /**
+     * The look of a shape's whole text: size (points), bold, italic, colour and alignment
+     * (0 left, 1 centre, 2 right); null leaves that property as it is.
+     */
+    fun setTextStyle(slide: Int, shapeId: Int, sizePt: Float? = null, bold: Boolean? = null, italic: Boolean? = null, color: Int? = null, align: Int? = null) {
+        val shape = findShape(ppt.slides[slide].shapes, shapeId) as? XSLFTextShape ?: return
+        for (p in shape.textParagraphs) {
+            if (align != null) p.textAlign = when (align) { 1 -> org.apache.poi.sl.usermodel.TextParagraph.TextAlign.CENTER; 2 -> org.apache.poi.sl.usermodel.TextParagraph.TextAlign.RIGHT; else -> org.apache.poi.sl.usermodel.TextParagraph.TextAlign.LEFT }
+            for (r in p.textRuns) {
+                if (sizePt != null) r.fontSize = sizePt.toDouble()
+                if (bold != null) r.isBold = bold
+                if (italic != null) r.isItalic = italic
+                if (color != null) {
+                    // Written as XML: POI's colour setter goes through java.awt.
+                    val rPr = (r.xmlObject as? org.openxmlformats.schemas.drawingml.x2006.main.CTRegularTextRun)?.let { it.rPr ?: it.addNewRPr() } ?: continue
+                    if (rPr.isSetSolidFill) rPr.unsetSolidFill()
+                    rPr.addNewSolidFill().addNewSrgbClr().`val` = rgbBytes(color)
+                }
+            }
+        }
+    }
+
+    /** Text style of a shape (for the editor's format bar): size, bold, italic, colour, alignment of its first run. */
+    fun textStyle(slide: Int, shapeId: Int): ParaLook? = slide(slide).shapes.firstOrNull { it.id == shapeId }?.looks?.firstOrNull()
 
     fun deleteSlide(index: Int) {
         if (slideCount > 1) ppt.removeSlide(index)
@@ -289,40 +513,144 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
         return null
     }
 
-    private fun collect(slide: XSLFSlide, shape: XSLFShape, group: GroupMap?, out: MutableList<SlideShape>) {
+    private fun collect(slide: XSLFSlide, shape: XSLFShape, group: GroupMap?, out: MutableList<SlideShape>, th: Theme = theme(slide), decor: Boolean = false) {
         if (shape is XSLFGroupShape) {
             val gx = readXfrm(shape.xmlObject, child = true)
             val map = readXfrm(shape.xmlObject)?.let { outer -> gx?.let { GroupMap(outer, it, group) } } ?: group
-            shape.shapes.forEach { collect(slide, it, map, out) }
+            shape.shapes.forEach { collect(slide, it, map, out, th, decor) }
             return
         }
         val raw = readXfrm(shape.xmlObject) ?: inheritedXfrm(slide, shape)
         val box = raw?.let { group?.map(it) ?: it }
+        val x = shape.xmlObject
+        val (rot, fh, fv) = rotationOf(x)
+        val (lineColor, lineW) = lineOf(x, th)
         when (shape) {
             is XSLFTextShape -> {
                 val firstRun = shape.textParagraphs.firstOrNull()?.textRuns?.firstOrNull()
                 val ph = shape.textType
+                val fontRefColor = colorOf(sel(x, "./p:style/a:fontRef"), th)
+                val inherited = inheritedTextColor(slide, x, ph, th)
+                val looks = shape.textParagraphs.map { p ->
+                    val r = p.textRuns.firstOrNull { it.rawText.isNotEmpty() } ?: p.textRuns.firstOrNull()
+                    val explicit = r?.xmlObject?.let { colorOf(sel(it, "./a:rPr/a:solidFill"), th) }
+                    ParaLook(
+                        sizePt = runCatching { r?.fontSize?.toFloat() }.getOrNull(),
+                        bold = runCatching { r?.isBold ?: false }.getOrDefault(false),
+                        italic = runCatching { r?.isItalic ?: false }.getOrDefault(false),
+                        color = explicit ?: fontRefColor ?: inherited,
+                        align = runCatching { when (p.textAlign) { org.apache.poi.sl.usermodel.TextParagraph.TextAlign.CENTER -> 1; org.apache.poi.sl.usermodel.TextParagraph.TextAlign.RIGHT -> 2
+                            org.apache.poi.sl.usermodel.TextParagraph.TextAlign.JUSTIFY, org.apache.poi.sl.usermodel.TextParagraph.TextAlign.JUSTIFY_LOW -> 3; else -> 0 } }.getOrDefault(0),
+                        level = runCatching { p.indentLevel }.getOrDefault(0),
+                        bullet = runCatching { if (p.isBullet && p.text.isNotBlank()) (p.bulletCharacter ?: "•") else null }.getOrNull(),
+                        font = runCatching { r?.fontFamily }.getOrNull(),
+                        underline = runCatching { r?.isUnderlined ?: false }.getOrDefault(false),
+                    )
+                }
+                val anchor = runCatching { when (shape.verticalAlignment) { org.apache.poi.sl.usermodel.VerticalAlignment.MIDDLE -> 1; org.apache.poi.sl.usermodel.VerticalAlignment.BOTTOM -> 2; else -> 0 } }.getOrDefault(0)
+                val insets = runCatching { longArrayOf((shape.leftInset * 12700).toLong(), (shape.topInset * 12700).toLong(), (shape.rightInset * 12700).toLong(), (shape.bottomInset * 12700).toLong()) }.getOrNull()
+                val scale = sel(x, "./p:txBody/a:bodyPr/a:normAutofit")?.newCursor()?.let { c -> try { c.getAttributeText(QName("fontScale"))?.toFloatOrNull()?.div(100000f) } finally { c.dispose() } } ?: 1f
+                val wrap = sel(x, "./p:txBody/a:bodyPr")?.newCursor()?.let { c -> try { c.getAttributeText(QName("wrap")) != "none" } finally { c.dispose() } } ?: true
                 out += SlideShape(
                     id = shape.shapeId,
-                    kind = if (shape is XSLFAutoShape && geometry(shape.xmlObject) !in setOf(null, "rect")) ShapeKind.SHAPE else ShapeKind.TEXT,
+                    kind = if (shape is XSLFAutoShape && geometry(x) !in setOf(null, "rect")) ShapeKind.SHAPE else ShapeKind.TEXT,
                     box = box,
                     paragraphs = shape.textParagraphs.map { it.text },
                     fontSizePt = runCatching { firstRun?.fontSize?.toFloat() }.getOrNull(),
                     bold = runCatching { firstRun?.isBold ?: false }.getOrDefault(false),
-                    textColor = firstRun?.xmlObject?.let { srgbIn(it, "rPr") },
-                    fill = srgbIn(shape.xmlObject, "spPr"),
+                    textColor = looks.firstOrNull()?.color,
+                    fill = fillOf(x, th),
                     isTitle = ph == Placeholder.TITLE || ph == Placeholder.CENTERED_TITLE,
                     isBulleted = ph == Placeholder.BODY || ph == Placeholder.CONTENT,
-                    geometry = geometry(shape.xmlObject),
+                    geometry = geometry(x),
+                    rotation = rot, flipH = fh, flipV = fv, line = lineColor, lineWidthPt = lineW,
+                    looks = looks, anchor = anchor, insets = insets ?: longArrayOf(91440, 45720, 91440, 45720), fontScale = scale, wrap = wrap,
+                    decor = decor,
                 )
             }
             is XSLFPictureShape -> out += SlideShape(
                 shape.shapeId, ShapeKind.PICTURE, box, emptyList(), null, false, null, null, false, false, null,
                 image = runCatching { shape.pictureData?.data }.getOrNull(),
+                rotation = rot, flipH = fh, flipV = fv, line = lineColor, lineWidthPt = lineW,
+                crop = sel(x, "./p:blipFill/a:srcRect")?.newCursor()?.let { c ->
+                    try { arrayOf("l", "t", "r", "b").let { k -> FloatArray(4) { i -> (c.getAttributeText(QName(k[i]))?.toFloatOrNull() ?: 0f) / 100000f } } } finally { c.dispose() }
+                },
+                decor = decor,
             )
-            else -> out += SlideShape(shape.shapeId, ShapeKind.OTHER, box, emptyList(), null, false, null,
-                srgbIn(shape.xmlObject, "spPr"), false, false, geometry(shape.xmlObject))
+            is org.apache.poi.xslf.usermodel.XSLFTable -> {
+                val rows = runCatching { shape.rows.map { r -> r.cells.map { it.text } } }.getOrDefault(emptyList())
+                out += SlideShape(shape.shapeId, ShapeKind.OTHER, box, rows.flatten(), null, false, null, null, false, false, null,
+                    table = rows,
+                    colWidths = runCatching { (0 until shape.numberOfColumns).map { (shape.getColumnWidth(it) * 12700).toLong() } }.getOrNull(),
+                    rowHeights = runCatching { shape.rows.map { (it.height * 12700).toLong() } }.getOrNull(),
+                    decor = decor)
+            }
+            is org.apache.poi.xslf.usermodel.XSLFGraphicFrame -> {
+                val xml = x.xmlText()
+                val kind = when { "drawingml/2006/chart" in xml -> "chart"; "drawingml/2006/diagram" in xml -> "diagram"; else -> "object" }
+                out += SlideShape(shape.shapeId, ShapeKind.OTHER, box, emptyList(), null, false, null, null, false, false, null, objectKind = kind, decor = decor)
+            }
+            else -> {
+                // Lines and connectors: a line from corner to corner (the flips say which corners).
+                val isLine = shape is org.apache.poi.xslf.usermodel.XSLFConnectorShape
+                out += SlideShape(shape.shapeId, if (isLine) ShapeKind.SHAPE else ShapeKind.OTHER, box, emptyList(), null, false, null,
+                    fillOf(x, th), false, false, if (isLine) "line" else geometry(x), rotation = rot, flipH = fh, flipV = fv,
+                    line = lineColor ?: if (isLine) th.scheme("tx1") else null, lineWidthPt = if (isLine && lineW == 0f) 1f else lineW, decor = decor)
+            }
         }
+    }
+
+    /** Fill: the shape's own (solid, or the first colour of a gradient), else the one its style refers to. */
+    private fun fillOf(x: XmlObject, th: Theme): Int? {
+        val spPr = sel(x, "./p:spPr") ?: return null
+        if (sel(spPr, "./a:noFill") != null) return null
+        sel(spPr, "./a:solidFill")?.let { return colorOf(it, th) }
+        sel(spPr, "./a:gradFill/a:gsLst/a:gs")?.let { return colorOf(it, th) }
+        if (sel(spPr, "./a:blipFill") != null || sel(spPr, "./a:pattFill") != null) return null
+        val ref = sel(x, "./p:style/a:fillRef") ?: return null
+        val idx = ref.newCursor().let { c -> try { c.getAttributeText(QName("idx"))?.toIntOrNull() ?: 0 } finally { c.dispose() } }
+        return if (idx > 0) colorOf(ref, th) else null
+    }
+
+    /** Outline colour and width (points): the shape's own line, else its style's. */
+    private fun lineOf(x: XmlObject, th: Theme): Pair<Int?, Float> {
+        val ln = sel(x, "./p:spPr/a:ln")
+        if (ln != null) {
+            if (sel(ln, "./a:noFill") != null) return null to 0f
+            val w = ln.newCursor().let { c -> try { c.getAttributeText(QName("w"))?.toFloatOrNull()?.div(12700f) } finally { c.dispose() } }
+            val color = colorOf(sel(ln, "./a:solidFill"), th)
+            if (color != null) return color to (w ?: 0.75f)
+        }
+        val ref = sel(x, "./p:style/a:lnRef") ?: return null to 0f
+        val idx = ref.newCursor().let { c -> try { c.getAttributeText(QName("idx"))?.toIntOrNull() ?: 0 } finally { c.dispose() } }
+        return if (idx > 0) colorOf(ref, th) to 0.75f * idx else null to 0f
+    }
+
+    /** Turn (degrees) and mirroring from the shape's xfrm. */
+    private fun rotationOf(x: XmlObject): Triple<Float, Boolean, Boolean> {
+        val xfrm = sel(x, "./p:spPr/a:xfrm") ?: sel(x, "./p:xfrm") ?: return Triple(0f, false, false)
+        return xfrm.newCursor().let { c ->
+            try { Triple((c.getAttributeText(QName("rot"))?.toFloatOrNull() ?: 0f) / 60000f, c.getAttributeText(QName("flipH")) in setOf("1", "true"), c.getAttributeText(QName("flipV")) in setOf("1", "true")) }
+            finally { c.dispose() }
+        }
+    }
+
+    /** Text colour a placeholder gets from its layout, the master's text styles, or the theme. */
+    private fun inheritedTextColor(slide: XSLFSlide, x: XmlObject, ph: Placeholder?, th: Theme): Int? {
+        val key = phOf(x)
+        if (key != null) {
+            slide.slideLayout.shapes.firstOrNull { phOf(it.xmlObject)?.first == key.first }?.let { l ->
+                colorOf(sel(l.xmlObject, "./p:txBody/a:lstStyle/a:lvl1pPr/a:defRPr/a:solidFill"), th)?.let { return it }
+                colorOf(sel(l.xmlObject, "./p:txBody/a:p/a:r/a:rPr/a:solidFill"), th)?.let { return it }
+            }
+        }
+        val style = when {
+            ph == Placeholder.TITLE || ph == Placeholder.CENTERED_TITLE -> "p:titleStyle"
+            key != null -> "p:bodyStyle"
+            else -> "p:otherStyle"
+        }
+        colorOf(sel(slide.slideMaster.xmlObject, "./p:txStyles/$style/a:lvl1pPr/a:defRPr/a:solidFill"), th)?.let { return it }
+        return th.scheme("tx1")
     }
 
     private class GroupMap(val outer: Box, val child: Box, val parent: GroupMap?) {
@@ -457,21 +785,68 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
     companion object {
         private const val NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
         private const val NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+        private const val NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        private const val NSDECL = "declare namespace a='$NS_A' declare namespace p='$NS_P' declare namespace r='$NS_R'"
+        private val PRESET = mapOf("black" to 0x000000, "white" to 0xFFFFFF, "red" to 0xFF0000, "green" to 0x008000, "blue" to 0x0000FF,
+            "yellow" to 0xFFFF00, "gray" to 0x808080, "grey" to 0x808080, "orange" to 0xFFA500, "darkBlue" to 0x00008B, "darkRed" to 0x8B0000)
 
         private fun rgbBytes(rgb: Int) = byteArrayOf((rgb shr 16).toByte(), (rgb shr 8).toByte(), rgb.toByte())
 
         fun open(input: InputStream): SlidesSession = SlidesSession(XMLSlideShow(input))
 
-        /** New deck (POI default 4:3 master) with a title slide; optional background colour as a simple template. */
-        fun createNew(title: String, subtitle: String, background: Int? = null): SlidesSession {
+        /**
+         * New deck in 16:9 (as PowerPoint and Google Slides make them today) with a title slide.
+         * [theme] sets the theme's colours, so every new slide, shape and text follows it.
+         */
+        fun createNew(title: String, subtitle: String, background: Int? = null, theme: DeckTheme? = null): SlidesSession {
             val ppt = XMLSlideShow()
+            widen(ppt)
             val s = SlidesSession(ppt)
+            theme?.let { s.applyTheme(it) }
             val layout = ppt.slideMasters.first().getLayout(SlideLayout.TITLE)
             val slide = ppt.createSlide(layout)
             slide.placeholders.getOrNull(0)?.text = title
             slide.placeholders.getOrNull(1)?.text = subtitle
-            if (background != null) s.setBackground(0, background)
+            if (background != null && theme == null) s.setBackground(0, background)
             return s
         }
+
+        /** POI's template is 4:3: the slide and every master and layout position become 16:9. */
+        private fun widen(ppt: XMLSlideShow) {
+            val sz = ppt.ctPresentation.sldSz
+            val k = 12192000.0 / sz.cx.toDouble()
+            sz.cx = 12192000; sz.cy = 6858000
+            val sheets = ppt.slideMasters.flatMap { m -> listOf<XSLFSheet>(m) + m.slideLayouts.toList() }
+            for (sheet in sheets) {
+                val c = sheet.xmlObject.newCursor()
+                try {
+                    while (c.hasNextToken()) {
+                        if (c.toNextToken() == XmlCursor.TokenType.START && c.name?.localPart in setOf("off", "ext", "chOff", "chExt")) {
+                            for (attr in listOf("x", "cx")) c.getAttributeText(QName(attr))?.toLongOrNull()?.let { c.setAttributeText(QName(attr), (it * k).toLong().toString()) }
+                        }
+                    }
+                } finally { c.dispose() }
+            }
+        }
+    }
+
+    /** Writes [t] into the theme's colour scheme and the master's background. */
+    fun applyTheme(t: DeckTheme) {
+        val master = ppt.slideMasters.first()
+        val clr = master.theme?.xmlObject?.let { sel(it, "./a:themeElements/a:clrScheme") } ?: return
+        fun set(name: String, rgb: Int) {
+            val node = sel(clr, "./a:$name") ?: return
+            // Replace whatever colour is there with an explicit one.
+            node.newCursor().let { c -> try { while (c.toFirstChild()) c.removeXml() } finally { c.dispose() } }
+            node.newCursor().let { c ->
+                try { c.toEndToken(); c.beginElement(QName(NS_A, "srgbClr", "a")); c.insertAttributeWithValue("val", "%06X".format(rgb and 0xFFFFFF)) } finally { c.dispose() }
+            }
+        }
+        set("dk1", t.text); set("lt1", t.background); set("dk2", t.text); set("lt2", t.background)
+        t.accents.take(6).forEachIndexed { i, a -> set("accent${i + 1}", a) }
+        themes.clear()
+        val cSld = master.xmlObject.cSld
+        if (cSld.isSetBg) cSld.unsetBg()
+        cSld.addNewBg().addNewBgPr().apply { addNewSolidFill().addNewSrgbClr().`val` = rgbBytes(t.background); addNewEffectLst() }
     }
 }

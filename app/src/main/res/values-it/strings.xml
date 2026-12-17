@@ -853,4 +853,26 @@
     <string name="color_purple">Viola</string>
     <string name="color_cyan">Ciano</string>
     <string name="color_magenta">Magenta</string>
+    <string name="chart_box">Grafico</string>
+    <string name="diagram_box">Diagramma SmartArt</string>
+    <string name="object_box">Oggetto</string>
+    <string name="slide_background">Sfondo della diapositiva</string>
+    <string name="white">Bianco</string>
+    <string name="notes_for">Note della diapositiva %1$d</string>
+    <string name="notes_hint">Cosa dire in questa diapositiva (le vedi solo tu durante la presentazione)</string>
+    <string name="shape_triangle">Triangolo</string>
+    <string name="shape_arrow">Freccia</string>
+    <string name="shape_star">Stella</string>
+    <string name="shape_diamond">Rombo</string>
+    <string name="shape_chevron">Gallone</string>
+    <string name="fit_slide">Adatta</string>
+    <string name="hidden">nascosta</string>
+    <string name="show_slide">Mostra diapositiva</string>
+    <string name="hide_slide">Nascondi diapositiva</string>
+    <string name="open_slide">Apri la diapositiva %1$d</string>
+    <string name="presentation_end">Fine della presentazione. Tocca per uscire.</string>
+    <string name="presenter_view">Vista relatore (note e tempo)</string>
+    <string name="audience_view">Solo la diapositiva</string>
+    <string name="next_slide">Successiva</string>
+    <string name="tpl_night">Notte</string>
 </resources>

@@ -146,7 +146,7 @@ fun rememberToolRunner(vm: AppViewModel): ToolRunner {
                         SheetSession.createNew(ctx.getString(R.string.default_sheet_tab)).use { it.save(out) }
                     }
                     else -> vm.library.createFile("", "${ctx.getString(R.string.default_slides_name)} $date.pptx") { out ->
-                        SlidesSession.createNew(ctx.getString(R.string.default_slides_title), ctx.getString(R.string.default_slides_subtitle), slidesBg).use { it.save(out) }
+                        SlidesSession.createNew(ctx.getString(R.string.default_slides_title), ctx.getString(R.string.default_slides_subtitle), slidesBg, deckTheme(slidesBg)).use { it.save(out) }
                     }
                 }
             }
@@ -198,10 +198,23 @@ fun openProtected(ctx: android.content.Context, vm: AppViewModel) {
     (ctx as io.matita.app.MainActivity).authenticate(requireLock = !hasDocs) { vm.go(Screen.Library(privateDocs = true)) }
 }
 
-/** Templates for new presentations: light backgrounds that keep the default dark text readable. */
+/**
+ * Themes for new presentations: background, text and accent colours (shapes, charts and lines
+ * follow them, as in PowerPoint). The second value is the background, shown in the picker.
+ */
 val SLIDE_TEMPLATES = listOf(
     R.string.tpl_white to null,
     R.string.tpl_sand to 0xF4EDE0,
     R.string.tpl_sky to 0xE3EEF8,
     R.string.tpl_mint to 0xE2F2EA,
+    R.string.tpl_night to 0x1E2430,
 )
+
+/** The full theme behind each template's background colour. */
+fun deckTheme(bg: Int?): io.matita.engine.slides.DeckTheme? = when (bg) {
+    0xF4EDE0 -> io.matita.engine.slides.DeckTheme(0xF4EDE0, 0x3B2F2A, listOf(0xC0622F, 0x8C6D46, 0x5B7553, 0xD4A35B, 0x7A5C8A, 0x3E6F8E))
+    0xE3EEF8 -> io.matita.engine.slides.DeckTheme(0xE3EEF8, 0x1D2B3A, listOf(0x2F6DB5, 0x3AA6B9, 0x5A8F29, 0xF2A541, 0x8E5BA8, 0xD9534F))
+    0xE2F2EA -> io.matita.engine.slides.DeckTheme(0xE2F2EA, 0x1F3A2E, listOf(0x2E8B57, 0x3C9D9B, 0x7BAE37, 0xE0A458, 0x5D6FB0, 0xC75D5D))
+    0x1E2430 -> io.matita.engine.slides.DeckTheme(0x1E2430, 0xF2F2F2, listOf(0xE07A5F, 0x81B29A, 0xF2CC8F, 0x5E81AC, 0xB48EAD, 0x3D9DD3))
+    else -> null
+}

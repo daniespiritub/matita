@@ -77,6 +77,38 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
+import androidx.compose.material.icons.outlined.FormatColorText
+import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.TextIncrease
+import androidx.compose.material.icons.outlined.TextDecrease
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
@@ -135,6 +167,10 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
     var dialog by remember { mutableStateOf<String?>(null) }
     var presenting by remember { mutableStateOf(false) }
     val hint = stringResource(R.string.tap_to_add_text)
+    // A text box just added: if it is left empty, it goes away instead of staying as an empty box.
+    var freshBox by remember { mutableStateOf<Int?>(null) }
+    // Labels for charts and diagrams drawn as boxes.
+    SlideRenderer.chartLabel = stringResource(R.string.chart_box); SlideRenderer.diagramLabel = stringResource(R.string.diagram_box); SlideRenderer.objectLabel = stringResource(R.string.object_box)
 
     val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
@@ -229,11 +265,12 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { normalizeImage(ctx.contentResolver.openInputStream(uri)!!.readBytes()) } }
-                .onSuccess { (png, w, h) ->
+                .onSuccess { img ->
                     edit { ss2 ->
                         val (sw, sh) = ss2.size
-                        val boxW = sw / 2; val boxH = (boxW * h / w.toDouble()).toLong().coerceAtMost(sh * 3 / 4)
-                        selected = ss2.addPicture(current, png, true, EmuBox((sw - boxW) / 2, (sh - boxH) / 2, boxW, boxH))
+                        var boxH = sh * 3 / 5; var boxW = (boxH * img.w / img.h.toDouble()).toLong()
+                        if (boxW > sw * 4 / 5) { boxW = sw * 4 / 5; boxH = (boxW * img.h / img.w.toDouble()).toLong() }
+                        selected = ss2.addPicture(current, img.bytes, img.png, EmuBox((sw - boxW) / 2, (sh - boxH) / 2, boxW, boxH))
                     }
                 }
                 .onFailure { vm.say(friendlyError(ctx, it)) }
@@ -269,8 +306,19 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
         } finally { doc.close(); exporting = null }
     }
 
+    /** Menu of a thumbnail (or a drag): move, duplicate, hide, delete. */
+    fun slideAction(a: String, i: Int) {
+        when {
+            a == "duplicate" -> edit { current = it.duplicateSlide(i) }
+            a == "hide" -> edit { it.setHidden(i, !it.slide(i).hidden) }
+            a == "delete" -> { current = i; dialog = "deleteSlide" }
+            a.startsWith("move:") -> { val to = a.removePrefix("move:").toInt(); if (to != i) { edit { it.moveSlide(i, to) }; current = to } }
+        }
+    }
     var confirmLeave by remember { mutableStateOf(false) }
     BackHandler(enabled = state == SaveState.DIRTY && !presenting) { confirmLeave = true }
+    var wide by remember { mutableStateOf(false) }
+    var editDone by remember { mutableStateOf<(() -> Unit)?>(null) }
     var menu by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -306,7 +354,10 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
             )
         },
         bottomBar = {
-            if (s != null) Column(Modifier.navigationBarsPadding()) {
+            if (s != null && editText != null) TextFormatBar(s.textStyle(current, editText!!.first), onStyle = { size, bold, italic, color, align ->
+                val id = editText!!.first; edit { it.setTextStyle(current, id, size, bold, italic, color, align) }
+            }, onDone = { editDone?.invoke() })
+            else if (s != null) Column(Modifier.navigationBarsPadding()) {
                 Surface(tonalElevation = 3.dp) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         @Composable fun b(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, enabled: Boolean = true, onClick: () -> Unit) =
@@ -316,7 +367,7 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                         b(Icons.Outlined.Add, R.string.add_slide) { dialog = "layout" }
                         b(Icons.Outlined.TextFields, R.string.add_text) {
                             edit { ss -> val (sw, sh) = ss.size; selected = ss.addTextBox(current, EmuBox(sw / 6, sh * 2 / 5, sw * 2 / 3, sh / 6), "") }
-                            selected?.let { editText = it to "" }
+                            selected?.let { editText = it to ""; freshBox = it }
                         }
                         b(Icons.Outlined.Interests, R.string.add_shape) { dialog = "shape" }
                         b(Icons.Outlined.Image, R.string.add_image) { pickImage.launch("image/*") }
@@ -326,58 +377,33 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                         }
                         b(Icons.Outlined.Delete, R.string.delete_element, enabled = selected != null) { val id = selected!!; edit { it.deleteShape(current, id) }; selected = null }
                         b(Icons.Outlined.ContentCopy, R.string.duplicate_slide) { edit { current = it.duplicateSlide(current) } }
-                        b(Icons.AutoMirrored.Outlined.ArrowBack, R.string.move_left, enabled = current > 0) { edit { it.moveSlide(current, current - 1) }; current-- }
-                        b(Icons.AutoMirrored.Outlined.ArrowForward, R.string.move_right, enabled = current < s.slideCount - 1) { edit { it.moveSlide(current, current + 1) }; current++ }
-                        b(Icons.Outlined.Close, R.string.delete_slide, enabled = s.slideCount > 1) { dialog = "deleteSlide" }
+                        b(Icons.Outlined.StickyNote2, R.string.notes) { dialog = "notes" }
+                        b(Icons.Outlined.DeleteSweep, R.string.delete_slide, enabled = s.slideCount > 1) { dialog = "deleteSlide" }
                     }
                 }
-                Thumbnails(s, version, current, initialRef.uri) { current = it; selected = null }
+                if (!wide) Thumbnails(s, version, current, initialRef.uri, vertical = false, onAction = { a, i -> slideAction(a, i) }) { current = it; selected = null }
             }
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+            // Landscape: the slides' list goes to the side, so the slide itself can be big.
+            wide = maxWidth > maxHeight && maxWidth >= 560.dp
             when {
                 error != null -> ErrorBox(friendlyError(error!!)) { vm.back() }
                 s == null || view == null -> CircularProgressIndicator()
-                else -> {
-                    val (sw, sh) = s.size
-                    var drag by remember(current, selected) { mutableStateOf(0f to 0f) }
-                    // Fit the slide inside the available area in both orientations.
-                    BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
-                    val fitW = minOf(maxWidth, maxHeight * (sw / sh.toFloat()))
-                    BoxWithConstraints(Modifier.width(fitW).aspectRatio(sw / sh.toFloat())) {
-                        val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
-                        Canvas(
-                            Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                .semantics { contentDescription = view.shapes.flatMap { it.paragraphs }.joinToString(". ") }
-                                .pointerInput(view) {
-                                    detectTapGestures(
-                                        onTap = { o -> selected = SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)?.id },
-                                        onDoubleTap = { o ->
-                                            SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)?.takeIf { it.kind == ShapeKind.TEXT || it.kind == ShapeKind.SHAPE }
-                                                ?.let { selected = it.id; editText = it.id to it.paragraphs.joinToString("\n") }
-                                        },
-                                    )
-                                }
-                                .pointerInput(view, selected) {
-                                    detectDragGestures(
-                                        onDrag = { change, amount -> if (selected != null) { change.consume(); drag = (drag.first + amount.x) to (drag.second + amount.y) } },
-                                        onDragEnd = {
-                                            val sh0 = view.shapes.firstOrNull { it.id == selected }?.box
-                                            if (sh0 != null && (drag.first != 0f || drag.second != 0f)) {
-                                                val dx = (drag.first * sw / wPx).toLong(); val dy = (drag.second * sh / hPx).toLong()
-                                                val id = selected!!
-                                                edit { it.moveShape(current, id, sh0.copy(x = sh0.x + dx, y = sh0.y + dy)) }
-                                            }
-                                            drag = 0f to 0f
-                                        },
-                                    )
-                                },
-                        ) {
-                            SlideRenderer.draw(drawContext.canvas.nativeCanvas, view, sw, sh, size.width.toInt(), size.height.toInt(), selected, editing = true, hint = hint,
-                                key = initialRef.uri, dragId = selected, dragDx = drag.first, dragDy = drag.second)
-                        }
-                    }
+                else -> Row(Modifier.fillMaxSize()) {
+                    if (wide) Thumbnails(s, version, current, initialRef.uri, vertical = true, onAction = { a, i -> slideAction(a, i) }) { current = it; selected = null }
+                    Box(Modifier.weight(1f).fillMaxSize()) { SlideArea(s, view, current, selected, hint, initialRef.uri, editText,
+                        onSelect = { selected = it },
+                        onEdit = { id, t -> selected = id; editText = id to t },
+                        onMove = { id, box -> edit { it.moveShape(current, id, box) } },
+                        onText = { id, t -> if (t != view.shapes.firstOrNull { it.id == id }?.paragraphs?.joinToString("\n")) edit { it.setText(current, id, t) } },
+                        onEditEnd = { id, t ->
+                            // A new text box left empty goes away (no empty frame left on the slide).
+                            if (id == freshBox && t.isBlank()) { edit { it.deleteShape(current, id) }; selected = null }
+                            freshBox = null; editText = null; editDone = null
+                        },
+                        setDone = { editDone = it })
                     }
                 }
             }
@@ -386,31 +412,30 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
 
     exporting?.let { (i, n) -> io.matita.app.ui.common.BusyOverlay(stringResource(R.string.preparing_pdf_n, i, n)) }
     if (presenting && s != null) Presenter(s, initialRef.uri, current) { presenting = false }
-    editText?.let { (id, text) ->
-        var value by remember(id) { mutableStateOf(text) }
-        AlertDialog(onDismissRequest = { editText = null }, title = { Text(stringResource(R.string.edit_text)) },
-            text = { OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp), label = { Text(stringResource(R.string.one_line_per_paragraph)) }) },
-            // Nothing changed: leave the shape exactly as it is (rewriting it could lose formatting).
-            confirmButton = { Button(onClick = { if (value != text) edit { it.setText(current, id, value) }; editText = null }) { Text(stringResource(R.string.apply)) } },
-            dismissButton = { TextButton(onClick = { editText = null }) { Text(stringResource(R.string.cancel)) } })
-    }
     when (dialog) {
         "layout" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.add_slide)) },
             text = { Column { listOf(NewSlideLayout.TITLE_AND_CONTENT to R.string.layout_title_content, NewSlideLayout.TITLE to R.string.layout_title, NewSlideLayout.TITLE_ONLY to R.string.layout_title_only, NewSlideLayout.BLANK to R.string.layout_blank).forEach { (l, label) ->
                 TextButton(onClick = { edit { current = it.addSlide(l, current) }; dialog = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(label), Modifier.fillMaxWidth()) }
             } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } })
         "shape" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.add_shape)) },
-            text = { Column { listOf("rect" to R.string.shape_rect, "roundRect" to R.string.shape_round, "ellipse" to R.string.shape_ellipse).forEach { (g, label) ->
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { listOf("rect" to R.string.shape_rect, "roundRect" to R.string.shape_round, "ellipse" to R.string.shape_ellipse,
+                "triangle" to R.string.shape_triangle, "rightArrow" to R.string.shape_arrow, "star5" to R.string.shape_star, "diamond" to R.string.shape_diamond, "chevron" to R.string.shape_chevron).forEach { (g, label) ->
                 TextButton(onClick = {
                     edit { ss -> val (sw, sh) = ss.size; selected = ss.addShape(current, EmuBox(sw / 3, sh / 3, sw / 3, sh / 4), g, 0x7FC4B8) }; dialog = null
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(label), Modifier.fillMaxWidth()) }
             } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } })
-        "bg" -> ColorDialog(onPick = { c -> edit { it.setBackground(current, c ?: 0xFFFFFF) }; dialog = null }, onDismiss = { dialog = null }, highlight = false)
+        "bg" -> ColorDialog(onPick = { c -> edit { it.setBackground(current, c ?: 0xFFFFFF) }; dialog = null }, onDismiss = { dialog = null }, highlight = false,
+            title = stringResource(R.string.slide_background), noneLabel = stringResource(R.string.white))
         "deleteSlide" -> ConfirmDialog(stringResource(R.string.delete_slide_q, current + 1), stringResource(R.string.delete_slide_body), stringResource(R.string.delete),
             onConfirm = { edit { it.deleteSlide(current) }; current = (current - 1).coerceAtLeast(0); selected = null }, onDismiss = { dialog = null })
-        "notes" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.notes)) },
-            text = { Text(view?.notes?.ifBlank { null } ?: stringResource(R.string.notes_empty)) },
-            confirmButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.close)) } })
+        "notes" -> {
+            // Speaker notes: what to say on this slide (shown while presenting, not on the slide).
+            var notes by remember(current) { mutableStateOf(view?.notes.orEmpty()) }
+            AlertDialog(onDismissRequest = { dialog = null }, title = { Text(stringResource(R.string.notes_for, current + 1)) },
+                text = { OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp), placeholder = { Text(stringResource(R.string.notes_hint)) }) },
+                confirmButton = { Button(onClick = { if (notes != view?.notes.orEmpty()) edit { it.setNotes(current, notes) }; dialog = null }) { Text(stringResource(R.string.save)) } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } })
+        }
     }
     askRecovery?.let { f ->
         AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.recovery_title)) },
@@ -432,63 +457,396 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
     )
 }
 
+/**
+ * The slide being edited: tap selects, a tap on the selected text (or a double tap) edits it in
+ * place; dragging moves the selected element only when it starts on it; the corner handles
+ * resize it; two fingers zoom and move the slide.
+ */
 @Composable
-private fun Thumbnails(s: SlidesSession, version: Int, current: Int, key: String, onPick: (Int) -> Unit) {
+private fun SlideArea(
+    s: SlidesSession, view: SlideView, current: Int, selected: Int?, hint: String, key: String, editText: Pair<Int, String>?,
+    onSelect: (Int?) -> Unit, onEdit: (Int, String) -> Unit, onMove: (Int, EmuBox) -> Unit,
+    onText: (Int, String) -> Unit, onEditEnd: (Int, String) -> Unit, setDone: ((() -> Unit)?) -> Unit,
+) {
     val (sw, sh) = s.size
-    LazyRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(List(s.slideCount) { it }, key = { i, _ -> "$i-$version" }) { i, _ ->
-            val v = remember(i, version) { runCatching { s.slide(i) }.getOrNull() }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Canvas(Modifier.width(96.dp).aspectRatio(sw / sh.toFloat())
-                    .border(if (i == current) 3.dp else 1.dp, if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
-                    .clickable { onPick(i) }) {
-                    v?.let { SlideRenderer.draw(drawContext.canvas.nativeCanvas, it, sw, sh, size.width.toInt(), size.height.toInt(), key = key) }
+    var zoom by remember(current) { mutableFloatStateOf(1f) }
+    var pan by remember(current) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var drag by remember(current, selected) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var resize by remember(current, selected) { mutableStateOf<android.graphics.RectF?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp).clipToBounds()
+        .pointerInput(current) {
+            // Two fingers: zoom in on the slide and move around it.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                while (true) {
+                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (ev.changes.none { it.pressed }) break
+                    if (ev.changes.count { it.pressed } >= 2) {
+                        zoom = (zoom * ev.calculateZoom()).coerceIn(1f, 5f)
+                        pan = if (zoom <= 1.01f) androidx.compose.ui.geometry.Offset.Zero else pan + ev.calculatePan()
+                        ev.changes.forEach { it.consume() }
+                    }
                 }
-                Text("${i + 1}", style = MaterialTheme.typography.labelSmall)
             }
+        }, contentAlignment = Alignment.Center) {
+        val fitW = minOf(maxWidth, maxHeight * (sw / sh.toFloat()))
+        BoxWithConstraints(Modifier.width(fitW).aspectRatio(sw / sh.toFloat()).graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }) {
+            val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
+            val sx = wPx / sw.toFloat(); val sy = hPx / sh.toFloat()
+            Canvas(
+                Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    .semantics { contentDescription = view.shapes.flatMap { it.paragraphs }.joinToString(". ") }
+                    .pointerInput(view, selected, editText) {
+                        detectTapGestures(
+                            onTap = { o ->
+                                val hit = SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)
+                                val texty = hit?.kind == ShapeKind.TEXT || hit?.kind == ShapeKind.SHAPE
+                                if (editText != null) return@detectTapGestures
+                                // The selected text tapped again: edit it (no double tap needed).
+                                if (hit != null && hit.id == selected && texty) onEdit(hit.id, hit.paragraphs.joinToString("\n")) else onSelect(hit?.id)
+                            },
+                            onDoubleTap = { o ->
+                                SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)?.takeIf { it.kind == ShapeKind.TEXT || it.kind == ShapeKind.SHAPE }
+                                    ?.let { onEdit(it.id, it.paragraphs.joinToString("\n")) }
+                            },
+                        )
+                    }
+                    .pointerInput(view, selected) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val shp = view.shapes.firstOrNull { it.id == selected } ?: return@awaitEachGesture
+                            val b = shp.box ?: return@awaitEachGesture
+                            val handle = SlideRenderer.handleAt(shp, sw, sh, wPx, hPx, down.position.x, down.position.y, 28.dp.toPx())
+                            // A drag that starts outside the selected element does not move it.
+                            if (handle < 0 && SlideRenderer.hit(view, sw, sh, wPx, hPx, down.position.x, down.position.y)?.id != selected) return@awaitEachGesture
+                            val start = android.graphics.RectF(b.x * sx, b.y * sy, (b.x + b.w) * sx, (b.y + b.h) * sy)
+                            var total = androidx.compose.ui.geometry.Offset.Zero
+                            var moving = false
+                            val min = 24.dp.toPx()
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                if (ev.changes.count { it.pressed } >= 2 || ev.changes.any { it.isConsumed && it.id != down.id }) { drag = androidx.compose.ui.geometry.Offset.Zero; resize = null; return@awaitEachGesture }
+                                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!c.pressed) break
+                                total += c.positionChange()
+                                if (!moving && total.getDistance() > viewConfiguration.touchSlop) moving = true
+                                if (!moving) continue
+                                c.consume()
+                                if (handle >= 0) {
+                                    val r = android.graphics.RectF(start)
+                                    when (handle) {
+                                        0 -> { r.left = minOf(start.left + total.x, r.right - min); r.top = minOf(start.top + total.y, r.bottom - min) }
+                                        1 -> { r.right = maxOf(start.right + total.x, r.left + min); r.top = minOf(start.top + total.y, r.bottom - min) }
+                                        2 -> { r.left = minOf(start.left + total.x, r.right - min); r.bottom = maxOf(start.bottom + total.y, r.top + min) }
+                                        else -> { r.right = maxOf(start.right + total.x, r.left + min); r.bottom = maxOf(start.bottom + total.y, r.top + min) }
+                                    }
+                                    // Pictures keep their proportions.
+                                    if (shp.kind == ShapeKind.PICTURE && start.width() > 0) {
+                                        val k = start.height() / start.width(); val hNew = r.width() * k
+                                        if (handle <= 1) r.top = r.bottom - hNew else r.bottom = r.top + hNew
+                                    }
+                                    resize = r
+                                } else drag = total
+                            }
+                            val r = resize
+                            if (moving) {
+                                if (r != null) onMove(shp.id, EmuBox((r.left / sx).toLong(), (r.top / sy).toLong(), (r.width() / sx).toLong(), (r.height() / sy).toLong()))
+                                else onMove(shp.id, b.copy(x = b.x + (total.x / sx).toLong(), y = b.y + (total.y / sy).toLong()))
+                            }
+                            drag = androidx.compose.ui.geometry.Offset.Zero; resize = null
+                        }
+                    },
+            ) {
+                SlideRenderer.draw(drawContext.canvas.nativeCanvas, view, sw, sh, size.width.toInt(), size.height.toInt(), selected, editing = true, hint = hint,
+                    key = key, dragId = selected, dragDx = drag.x, dragDy = drag.y, resizeId = if (resize != null) selected else null, resizeBox = resize)
+            }
+            editText?.let { (id, text) -> view.shapes.firstOrNull { it.id == id }?.let { shp -> InPlaceText(shp, text, sx, sy, onText, onEditEnd, setDone) } }
         }
+        if (zoom > 1.01f) androidx.compose.material3.FilledTonalButton(onClick = { zoom = 1f; pan = androidx.compose.ui.geometry.Offset.Zero },
+            modifier = Modifier.align(Alignment.TopEnd)) { Text(stringResource(R.string.fit_slide)) }
     }
 }
 
-/** Full-screen slideshow: tap right half (or swipe) for next, left half for previous. */
+/** The text of a shape typed right on the slide, in its own size, colour and alignment. */
+@Composable
+private fun InPlaceText(shp: io.matita.engine.slides.SlideShape, initial: String, sx: Float, sy: Float,
+                        onText: (Int, String) -> Unit, onEnd: (Int, String) -> Unit, setDone: ((() -> Unit)?) -> Unit) {
+    val b = shp.box ?: return
+    var value by remember(shp.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
+    val density = LocalDensity.current
+    val look = shp.looks.firstOrNull()
+    val px = (look?.sizePt ?: shp.fontSizePt ?: if (shp.isTitle) 40f else 18f) * 12700f * sx
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(shp.id) { focus.requestFocus() }
+    fun finish() { onText(shp.id, value.text); onEnd(shp.id, value.text) }
+    androidx.compose.runtime.DisposableEffect(shp.id) { setDone { finish() }; onDispose { setDone(null) } }
+    BackHandler { finish() }
+    // Readable even when the slide is small (landscape with the keyboard open): at least 16 sp,
+    // and then the field grows beyond the shape instead of squeezing the words.
+    val small = with(density) { px.toSp().value } < 16f
+    androidx.compose.foundation.text.BasicTextField(value, { value = it },
+        Modifier.offset { androidx.compose.ui.unit.IntOffset((b.x * sx).toInt(), (b.y * sy).toInt()) }
+            .then(if (small) Modifier.widthIn(min = with(density) { (b.w * sx).toDp() }, max = 640.dp).heightIn(min = 48.dp)
+                  else Modifier.size(with(density) { (b.w * sx).toDp() }, with(density) { (b.h * sy).toDp().coerceAtLeast(48.dp) }))
+            .background(Color.White.copy(alpha = 0.94f)).border(2.dp, MaterialTheme.colorScheme.primary).padding(4.dp).focusRequester(focus),
+        textStyle = androidx.compose.ui.text.TextStyle(
+            fontSize = if (small) androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp) else with(density) { px.toSp() },
+            color = look?.color?.let { Color(0xFF000000.toInt() or it) }?.takeIf { it.luminance() < 0.85f } ?: Color(0xFF1B1D1B),
+            textAlign = when (look?.align) { 1 -> androidx.compose.ui.text.style.TextAlign.Center; 2 -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start },
+            fontWeight = if (look?.bold == true) androidx.compose.ui.text.font.FontWeight.Bold else null,
+            fontStyle = if (look?.italic == true) androidx.compose.ui.text.font.FontStyle.Italic else null,
+        ),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary))
+}
+
+/** Format of the text being typed: size, bold, italic, colour, alignment; «Listo» ends editing. */
+@Composable
+private fun TextFormatBar(look: io.matita.engine.slides.ParaLook?, onStyle: (Float?, Boolean?, Boolean?, Int?, Int?) -> Unit, onDone: () -> Unit) {
+    var colors by remember { mutableStateOf(false) }
+    val size = look?.sizePt ?: 18f
+    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, modifier = Modifier.imePadding()) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            @Composable fun t(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, on: Boolean = false, click: () -> Unit) =
+                io.matita.app.ui.editor.text.ToolbarButton(icon, stringResource(label), false, on, click)
+            t(Icons.Outlined.TextDecrease, R.string.smaller) { onStyle((size - 2).coerceAtLeast(6f), null, null, null, null) }
+            Text(if (size % 1f == 0f) size.toInt().toString() else size.toString(), style = MaterialTheme.typography.labelLarge)
+            t(Icons.Outlined.TextIncrease, R.string.larger) { onStyle((size + 2).coerceAtMost(200f), null, null, null, null) }
+            t(Icons.Outlined.FormatBold, R.string.bold, look?.bold == true) { onStyle(null, !(look?.bold ?: false), null, null, null) }
+            t(Icons.Outlined.FormatItalic, R.string.italic, look?.italic == true) { onStyle(null, null, !(look?.italic ?: false), null, null) }
+            t(Icons.Outlined.FormatColorText, R.string.text_color) { colors = true }
+            t(Icons.AutoMirrored.Outlined.FormatAlignLeft, R.string.align_left, (look?.align ?: 0) == 0) { onStyle(null, null, null, null, 0) }
+            t(Icons.Outlined.FormatAlignCenter, R.string.align_center, look?.align == 1) { onStyle(null, null, null, null, 1) }
+            t(Icons.AutoMirrored.Outlined.FormatAlignRight, R.string.align_right, look?.align == 2) { onStyle(null, null, null, null, 2) }
+            Spacer(Modifier.size(8.dp))
+            Button(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.done)) }
+        }
+    }
+    if (colors) ColorDialog(onPick = { c -> colors = false; if (c != null) onStyle(null, null, null, c, null) }, onDismiss = { colors = false }, highlight = false)
+}
+
+/**
+ * The slides' list (a row, or a column in landscape). Tap opens a slide; press and drag moves
+ * it; press and hold without moving opens its menu (duplicate, hide, move, delete).
+ */
+@Composable
+private fun Thumbnails(s: SlidesSession, version: Int, current: Int, key: String, vertical: Boolean, onAction: (String, Int) -> Unit, onPick: (Int) -> Unit) {
+    val (sw, sh) = s.size
+    val n = s.slageCountSafe()
+    var menuFor by remember { mutableStateOf<Int?>(null) }
+    var dragging by remember { mutableStateOf<Int?>(null) }
+    var dragOff by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val thumbW = if (vertical) 120.dp else 96.dp
+    val stepPx = with(density) { (if (vertical) thumbW / (sw / sh.toFloat()) + 26.dp else thumbW + 8.dp).toPx() }
+    val item: @Composable (Int) -> Unit = { i ->
+        val v = remember(i, version) { runCatching { s.slide(i) }.getOrNull() }
+        Box {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier
+                .graphicsLayer {
+                    if (dragging == i) { if (vertical) translationY = dragOff else translationX = dragOff; scaleX = 1.06f; scaleY = 1.06f; shadowElevation = 12f }
+                }
+                // Inside the click: a long press (with or without a drag) is handled here first.
+                .clickable(onClickLabel = stringResource(R.string.open_slide, i + 1)) { onPick(i) }
+                .pointerInput(i, n) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { dragging = i; dragOff = 0f },
+                        onDrag = { c, a -> c.consume(); dragOff += if (vertical) a.y else a.x },
+                        onDragEnd = {
+                            val to = (i + kotlin.math.round(dragOff / stepPx).toInt()).coerceIn(0, n - 1)
+                            dragging = null; dragOff = 0f
+                            if (to != i) onAction("move:$to", i) else menuFor = i
+                        },
+                        onDragCancel = { dragging = null; dragOff = 0f },
+                    )
+                }) {
+                Canvas(Modifier.width(thumbW).aspectRatio(sw / sh.toFloat())
+                    .border(if (i == current) 3.dp else 1.dp, if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                    .alpha(if (v?.hidden == true) 0.4f else 1f)) {
+                    v?.let { SlideRenderer.draw(drawContext.canvas.nativeCanvas, it, sw, sh, size.width.toInt(), size.height.toInt(), key = key) }
+                }
+                Text(if (v?.hidden == true) "${i + 1} · ${stringResource(R.string.hidden)}" else "${i + 1}", style = MaterialTheme.typography.labelSmall)
+            }
+            DropdownMenu(menuFor == i, { menuFor = null }) {
+                @Composable fun mi(label: Int, enabled: Boolean = true, a: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = enabled, onClick = { menuFor = null; a() })
+                mi(R.string.duplicate_slide) { onAction("duplicate", i) }
+                mi(if (v?.hidden == true) R.string.show_slide else R.string.hide_slide) { onAction("hide", i) }
+                mi(if (vertical) R.string.move_up else R.string.move_left, i > 0) { onAction("move:${i - 1}", i) }
+                mi(if (vertical) R.string.move_down else R.string.move_right, i < n - 1) { onAction("move:${i + 1}", i) }
+                mi(R.string.delete_slide, n > 1) { onAction("delete", i) }
+            }
+        }
+    }
+    if (vertical) androidx.compose.foundation.lazy.LazyColumn(Modifier.width(144.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        items(n, key = { "$it-$version" }) { item(it) }
+    } else LazyRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(n, key = { "$it-$version" }) { item(it) }
+    }
+}
+
+private fun SlidesSession.slageCountSafe() = runCatching { slideCount }.getOrDefault(0)
+
+/** A plain view that draws one slide: used on an external screen (projector, TV, cast display). */
+private class SlideCanvasView(context: android.content.Context, val s: SlidesSession, val key: String) : android.view.View(context) {
+    var index = 0; set(v) { field = v; view = runCatching { s.slide(v) }.getOrNull(); invalidate() }
+    var black = false; set(v) { field = v; invalidate() }
+    var ended = false; set(v) { field = v; invalidate() }
+    private var view: SlideView? = null
+    override fun onDraw(c: android.graphics.Canvas) {
+        c.drawColor(android.graphics.Color.BLACK)
+        val v = view ?: return
+        if (black || ended) return
+        val (sw, sh) = s.size
+        val k = minOf(width / sw.toFloat(), height / sh.toFloat())
+        val w = (sw * k).toInt(); val h = (sh * k).toInt()
+        c.save(); c.translate((width - w) / 2f, (height - h) / 2f)
+        SlideRenderer.draw(c, v, sw, sh, w, h, key = key)
+        c.restore()
+    }
+}
+
+/**
+ * Full-screen slideshow: tap the right half (or swipe, or a remote's / keyboard's next key)
+ * for the next slide, the left half for the previous one. Hidden slides are skipped. The
+ * presenter view shows the notes, the time and the next slide; with an external screen
+ * connected, the slides go there and the phone keeps the presenter view.
+ */
 @Composable
 private fun Presenter(s: SlidesSession, key: String, start: Int, onExit: () -> Unit) {
-    var i by remember { mutableIntStateOf(start) }
+    val order = remember { (0 until s.slideCount).filter { runCatching { !s.slide(it).hidden }.getOrDefault(true) }.ifEmpty { (0 until s.slideCount).toList() } }
+    var pos by remember { mutableIntStateOf(order.indexOfFirst { it >= start }.coerceAtLeast(0)) }
+    var ended by remember { mutableStateOf(false) }
+    var black by remember { mutableStateOf(false) }
     val (sw, sh) = s.size
     val reduce = LocalReduceMotion.current
     val view = LocalView.current
-    androidx.compose.runtime.DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    val ctx = LocalContext.current
+    val startedAt = remember { System.currentTimeMillis() }
+    var now by remember { mutableStateOf(startedAt) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    // An external screen (projector, TV): the slides go there, the phone shows the presenter view.
+    val external = remember {
+        val dm = ctx.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+        dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()?.let { d ->
+            val canvas = SlideCanvasView(ctx, s, key)
+            runCatching { android.app.Presentation(ctx, d).apply { setContentView(canvas); show() } }.getOrNull()?.let { it to canvas }
+        }
+    }
+    var presenterView by remember { mutableStateOf(external != null) }
+    LaunchedEffect(pos, ended, black) { external?.second?.let { it.index = order[pos]; it.ended = ended; it.black = black } }
+    androidx.compose.runtime.DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false; external?.first?.dismiss() } }
+    fun next() { if (ended) onExit() else if (pos < order.size - 1) pos++ else ended = true }
+    fun prev() { if (ended) ended = false else if (pos > 0) pos-- }
     var dragX by remember { mutableFloatStateOf(0f) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     Dialog(onDismissRequest = onExit, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Real full screen: the status and navigation bars hide (a swipe from the edge shows them).
+        val dv = LocalView.current
+        LaunchedEffect(Unit) {
+            (dv.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+                androidx.core.view.WindowCompat.getInsetsController(w, dv).apply {
+                    hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
+            focus.requestFocus()
+        }
         Box(Modifier.fillMaxSize().background(Color.Black)
-            .pointerInput(Unit) {
-                detectTapGestures { o -> if (o.x > size.width / 2) { if (i < s.slideCount - 1) i++ else onExit() } else if (i > 0) i-- }
+            .focusRequester(focus).focusable()
+            .onKeyEvent { e ->
+                // Presentation remotes and keyboards: next / previous / black screen / end.
+                if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onKeyEvent false
+                when (e.key) {
+                    Key.DirectionRight, Key.DirectionDown, Key.PageDown, Key.Spacebar, Key.Enter, Key.N, Key.MediaNext -> { next(); true }
+                    Key.DirectionLeft, Key.DirectionUp, Key.PageUp, Key.Backspace, Key.P, Key.MediaPrevious -> { prev(); true }
+                    Key.B, Key.Period -> { black = !black; true }
+                    Key.Escape -> { onExit(); true }
+                    else -> false
+                }
             }
             .pointerInput(Unit) {
-                detectDragGestures(onDragEnd = { if (dragX < -80 && i < s.slideCount - 1) i++ else if (dragX > 80 && i > 0) i--; dragX = 0f }) { _, a -> dragX += a.x }
+                detectTapGestures { o -> if (black) black = false else if (o.x > size.width / 2) next() else prev() }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(onDragEnd = { if (dragX < -80) next() else if (dragX > 80) prev(); dragX = 0f }) { _, a -> dragX += a.x }
             },
             contentAlignment = Alignment.Center,
         ) {
-            Crossfade(i, animationSpec = if (reduce) snap() else tween(250), label = "slide") { idx ->
-                val v = remember(idx) { s.slide(idx) }
-                Canvas(Modifier.fillMaxWidth().aspectRatio(sw / sh.toFloat()).semantics { contentDescription = v.shapes.flatMap { it.paragraphs }.joinToString(". ") }) {
-                    SlideRenderer.draw(drawContext.canvas.nativeCanvas, v, sw, sh, size.width.toInt(), size.height.toInt(), key = key)
+            when {
+                ended -> Text(stringResource(R.string.presentation_end), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleMedium)
+                black -> {}
+                presenterView -> PresenterView(s, key, order, pos, now - startedAt, sw, sh)
+                else -> Crossfade(order[pos], animationSpec = if (reduce) snap() else tween(250), label = "slide") { idx ->
+                    val v = remember(idx) { s.slide(idx) }
+                    Canvas(Modifier.fillMaxSize().semantics { contentDescription = v.shapes.flatMap { it.paragraphs }.joinToString(". ") }) {
+                        val k = minOf(size.width / sw, size.height / sh)
+                        val w = sw * k; val h = sh * k
+                        drawContext.canvas.nativeCanvas.apply {
+                            save(); translate((size.width - w) / 2f, (size.height - h) / 2f)
+                            SlideRenderer.draw(this, v, sw, sh, w.toInt(), h.toInt(), key = key)
+                            restore()
+                        }
+                    }
                 }
             }
-            Text("${i + 1} / ${s.slideCount}", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
-            IconButton(onClick = onExit, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Outlined.Close, stringResource(R.string.end_presentation), tint = Color.White) }
+            if (!ended) Text("${pos + 1} / ${order.size}", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
+            Row(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                IconButton(onClick = { presenterView = !presenterView }) {
+                    Icon(Icons.Outlined.StickyNote2, stringResource(if (presenterView) R.string.audience_view else R.string.presenter_view), tint = Color.White.copy(alpha = if (presenterView) 1f else 0.7f))
+                }
+                IconButton(onClick = onExit) { Icon(Icons.Outlined.Close, stringResource(R.string.end_presentation), tint = Color.White) }
+            }
         }
     }
 }
 
-/** Re-encodes any picked image as PNG (removing EXIF location data) and returns it with its size. */
-private fun normalizeImage(bytes: ByteArray): Triple<ByteArray, Int, Int> {
+/** What the presenter sees: this slide, the next one, the notes and the time. */
+@Composable
+private fun PresenterView(s: SlidesSession, key: String, order: List<Int>, pos: Int, elapsed: Long, sw: Long, sh: Long) {
+    val idx = order[pos]
+    val v = remember(idx) { s.slide(idx) }
+    val next = remember(pos) { order.getOrNull(pos + 1)?.let { runCatching { s.slide(it) }.getOrNull() } }
+    val time = "%d:%02d".format(elapsed / 60000, elapsed / 1000 % 60)
+    BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp)) {
+        val wideScreen = maxWidth > maxHeight
+        @Composable fun slide(m: Modifier, sv: SlideView) = Canvas(m.aspectRatio(sw / sh.toFloat())) {
+            SlideRenderer.draw(drawContext.canvas.nativeCanvas, sv, sw, sh, size.width.toInt(), size.height.toInt(), key = key)
+        }
+        @Composable fun side(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(time, color = Color.White, style = MaterialTheme.typography.headlineMedium)
+            if (next != null) { Text(stringResource(R.string.next_slide), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge); slide(Modifier.fillMaxWidth(0.8f), next) }
+            Text(v.notes.ifBlank { stringResource(R.string.notes_empty) }, color = Color.White, style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.verticalScroll(rememberScrollState()))
+        }
+        if (wideScreen) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            slide(Modifier.weight(1.4f), v)
+            side(Modifier.weight(1f).fillMaxHeight())
+        } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            slide(Modifier.fillMaxWidth(), v)
+            side(Modifier.fillMaxWidth().weight(1f))
+        }
+    }
+}
+
+/**
+ * Re-encodes a picked image (removing EXIF location data): upright as the camera saw it, at most
+ * 1920 px on its long side, JPEG for photos (PNG only when it has transparency). Returns the
+ * bytes, whether they are PNG, and the size.
+ */
+private fun normalizeImage(bytes: ByteArray): NormalImage {
     val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
     var sample = 1
-    while (maxOf(o.outWidth, o.outHeight) / sample > 1920) sample *= 2
-    val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 1920) sample *= 2
+    var bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
         ?: error("Unreadable image")
-    val out = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-    return Triple(out, bmp.width, bmp.height).also { bmp.recycle() }
+    val turn = runCatching { androidx.exifinterface.media.ExifInterface(java.io.ByteArrayInputStream(bytes)).rotationDegrees }.getOrDefault(0)
+    if (turn != 0) bmp = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(turn.toFloat()) }, true)
+    val scale = minOf(1f, 1920f / maxOf(bmp.width, bmp.height))
+    if (scale < 1f) bmp = android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+    val png = bmp.hasAlpha()
+    val out = java.io.ByteArrayOutputStream().also { bmp.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, if (png) 100 else 85, it) }.toByteArray()
+    return NormalImage(out, png, bmp.width, bmp.height).also { bmp.recycle() }
 }
+
+private class NormalImage(val bytes: ByteArray, val png: Boolean, val w: Int, val h: Int)
