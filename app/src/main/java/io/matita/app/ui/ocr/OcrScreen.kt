@@ -15,12 +15,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +68,7 @@ import java.util.Locale
  * "Extract text from a photo": offline OCR of one or more pictures. The text
  * can be copied, read aloud, or saved as a TXT or DOCX in My documents.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun OcrScreen(vm: AppViewModel, initial: List<DocRef>) {
     val ctx = LocalContext.current
@@ -78,19 +80,41 @@ fun OcrScreen(vm: AppViewModel, initial: List<DocRef>) {
     var running by remember { mutableStateOf(false) }
     var lowConfidence by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
+    /** Language of the paper: "" = the phone's language first, then the others. */
+    var lang by remember { mutableStateOf("") }
+    /** The recognised text as the person corrected it. */
+    var edited by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    // The system's photo picker (photos only, no file browser).
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         if (uris.isNotEmpty()) { refs = uris.map { vm.io.refFor(it) }; text = null }
     }
-    LaunchedEffect(Unit) { if (refs.isEmpty()) pick.launch(arrayOf("image/*")) }
+    fun pickPhotos() = pick.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    // A photo taken now with the phone's camera app, kept in the cache only.
+    val camFile = remember { java.io.File(java.io.File(ctx.cacheDir, "share").apply { mkdirs() }, "ocr-photo.jpg") }
+    val camUri = remember { androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", camFile) }
+    val take = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) { refs = listOf(DocRef(android.net.Uri.fromFile(camFile).toString(), camFile.name, "image/jpeg")); text = null }
+    }
+    var cameraDenied by remember { mutableStateOf(false) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) take.launch(camUri)
+        else cameraDenied = (ctx as? android.app.Activity)?.shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA) == false
+    }
+    fun takePhoto() {
+        // Matita declares the camera, so Android only lets the camera app open once the permission is given.
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) take.launch(camUri)
+        else if (cameraDenied) ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null)))
+        else askCamera.launch(android.Manifest.permission.CAMERA)
+    }
 
-    LaunchedEffect(refs) {
+    LaunchedEffect(refs, lang) {
         if (refs.isEmpty()) return@LaunchedEffect
         running = true; progress = 0f
         job = launch {
             try {
                 val result = withContext(Dispatchers.Default) {
-                    OcrEngine.open(ctx).use { ocr ->
+                    (if (lang.isEmpty()) OcrEngine.open(ctx) else OcrEngine.open(ctx, lang)).use { ocr ->
                         val parts = mutableListOf<String>(); var conf = 0
                         refs.forEachIndexed { i, r ->
                             ensureActive()
@@ -104,25 +128,35 @@ fun OcrScreen(vm: AppViewModel, initial: List<DocRef>) {
                         parts.joinToString("\n\n")
                     }
                 }
-                text = result
+                text = result; edited = androidx.compose.ui.text.input.TextFieldValue(result)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (t: Throwable) { vm.say(friendlyError(ctx, t)); text = "" }
             running = false
         }
     }
 
-    Scaffold(topBar = { MatitaTopBar(stringResource(R.string.tool_ocr_simple), onBack = { job?.cancel(); vm.back() }) }) { pad ->
+    val typing = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    Scaffold(topBar = {
+        MatitaTopBar(stringResource(R.string.tool_ocr_simple), onBack = { job?.cancel(); vm.back() }) {
+            if (typing) androidx.compose.material3.TextButton(onClick = { keyboard?.hide(); focus.clearFocus() }) { Text(stringResource(R.string.done)) }
+        }
+    }) { pad ->
         Column(
-            Modifier.fillMaxSize().padding(pad).wrapContentWidth().widthIn(max = 840.dp).padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().padding(pad).imePadding().wrapContentWidth().widthIn(max = 840.dp).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val t = text
             when {
                 refs.isEmpty() -> io.matita.app.ui.common.ToolStart(
                     io.matita.app.ui.home.Tool.OCR.icon, stringResource(R.string.tool_ocr_simple), stringResource(R.string.ocr_intro),
-                    stringResource(R.string.ocr_choose_photos), onAction = { pick.launch(arrayOf("image/*")) },
+                    stringResource(R.string.ocr_choose_photos), onAction = { pickPhotos() },
                 ) {
-                    OutlinedButton(onClick = { vm.replace(Screen.Scanner()) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.tool_scan_simple)) }
+                    OutlinedButton(onClick = { takePhoto() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text(stringResource(if (cameraDenied) R.string.open_settings else R.string.ocr_take_photo))
+                    }
+                    if (cameraDenied) Text(stringResource(R.string.camera_denied_body), style = MaterialTheme.typography.bodySmall)
                 }
                 running -> {
                     Text(stringResource(R.string.ocr_working), style = MaterialTheme.typography.titleMedium)
@@ -131,27 +165,50 @@ fun OcrScreen(vm: AppViewModel, initial: List<DocRef>) {
                 }
                 t.isNullOrBlank() -> {
                     Text(stringResource(R.string.ocr_nothing), style = MaterialTheme.typography.bodyLarge)
-                    Button(onClick = { pick.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.ocr_choose_photos)) }
+                    LangChips(lang) { lang = it }
+                    Button(onClick = { pickPhotos() }) { Text(stringResource(R.string.ocr_choose_photos)) }
                 }
                 else -> {
+                    // While typing (keyboard open) the text gets all the room; the tools come back after.
+                    val now = edited.text
+                    if (!typing) {
                     if (lowConfidence) Notice(stringResource(R.string.ocr_low_confidence))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Wrong language read badly: choose it and the photos are read again.
+                    LangChips(lang) { lang = it }
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
-                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("text", t))
+                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("text", now))
                             vm.say(ctx.getString(R.string.copied))
                         }) { Text(stringResource(R.string.copy)) }
-                        OutlinedButton(onClick = { if (tts.speaking) tts.stop() else tts.speak(t) }) { Text(stringResource(if (tts.speaking) R.string.stop_reading else R.string.read_aloud)) }
+                        OutlinedButton(onClick = {
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, now)
+                            ctx.startActivity(android.content.Intent.createChooser(send, ctx.getString(R.string.share)))
+                        }) { Text(stringResource(R.string.share)) }
+                        OutlinedButton(onClick = { if (tts.speaking) tts.stop() else tts.speak(now) }) { Text(stringResource(if (tts.speaking) R.string.stop_reading else R.string.read_aloud)) }
+                        OutlinedButton(onClick = { scope.launch { saveText(vm, ctx, now, docx = true) } }) { Text(stringResource(R.string.save_as_docx)) }
+                        OutlinedButton(onClick = { scope.launch { saveText(vm, ctx, now, docx = false) } }) { Text(stringResource(R.string.save_as_txt)) }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { scope.launch { saveText(vm, ctx, t, docx = true) } }) { Text(stringResource(R.string.save_as_docx)) }
-                        OutlinedButton(onClick = { scope.launch { saveText(vm, ctx, t, docx = false) } }) { Text(stringResource(R.string.save_as_txt)) }
                     }
-                    SelectionContainer(Modifier.weight(1f)) {
-                        Text(t, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge)
-                    }
+                    // The text can be corrected before copying or saving it.
+                    androidx.compose.material3.OutlinedTextField(
+                        edited, { edited = it }, Modifier.fillMaxWidth().weight(1f),
+                        textStyle = MaterialTheme.typography.bodyLarge, label = { Text(stringResource(R.string.ocr_text_label)) },
+                    )
                 }
             }
             Spacer(Modifier.size(8.dp))
+        }
+    }
+}
+
+/** The language of the paper; choosing one reads the photos again. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun LangChips(lang: String, onPick: (String) -> Unit) {
+    val opts = listOf("" to R.string.ocr_lang_auto, "spa" to R.string.lang_es, "ita" to R.string.lang_it, "eng" to R.string.lang_en)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        opts.forEach { (code, label) ->
+            androidx.compose.material3.FilterChip(lang == code, { onPick(code) }, { Text(stringResource(label)) })
         }
     }
 }

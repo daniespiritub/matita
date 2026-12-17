@@ -876,4 +876,23 @@
     <string name="audience_view">Slide only</string>
     <string name="next_slide">Next</string>
     <string name="tpl_night">Night</string>
+    <string name="camera_denied_body">The camera was turned off for Matita. To use it, allow it in the settings (Permissions › Camera). You can also use photos you already have.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="scan_many">Several pages</string>
+    <string name="flash_on">Turn the light on</string>
+    <string name="flash_off">Turn the light off</string>
+    <string name="file_name">Name</string>
+    <string name="scan_pages_hint">Tap a page to crop it again; the arrows change the order.</string>
+    <string name="ocr_page_x_of_y">Recognising text… page %1$d of %2$d</string>
+    <string name="ocr_take_photo">Take a photo</string>
+    <string name="ocr_text_label">Text (you can correct it)</string>
+    <string name="ocr_lang_auto">Automatic</string>
+    <string name="shared_scan">Scan</string>
+    <string name="shared_scan_body">Find the sheet, straighten it and clean it up, then a PDF</string>
+    <string name="shared_pdf_body">Make a PDF, unchanged</string>
+    <string name="shared_ocr_body">Read the text</string>
+    <plurals name="shared_images_title">
+        <item quantity="one">What do you want to do with this photo?</item>
+        <item quantity="other">What do you want to do with %1$d photos?</item>
+    </plurals>
 </resources>

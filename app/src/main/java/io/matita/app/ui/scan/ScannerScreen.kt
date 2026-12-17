@@ -70,11 +70,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.FlashOff
+import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -111,7 +117,7 @@ private enum class Stage { CAMERA, CROP, FILTER, DONE }
  * A scanned page: the full image as a JPEG file in the draft folder (so many pages never
  * fill the memory, and a closed app does not lose them) and a small picture for the list.
  */
-private class ScanPage(val file: java.io.File, val thumb: Bitmap)
+private class ScanPage(val file: java.io.File, val thumb: Bitmap, val original: java.io.File? = null, val quad: Quad = Quad.DEFAULT, val filter: ScanFilter = ScanFilter.ENHANCED)
 
 private fun thumbOf(b: Bitmap): Bitmap {
     val s = 360f / maxOf(b.width, b.height)
@@ -128,12 +134,26 @@ private fun readThumb(f: java.io.File): Bitmap? {
 
 /** Multi-page document scanner. Everything runs on the phone; images never leave it. */
 @Composable
-fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
+fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean, images: List<DocRef> = emptyList()) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
-    LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
+    // Denied for good ("Don't ask again"): Android no longer shows its question, so the button opens the settings.
+    var deniedForGood by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        granted = it
+        deniedForGood = !it && (ctx as? android.app.Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false
+    }
+    LaunchedEffect(Unit) { if (!granted && images.isEmpty()) ask.launch(Manifest.permission.CAMERA) }
+    // Back from the settings: look again.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        }
+        lifecycle.addObserver(o); onDispose { lifecycle.removeObserver(o) }
+    }
+    fun openSettings() = ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null)))
 
     var stage by remember { mutableStateOf(Stage.CAMERA) }
     var shot by remember { mutableStateOf<Bitmap?>(null) }
@@ -148,6 +168,12 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
     val draftDir = remember { java.io.File(ctx.filesDir, "scan-draft").apply { mkdirs() } }
     var askResume by remember { mutableStateOf<List<java.io.File>?>(null) }
     var askLeave by remember { mutableStateOf(false) }
+    /** Page being cropped again (tapped in the list), or -1 for a new page. */
+    var redo by remember { mutableStateOf(-1) }
+    var original by remember { mutableStateOf<java.io.File?>(null) }
+    var docName by remember { mutableStateOf(ctx.getString(R.string.scan_name) + " " + SimpleDateFormat("d MMM yyyy HH.mm", Locale.getDefault()).format(Date())) }
+    /** Pictures shared to Matita or picked, waiting to be cropped one after the other. */
+    val queue = remember { mutableStateListOf<DocRef>().apply { addAll(images) } }
 
     // Pages left from a scan that was interrupted (app closed, phone restarted…): offer them back.
     LaunchedEffect(Unit) {
@@ -155,32 +181,63 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
         if (left.isNotEmpty() && pages.isEmpty()) askResume = left
     }
 
+    /** A picture into the cropping step (sheet found automatically when possible). */
+    suspend fun loadForCrop(r: DocRef) {
+        val b = withContext(Dispatchers.IO) { runCatching { io.matita.app.ui.ocr.decodeImage(ctx, vm, r, 2600) }.getOrNull() } ?: return
+        shot = b; original = null; quad = withContext(Dispatchers.Default) { ScanImage.detect(b) } ?: Quad.DEFAULT; stage = Stage.CROP
+    }
     /** Keeps a finished page as a JPEG in the draft folder; only a small picture stays in memory. */
-    fun keepPage(b: Bitmap, then: () -> Unit) {
+    fun keepPage(b: Bitmap, src: Bitmap? = shot, q: Quad = quad, fl: ScanFilter = filter, then: () -> Unit) {
         busy = ctx.getString(R.string.working)
+        val at = redo
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val f = java.io.File(draftDir, "p${System.currentTimeMillis()}.jpg")
+                    val stamp = System.currentTimeMillis()
+                    val f = java.io.File(draftDir, "p$stamp.jpg")
                     f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                    ScanPage(f, thumbOf(b))
+                    // The photo as taken stays too (outside the page list), so the page can be cropped again.
+                    val o = original ?: src?.let { s0 -> java.io.File(draftDir, "o$stamp.orig").also { of -> of.outputStream().use { s0.compress(Bitmap.CompressFormat.JPEG, 88, it) } } }
+                    // How it was cropped, so cropping it again starts from there (also after a restart).
+                    java.io.File(draftDir, "p$stamp.crop").writeText(q.points.joinToString(",") { "${it.x},${it.y}" } + "," + fl.name)
+                    ScanPage(f, thumbOf(b), o, q, fl)
                 }
-            }.onSuccess { pages.add(it); shot = null; cropped = null; filtered = null; then() }
-                .onFailure { vm.say(friendlyError(ctx, it)) }
+            }.onSuccess { p ->
+                if (at in pages.indices) {
+                    val old = pages[at]; old.file.delete(); java.io.File(old.file.path.removeSuffix(".jpg") + ".crop").delete()
+                    if (old.original != p.original) old.original?.delete()
+                    pages[at] = p
+                } else pages.add(p)
+                shot = null; cropped = null; filtered = null; original = null; redo = -1
+                // Shared or picked pictures: the next one comes straight to cropping.
+                val next = queue.removeFirstOrNull()
+                if (next != null && at < 0) scope.launch { loadForCrop(next) } else then()
+            }.onFailure { vm.say(friendlyError(ctx, it)) }
             busy = null
         }
     }
     fun discardDraft() { pages.clear(); scope.launch(Dispatchers.IO) { draftDir.listFiles()?.forEach { it.delete() } } }
+
+    LaunchedEffect(Unit) { queue.removeFirstOrNull()?.let { loadForCrop(it) } }
+
+    /** Several pages in a row: each photo is cropped and cleaned up on its own, the camera stays. */
+    fun burst(b: Bitmap) {
+        scope.launch {
+            val q = withContext(Dispatchers.Default) { ScanImage.detect(b) } ?: Quad.DEFAULT
+            val page = withContext(Dispatchers.Default) { ScanImage.apply(ScanImage.warp(b, q), ScanFilter.ENHANCED) }
+            keepPage(page, b, q, ScanFilter.ENHANCED) {}
+        }
+    }
     /** Leaving with pages not yet saved asks first; nothing scanned is lost silently. */
     fun leave() { if (result == null && pages.isNotEmpty()) askLeave = true else vm.back() }
 
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            val b = withContext(Dispatchers.IO) { runCatching { loadBitmap(ctx, uri) }.getOrNull() } ?: return@launch
-            shot = b; quad = withContext(Dispatchers.Default) { ScanImage.detect(b) } ?: Quad.DEFAULT; stage = Stage.CROP
-        }
+    // The system's photo picker (not a file browser); several photos come one after the other.
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        queue.addAll(uris.map { vm.io.refFor(it) })
+        scope.launch { queue.removeFirstOrNull()?.let { loadForCrop(it) } }
     }
+    fun pickPhotos() = gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
     BackHandler(enabled = stage == Stage.CROP || stage == Stage.FILTER) { stage = Stage.CAMERA }
     BackHandler(enabled = (stage == Stage.CAMERA || stage == Stage.DONE) && result == null && pages.isNotEmpty()) { askLeave = true }
@@ -192,16 +249,23 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                     if (!granted) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                             io.matita.app.ui.common.ToolStart(
-                                io.matita.app.ui.home.Tool.SCAN.icon, stringResource(R.string.tool_scan), stringResource(R.string.camera_permission_body),
-                                stringResource(R.string.allow_camera), onAction = { ask.launch(Manifest.permission.CAMERA) },
+                                io.matita.app.ui.home.Tool.SCAN.icon, stringResource(R.string.tool_scan),
+                                stringResource(if (deniedForGood) R.string.camera_denied_body else R.string.camera_permission_body),
+                                stringResource(if (deniedForGood) R.string.open_settings else R.string.allow_camera),
+                                onAction = { if (deniedForGood) openSettings() else ask.launch(Manifest.permission.CAMERA) },
                             ) {
-                                OutlinedButton(onClick = { gallery.launch("image/*") }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.from_gallery)) }
+                                OutlinedButton(onClick = { pickPhotos() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.from_gallery)) }
+                                // Pages already made are never stuck behind the camera.
+                                if (pages.isNotEmpty()) OutlinedButton(onClick = { stage = Stage.DONE }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                    Text(stringResource(R.string.finish) + " (" + pages.size + ")")
+                                }
                             }
                         }
                     } else CameraStage(
                         pageCount = pages.size,
-                        onCaptured = { b -> shot = b; scope.launch { quad = withContext(Dispatchers.Default) { ScanImage.detect(b) } ?: Quad.DEFAULT; stage = Stage.CROP } },
-                        onGallery = { gallery.launch("image/*") },
+                        onCaptured = { b -> shot = b; original = null; scope.launch { quad = withContext(Dispatchers.Default) { ScanImage.detect(b) } ?: Quad.DEFAULT; stage = Stage.CROP } },
+                        onBurst = { b -> burst(b) },
+                        onGallery = { pickPhotos() },
                         onFinish = { stage = Stage.DONE },
                     )
                 }
@@ -209,7 +273,7 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                     Text(stringResource(R.string.scan_adjust_corners), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(12.dp))
                     CropView(b, quad, { quad = it }, Modifier.weight(1f).fillMaxWidth().padding(12.dp))
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { stage = Stage.CAMERA }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.retake)) }
+                        OutlinedButton(onClick = { stage = if (redo >= 0) { redo = -1; Stage.DONE } else Stage.CAMERA }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(if (redo >= 0) R.string.cancel else R.string.retake)) }
                         OutlinedButton(onClick = { quad = Quad(PointF(0f, 0f), PointF(1f, 0f), PointF(1f, 1f), PointF(0f, 1f)) }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.whole_photo)) }
                         Button(onClick = {
                             busy = ctx.getString(R.string.working)
@@ -236,24 +300,41 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                         } }) { Icon(Icons.AutoMirrored.Outlined.RotateRight, stringResource(R.string.rotate)) }
                     }
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { keepPage(f) { stage = Stage.CAMERA } }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.add_another_page)) }
-                        Button(onClick = { keepPage(f) { stage = Stage.DONE } }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.finish)) }
+                        if (redo < 0) OutlinedButton(onClick = { keepPage(f) { stage = Stage.CAMERA } }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.add_another_page)) }
+                        Button(onClick = { keepPage(f) { stage = Stage.DONE } }, Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(if (redo >= 0) R.string.apply else R.string.finish)) }
                     }
                 }
                 Stage.DONE -> {
                     val r = result
                     if (r == null) Column(Modifier.fillMaxSize().padding(16.dp)) {
                         Text(pluralStringResource(R.plurals.scan_pages_n, pages.size, pages.size), style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.scan_pages_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 12.dp)) {
                             itemsIndexed(pages, key = { _, p -> p.file.name }) { i, p ->
-                                Box {
-                                    Image(p.thumb.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.size(110.dp, 150.dp).background(Color.White))
-                                    IconButton(onClick = { pages.removeAt(i); p.file.delete() }, Modifier.align(Alignment.TopEnd).background(Color(0x88000000), CircleShape).size(36.dp)) {
-                                        Icon(Icons.Outlined.Close, stringResource(R.string.remove), tint = Color.White)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box {
+                                        // Tap a page to crop it again (from the photo as it was taken).
+                                        Image(p.thumb.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.size(110.dp, 150.dp).background(Color.White)
+                                            .androidx_clickable(p.original != null) {
+                                                scope.launch {
+                                                    val o = p.original ?: return@launch
+                                                    val b = withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(o.path) } ?: return@launch
+                                                    shot = b; original = o; quad = p.quad; filter = p.filter; redo = i; stage = Stage.CROP
+                                                }
+                                            })
+                                        IconButton(onClick = { pages.removeAt(i); p.file.delete(); p.original?.delete(); java.io.File(p.file.path.removeSuffix(".jpg") + ".crop").delete() }, Modifier.align(Alignment.TopEnd).background(Color(0x88000000), CircleShape).size(36.dp)) {
+                                            Icon(Icons.Outlined.Close, stringResource(R.string.remove), tint = Color.White)
+                                        }
+                                    }
+                                    // Order of the pages.
+                                    Row {
+                                        IconButton(onClick = { val x = pages.removeAt(i); pages.add(i - 1, x) }, enabled = i > 0) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.move_left)) }
+                                        IconButton(onClick = { val x = pages.removeAt(i); pages.add(i + 1, x) }, enabled = i < pages.size - 1) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.move_right)) }
                                     }
                                 }
                             }
                         }
+                        androidx.compose.material3.OutlinedTextField(docName, { docName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.file_name)) }, suffix = { Text(".pdf") })
                         Spacer(Modifier.weight(1f))
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -270,14 +351,15 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                                 runCatching {
                                     val files = pages.map { it.file }
                                     withContext(Dispatchers.IO) {
-                                        val name = ctx.getString(R.string.scan_name) + " " + SimpleDateFormat("d MMM yyyy HH.mm", Locale.getDefault()).format(Date()) + ".pdf"
+                                        val name = docName.trim().ifBlank { ctx.getString(R.string.scan_name) }.replace(Regex("[\\\\/:*?\"<>|]"), "-") + ".pdf"
                                         // With recognition: Tesseract writes the page images plus an invisible,
                                         // searchable text layer. Any OCR failure falls back to an image-only PDF.
                                         val searchable = if (!recognise) null else runCatching {
                                             val dir = java.io.File(ctx.cacheDir, "tmp/scan-${System.nanoTime()}").apply { mkdirs() }
                                             try {
                                                 val pdf = java.io.File(dir, "scan.pdf")
-                                                io.matita.ocr.OcrEngine.open(ctx).use { it.searchablePdf(files, pdf, name) }
+                                                // Progress page by page: recognising a long scan takes a while.
+                                                io.matita.ocr.OcrEngine.open(ctx).use { it.searchablePdf(files, pdf, name) { p -> busy = ctx.getString(R.string.ocr_page_x_of_y, p + 1, files.size) } }
                                                 vm.library.createFile("", name) { out -> pdf.inputStream().use { it.copyTo(out) } }
                                             } finally { dir.deleteRecursively() }
                                         }.getOrNull()
@@ -311,8 +393,10 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                 Button(onClick = {
                     askResume = null
                     scope.launch {
-                        val restored = withContext(Dispatchers.IO) { files.mapNotNull { f -> readThumb(f)?.let { ScanPage(f, it) } } }
-                        pages.addAll(restored); stage = Stage.DONE
+                        val restored = withContext(Dispatchers.IO) { files.mapNotNull { f -> readThumb(f)?.let { restorePage(f, it) } } }
+                        pages.addAll(0, restored)
+                        // A photo shared just now stays in cropping; it is added after these.
+                        if (shot == null) stage = Stage.DONE
                     }
                 }) { Text(stringResource(R.string.scan_resume)) }
             },
@@ -334,7 +418,7 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
 }
 
 @Composable
-private fun CameraStage(pageCount: Int, onCaptured: (Bitmap) -> Unit, onGallery: () -> Unit, onFinish: () -> Unit) {
+private fun CameraStage(pageCount: Int, onCaptured: (Bitmap) -> Unit, onBurst: (Bitmap) -> Unit, onGallery: () -> Unit, onFinish: () -> Unit) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val capture = remember {
@@ -346,6 +430,9 @@ private fun CameraStage(pageCount: Int, onCaptured: (Bitmap) -> Unit, onGallery:
     var auto by remember { mutableStateOf(true) }
     var capturing by remember { mutableStateOf(false) }
     val history = remember { ArrayDeque<Quad>() }
+    var camera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
+    var torch by remember { mutableStateOf(false) }
+    var many by remember { mutableStateOf(false) }
 
     fun take() {
         if (capturing) return
@@ -356,7 +443,9 @@ private fun CameraStage(pageCount: Int, onCaptured: (Bitmap) -> Unit, onGallery:
                 val bmp = image.toBitmap()
                 image.close()
                 val scaled = downscale(bmp, 2600)
-                onCaptured(ScanImage.rotate(scaled, rot)); capturing = false
+                val upright = ScanImage.rotate(scaled, rot)
+                if (many) onBurst(upright) else onCaptured(upright)
+                capturing = false
             }
             override fun onError(e: ImageCaptureException) { capturing = false }
         })
@@ -391,7 +480,7 @@ private fun CameraStage(pageCount: Int, onCaptured: (Bitmap) -> Unit, onGallery:
                     }
                 }
                 provider.unbindAll()
-                provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis)
+                camera = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis)
             }, ContextCompat.getMainExecutor(c))
             view
         }, modifier = Modifier.fillMaxSize())
@@ -400,7 +489,9 @@ private fun CameraStage(pageCount: Int, onCaptured: (Bitmap) -> Unit, onGallery:
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
             val imgW: Float; val imgH: Float
-            if (w / h > 3f / 4f) { imgH = h; imgW = h * 3 / 4 } else { imgW = w; imgH = w * 4 / 3 }
+            // The picture is 3:4 upright, or 4:3 when the phone is turned.
+            val aspect = if (w > h) 4f / 3f else 3f / 4f
+            if (w / h > aspect) { imgH = h; imgW = h * aspect } else { imgW = w; imgH = w / aspect }
             val ox = (w - imgW) / 2; val oy = (h - imgH) / 2
             Canvas(Modifier.fillMaxSize()) {
                 live?.let { q ->
@@ -423,9 +514,17 @@ private fun CameraStage(pageCount: Int, onCaptured: (Bitmap) -> Unit, onGallery:
                     if (pageCount > 0) TextButton(onClick = onFinish) { Text(stringResource(R.string.finish_n, pageCount), color = Color.White) }
                     else Spacer(Modifier.size(64.dp))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.auto_capture), color = Color.White); Spacer(Modifier.size(8.dp))
                     Switch(auto, { auto = it })
+                    Spacer(Modifier.size(16.dp))
+                    // Several pages in a row: each one is cropped and cleaned up by itself.
+                    Text(stringResource(R.string.scan_many), color = Color.White); Spacer(Modifier.size(8.dp))
+                    Switch(many, { many = it })
+                    Spacer(Modifier.size(16.dp))
+                    IconButton(onClick = { torch = !torch; camera?.cameraControl?.enableTorch(torch) }, enabled = camera?.cameraInfo?.hasFlashUnit() == true) {
+                        Icon(if (torch) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff, stringResource(if (torch) R.string.flash_off else R.string.flash_on), tint = Color.White)
+                    }
                 }
             }
         }
@@ -449,7 +548,8 @@ private fun CropView(b: Bitmap, quad: Quad, onChange: (Quad) -> Unit, modifier: 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val ratio = b.width / b.height.toFloat()
         Box(Modifier.aspectRatio(ratio)) {
-            Image(b.asImageBitmap(), stringResource(R.string.scanned_page), Modifier.fillMaxSize())
+            val img = remember(b) { b.asImageBitmap() }
+            Image(img, stringResource(R.string.scanned_page), Modifier.fillMaxSize())
             var dragging by remember { mutableStateOf(-1) }
             Canvas(Modifier.fillMaxSize().pointerInput(quad) {
                 detectDragGestures(
@@ -469,9 +569,44 @@ private fun CropView(b: Bitmap, quad: Quad, onChange: (Quad) -> Unit, modifier: 
                 val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) }; close() }
                 drawPath(path, Color(0x3314403B)); drawPath(path, Color(0xFF7FC4B8), style = Stroke(5f))
                 pts.forEach { drawCircle(Color.White, 26f, it); drawCircle(Color(0xFF14403B), 18f, it) }
+                // A magnifier while a corner moves: the finger hides it, the circle shows it twice as big.
+                if (dragging >= 0) {
+                    val p = pts[dragging]
+                    val r = 110f
+                    val c = Offset(if (p.x < size.width / 2) size.width - r - 16f else r + 16f, r + 16f)
+                    val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }
+                    clipPath(clip) {
+                        // The whole photo at twice the size, placed so the corner sits under the cross.
+                        drawCircle(Color.Black, r, c)
+                        drawImage(img, androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(img.width, img.height),
+                            androidx.compose.ui.unit.IntOffset((c.x - 2 * p.x).toInt(), (c.y - 2 * p.y).toInt()),
+                            androidx.compose.ui.unit.IntSize((2 * size.width).toInt(), (2 * size.height).toInt()))
+                        // The edge being placed, so its line can be matched to the paper.
+                        val lp = pts.map { Offset(c.x + 2 * (it.x - p.x), c.y + 2 * (it.y - p.y)) }
+                        val lpath = Path().apply { moveTo(lp[0].x, lp[0].y); lp.drop(1).forEach { lineTo(it.x, it.y) }; close() }
+                        drawPath(lpath, Color(0xFF7FC4B8), style = Stroke(3f))
+                    }
+                    drawCircle(Color.White, r, c, style = Stroke(5f))
+                    drawLine(Color(0xFF7FC4B8), Offset(c.x - 14, c.y), Offset(c.x + 14, c.y), 3f); drawLine(Color(0xFF7FC4B8), Offset(c.x, c.y - 14), Offset(c.x, c.y + 14), 3f)
+                }
             }
         }
     }
+}
+
+private fun Modifier.androidx_clickable(enabled: Boolean, onClick: () -> Unit) = this.then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+
+/** A page left from an interrupted scan, with the photo it came from and how it was cropped. */
+private fun restorePage(f: java.io.File, thumb: Bitmap): ScanPage {
+    val stamp = f.name.removePrefix("p").removeSuffix(".jpg")
+    val orig = java.io.File(f.parentFile, "o$stamp.orig").takeIf { it.exists() }
+    val parts = runCatching { java.io.File(f.parentFile, "p$stamp.crop").readText().split(',') }.getOrNull()
+    val quad = parts?.takeIf { it.size >= 9 }?.let { p ->
+        val n = p.take(8).map { it.toFloat() }
+        Quad(PointF(n[0], n[1]), PointF(n[2], n[3]), PointF(n[4], n[5]), PointF(n[6], n[7]))
+    } ?: Quad.DEFAULT
+    val filter = parts?.getOrNull(8)?.let { n -> ScanFilter.entries.firstOrNull { it.name == n } } ?: ScanFilter.ENHANCED
+    return ScanPage(f, thumb, orig, quad, filter)
 }
 
 private fun downscale(b: Bitmap, maxSide: Int): Bitmap {

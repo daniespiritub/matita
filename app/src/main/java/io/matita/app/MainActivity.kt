@@ -141,7 +141,8 @@ class MainActivity : AppCompatActivity() {
     private fun openShared(refs: List<io.matita.app.data.DocRef>) {
         val images = refs.filter { it.format.family == io.matita.engine.format.DocFamily.IMAGE }
         when {
-            images.size == refs.size -> vm.go(Screen.PdfTool(PdfToolKind.IMAGES_TO_PDF, refs))
+            // Photos: scan them (crop and clean up), put them in a PDF as they are, or read their text.
+            images.size == refs.size -> vm.sharedImages.value = refs
             refs.size > 1 && refs.all { it.format == io.matita.engine.format.DocFormat.PDF } -> vm.go(Screen.PdfTool(PdfToolKind.MERGE, refs))
             else -> vm.openDocument(refs.first())
         }
@@ -237,7 +238,7 @@ private fun AppContent(vm: AppViewModel) {
                 is Screen.Editor -> EditorRouter(vm, screen.ref, screen.page)
                 is Screen.PdfTool -> PdfToolScreen(vm, screen)
                 is Screen.Sign -> SignScreen(vm, screen.ref, screen.guided)
-                is Screen.Scanner -> ScannerScreen(vm, screen.sendAfter)
+                is Screen.Scanner -> ScannerScreen(vm, screen.sendAfter, screen.images)
                 is Screen.Ocr -> io.matita.app.ui.ocr.OcrScreen(vm, screen.refs)
                 Screen.Guides -> io.matita.app.ui.guide.GuideListScreen(vm)
                 is Screen.Guide -> GuideScreen(vm, screen.kind)
@@ -246,6 +247,16 @@ private fun AppContent(vm: AppViewModel) {
         }
         // Above the navigation bar and the keyboard, never under them.
         if (vm.needScreenLock.value) io.matita.app.ui.common.ScreenLockNeededDialog { vm.needScreenLock.value = false }
+        vm.sharedImages.value?.let { imgs ->
+            io.matita.app.ui.common.SharedImagesDialog(imgs.size, onDismiss = { vm.sharedImages.value = null }) { choice ->
+                vm.sharedImages.value = null
+                when (choice) {
+                    0 -> vm.go(Screen.Scanner(images = imgs))
+                    1 -> vm.go(Screen.PdfTool(PdfToolKind.IMAGES_TO_PDF, imgs))
+                    else -> vm.go(Screen.Ocr(imgs))
+                }
+            }
+        }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
         io.matita.app.update.AutoUpdateCheck(vm)
     }

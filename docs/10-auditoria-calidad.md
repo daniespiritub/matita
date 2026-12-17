@@ -175,8 +175,8 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 |---|---|---|
 | ✅ | B | Salir del escáner perdía todas las páginas sin aviso. Ahora pregunta (Guardar como PDF / Cancelar / Descartar) y, si la app se cierra a mitad, al volver ofrece continuar el escaneo. Probado en el S21. |
 | ✅ | B | Varias páginas agotaban la memoria (~20 MB cada una). Ahora cada página se guarda como JPEG en un borrador y en memoria solo queda una miniatura. Probado: PDF de 2 páginas con texto reconocido. |
-| | A | Permiso de cámara denegado para siempre: el botón no hace nada. |
-| | A | Sin flash, sin nombre al guardar, sin reordenar ni recortar de nuevo. |
-| | A | Demasiados toques por página (sin ráfaga). |
-| | A | OCR: sin cámara, sin compartir, sin corregir, sin idioma. |
-| | M | Escáner en horizontal descuadrado; recorte sin lupa; OCR sin progreso; selector de archivos en vez de galería; imágenes compartidas siempre a «Imágenes a PDF». |
+| ✅ | A | Permiso de cámara denegado para siempre: el texto lo explica y el botón abre los ajustes de Matita; al volver se comprueba otra vez. Con páginas ya hechas aparece «Terminar» para no quedarse atascado. Lo mismo en «Hacer una foto» del OCR. Probado en el S21 (con la cámara denegada). |
+| ✅ | A | Luz (flash) en la cámara; nombre del PDF editable antes de guardar; flechas para cambiar el orden de las páginas; tocar una página la recorta de nuevo desde la foto original, con el recorte y el filtro que tenía (también tras cerrar la app). Probado en el S21: nombre, orden y recortar de nuevo (la luz no, porque la cámara sigue denegada en el móvil de pruebas). |
+| ✅ | A | Interruptor «Varias páginas»: cada foto se recorta y se limpia sola y la cámara sigue abierta; al final se revisan en la lista (y se pueden recortar de nuevo). No probado con la cámara real en el S21 (permiso denegado a propósito). |
+| ✅ | A | OCR: «Hacer una foto» con la cámara del móvil, «Compartir» el texto, texto corregible antes de copiar o guardar, y idioma (automático, español, italiano, inglés) que vuelve a leer las fotos. Con el teclado abierto el texto ocupa toda la pantalla y «Listo» lo cierra. Probado en el S21 en vertical y horizontal. |
+| ✅ | M | ✅ Recuadro de la cámara con la proporción correcta en horizontal (no probado con cámara real); ✅ lupa ×2 al mover una esquina del recorte, con el borde del papel dibujado; ✅ progreso página a página al reconocer el texto del PDF escaneado; ✅ selector de fotos del sistema (varias a la vez) en vez del de archivos; ✅ las fotos compartidas a Matita preguntan: Escanear, Imágenes a PDF o Texto de una foto. Probado en el S21 (salvo la cámara). |

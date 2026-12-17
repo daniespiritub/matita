@@ -875,4 +875,23 @@
     <string name="audience_view">Solo la diapositiva</string>
     <string name="next_slide">Successiva</string>
     <string name="tpl_night">Notte</string>
+    <string name="camera_denied_body">La fotocamera è disattivata per Matita. Per usarla, consentila nelle impostazioni (Autorizzazioni › Fotocamera). Puoi anche usare foto che hai già.</string>
+    <string name="open_settings">Apri le impostazioni</string>
+    <string name="scan_many">Più pagine</string>
+    <string name="flash_on">Accendi la luce</string>
+    <string name="flash_off">Spegni la luce</string>
+    <string name="file_name">Nome</string>
+    <string name="scan_pages_hint">Tocca una pagina per ritagliarla di nuovo; le frecce cambiano l’ordine.</string>
+    <string name="ocr_page_x_of_y">Riconoscimento del testo… pagina %1$d di %2$d</string>
+    <string name="ocr_take_photo">Scatta una foto</string>
+    <string name="ocr_text_label">Testo (puoi correggerlo)</string>
+    <string name="ocr_lang_auto">Automatica</string>
+    <string name="shared_scan">Scansionare</string>
+    <string name="shared_scan_body">Trova il foglio, lo raddrizza e lo pulisce; poi un PDF</string>
+    <string name="shared_pdf_body">Fare un PDF senza modifiche</string>
+    <string name="shared_ocr_body">Leggere il testo</string>
+    <plurals name="shared_images_title">
+        <item quantity="one">Cosa vuoi fare con questa foto?</item>
+        <item quantity="other">Cosa vuoi fare con %1$d foto?</item>
+    </plurals>
 </resources>

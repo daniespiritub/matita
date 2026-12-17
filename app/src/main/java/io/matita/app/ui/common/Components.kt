@@ -342,3 +342,32 @@ fun ToolStart(icon: ImageVector, title: String, body: String, action: String, on
         }
     }
 }
+
+/** Photos shared to Matita: scan them, put them in a PDF as they are, or read their text. */
+@Composable
+fun SharedImagesDialog(count: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    val opts = listOf(
+        Triple(io.matita.app.ui.home.Tool.SCAN.icon, R.string.shared_scan, R.string.shared_scan_body),
+        Triple(io.matita.app.ui.home.Tool.IMAGES_TO_PDF.icon, R.string.tool_images_to_pdf, R.string.shared_pdf_body),
+        Triple(io.matita.app.ui.home.Tool.OCR.icon, R.string.tool_ocr, R.string.shared_ocr_body),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.shared_images_title, count, count)) },
+        text = {
+            Column {
+                opts.forEachIndexed { i, (icon, title, body) ->
+                    androidx.compose.material3.ListItem(
+                        headlineContent = { Text(stringResource(title)) },
+                        supportingContent = { Text(stringResource(body)) },
+                        leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) },
+                        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        modifier = Modifier.clickable { onPick(i) },
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
