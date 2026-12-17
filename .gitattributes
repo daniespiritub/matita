@@ -1,0 +1,8 @@
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.png binary
+*.jpg binary
+*.traineddata binary
+*.ttf binary
