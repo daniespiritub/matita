@@ -803,4 +803,13 @@
     </plurals>
     <string name="mark_pen">Penna</string>
     <string name="mode_pen_hint">Disegna con un dito. Tocca un tratto per cancellarlo. Con due dita ti sposti e ingrandisci. Poi tocca Salva.</string>
+    <string name="page_break">Interruzione di pagina</string>
+    <string name="superscript">Apice</string>
+    <string name="subscript">Pedice</string>
+    <string name="link">Collegamento</string>
+    <string name="remove_link">Rimuovi collegamento</string>
+    <string name="copy_suffix">(copia)</string>
+    <string name="renamed_to">Ora si chiama %1$s</string>
+    <string name="name_invalid">Il nome non può contenere / \\ : * ? \" &lt; &gt; |</string>
+    <string name="plain_field_hint">Intestazione, piè di pagina e celle sono testo semplice: il formato si applica al testo del documento.</string>
 </resources>

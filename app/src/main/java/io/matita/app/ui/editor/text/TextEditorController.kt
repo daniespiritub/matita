@@ -45,18 +45,52 @@ class DocEditText(context: Context) : EditText(context) {
     }
 }
 
-/** Snapshot-based undo/redo for one text area (formatting changes are undoable too). */
-private class History(private val et: EditText, private val onChange: () -> Unit) {
-    private val undo = ArrayDeque<Pair<SpannableStringBuilder, Int>>()
-    private val redo = ArrayDeque<Pair<SpannableStringBuilder, Int>>()
-    private var last: Pair<SpannableStringBuilder, Int> = snap()
+/** The page's scroller: two fingers zoom the text (and are not taken as a tap or a scroll). */
+class ZoomScrollView(context: Context, private val onScale: (Float) -> Unit) : ScrollView(context) {
+    private val detector = android.view.ScaleGestureDetector(context, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: android.view.ScaleGestureDetector): Boolean { onScale(d.scaleFactor); return true }
+    })
+    private var scaling = false
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        detector.onTouchEvent(ev)
+        if (ev.pointerCount >= 2 && !scaling) {
+            scaling = true
+            val cancel = android.view.MotionEvent.obtain(ev).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+            super.dispatchTouchEvent(cancel); cancel.recycle()
+        }
+        if (scaling) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) scaling = false
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+}
+
+/** One state of a field: its text with formatting, where the cursor was, and a number to recognise it. */
+private class Snap(val text: SpannableStringBuilder, val cursor: Int, val version: Long)
+
+/**
+ * Snapshot-based undo/redo for one field (formatting changes are undoable too). The editor keeps
+ * one order across all fields, so «Undo» takes back the last change wherever it was made.
+ */
+private class History(private val et: EditText, private val onStep: (History) -> Unit, private val onChange: () -> Unit, private val onRestored: () -> Unit) {
+    private val undo = ArrayDeque<Snap>()
+    private val redo = ArrayDeque<Snap>()
+    private var last: Snap = snap(0)
     private var restoring = false
     private val handler = Handler(Looper.getMainLooper())
     private var commitPending = false
     private val commit = Runnable { commitPending = false; record() }
     private val limit get() = if (et.length() > 200_000) 8 else 40
+    /** The version that is in the file (after opening or saving). */
+    var savedVersion = 0L
 
-    private fun snap() = SpannableStringBuilder(et.text).also { sb -> sb.getSpans(0, sb.length, FindMark::class.java).forEach { sb.removeSpan(it) } } to et.selectionStart.coerceAtLeast(0)
+    /** The field's text without the keyboard's own marks (word being composed, suggestions) or search marks. */
+    private fun snap(version: Long) = Snap(SpannableStringBuilder(et.text).also { sb ->
+        sb.getSpans(0, sb.length, Any::class.java).forEach {
+            if (it is FindMark || (sb.getSpanFlags(it) and Spanned.SPAN_COMPOSING) != 0 || it is android.text.style.SuggestionSpan || it.javaClass.name.contains("SpellCheck")) sb.removeSpan(it)
+        }
+    }, et.selectionStart.coerceAtLeast(0), version)
 
     /** Called after every edit; typing is grouped into one step per pause. */
     fun touched() {
@@ -72,31 +106,55 @@ private class History(private val et: EditText, private val onChange: () -> Unit
         if (restoring) return
         handler.removeCallbacks(commit)
         commitPending = false
-        val now = snap()
-        if (now.first.toString() == last.first.toString() && sameSpans(now.first, last.first)) return
+        if (same(et.text, last.text)) return
         undo.addLast(last); if (undo.size > limit) undo.removeFirst()
         redo.clear()
-        last = now
+        last = snap(nextVersion++)
+        onStep(this)
     }
 
-    private fun sameSpans(a: SpannableStringBuilder, b: SpannableStringBuilder) =
-        a.getSpans(0, a.length, Any::class.java).size == b.getSpans(0, b.length, Any::class.java).size &&
-            RichText.fromSpannable(a) == RichText.fromSpannable(b)
+    /** Same text and same formatting — compared cheaply (no conversion of the whole document). */
+    private fun same(a: CharSequence, b: SpannableStringBuilder): Boolean {
+        if (a.length != b.length || a.toString() != b.toString()) return false
+        if (a !is Spanned) return true
+        fun sig(t: Spanned) = t.getSpans(0, t.length, Any::class.java).filter { it !is FindMark && it !is android.text.NoCopySpan && (t.getSpanFlags(it) and Spanned.SPAN_COMPOSING) == 0 && it !is android.text.style.SuggestionSpan && !it.javaClass.name.contains("SpellCheck") }
+            .map { Triple(it.javaClass, t.getSpanStart(it), t.getSpanEnd(it)) }.sortedWith(compareBy({ it.first.name }, { it.second }, { it.third }))
+        return sig(a) == sig(b)
+    }
 
     val canUndo get() = undo.isNotEmpty() || commitPending
     val canRedo get() = redo.isNotEmpty()
+    val atSaved get() = !commitPending && last.version == savedVersion
 
-    fun undo() { record(); val prev = undo.removeLastOrNull() ?: return; redo.addLast(last); restore(prev) }
-    fun redo() { val next = redo.removeLastOrNull() ?: return; undo.addLast(last); restore(next) }
+    fun markSaved() { record(); savedVersion = last.version }
 
-    private fun restore(s: Pair<SpannableStringBuilder, Int>) {
+    fun undo(): Boolean { record(); val prev = undo.removeLastOrNull() ?: return false; redo.addLast(last); restore(prev); return true }
+    fun redo(): Boolean { val next = redo.removeLastOrNull() ?: return false; undo.addLast(last); restore(next); return true }
+
+    private fun restore(s: Snap) {
         restoring = true
-        et.setText(SpannableStringBuilder(s.first))
-        et.setSelection(s.second.coerceIn(0, et.length()))
+        val before = et.text.toString()
+        // The keyboard may still hold the word being typed: let it go first, or it would type it back in.
+        val imm = et.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        et.clearComposingText()
+        imm.restartInput(et)
+        et.setText(SpannableStringBuilder(s.text))
+        // The cursor goes back where the change was, not to the start of the text.
+        val now = s.text.toString()
+        var i = 0
+        while (i < before.length && i < now.length && before[i] == now[i]) i++
+        var j = 0
+        while (j < before.length - i && j < now.length - i && before[before.length - 1 - j] == now[now.length - 1 - j]) j++
+        et.requestFocus()
+        et.setSelection((now.length - j).coerceIn(0, et.length()))
+        imm.restartInput(et)
         last = s
         restoring = false
         onChange()
+        onRestored()
     }
+
+    companion object { private var nextVersion = 1L }
 }
 
 /**
@@ -114,7 +172,7 @@ class TextEditorController(
 ) {
     data class Labels(
         val header: String, val footer: String, val opaque: String, val body: String,
-        val addRow: String = "+", val removeRow: String = "−",
+        val addRow: String = "+", val removeRow: String = "−", val pageBreak: String = "Page break",
     )
 
     val dirty = MutableStateFlow(false)
@@ -128,17 +186,34 @@ class TextEditorController(
     private val textBlocks = mutableListOf<DocEditText>()
     private val tableCells = mutableListOf<MutableList<List<EditText>>>()
     private val histories = HashMap<EditText, History>()
+    /** Which field each recorded step belongs to, newest last (one «Undo» for the whole document). */
+    private val undoOrder = ArrayDeque<History>()
+    private val redoOrder = ArrayDeque<History>()
+    /** Changes that cannot be undone (rows, page numbers): the document stays unsaved until saved. */
+    private var structuralSinceSave = false
     var header: EditText? = null; private set
     var footer: EditText? = null; private set
     var focused: DocEditText? = null; private set
+    /** The field with the cursor: the text, a table cell, the header or the footer. */
+    var active: EditText? = null; private set
+    /** Formatting applies to the document text; header, footer and cells are plain text. */
+    val activeIsText: Boolean get() = active == null || active is DocEditText
+    /** Pictures added while editing, by their content id; written into the file on save. */
+    private val newPictures = HashMap<Long, io.matita.engine.word.NewPicture>()
     private var pending: RunStyle? = null
     var pageNumbers: Boolean = original.hasPageNumbers
-        set(v) { field = v; markDirty() }
+        set(v) { field = v; structuralSinceSave = true; markDirty() }
 
     private val dp = context.resources.displayMetrics.density
     private var baseSp = 17f * zoom
 
-    val root: ScrollView = ScrollView(context).apply {
+    /** Current zoom; changes with a pinch (the screen keeps it for next time). */
+    val zoomLevel = MutableStateFlow(zoom)
+
+    val root: ScrollView = ZoomScrollView(context) { f ->
+        val z = (zoomLevel.value * f).coerceIn(0.6f, 2.5f)
+        if (kotlin.math.abs(z - zoomLevel.value) > 0.005f) { zoomLevel.value = z; applyZoom(z) }
+    }.apply {
         isFillViewport = true
         clipToPadding = false
         setPadding((12 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt(), (120 * dp).toInt())
@@ -151,8 +226,20 @@ class TextEditorController(
         elevation = 2 * dp
     }
 
+    private fun track(et: EditText) {
+        histories[et] = History(et, onStep = { h -> undoOrder.addLast(h); if (undoOrder.size > 200) undoOrder.removeFirst(); redoOrder.clear() },
+            onChange = { markDirty() }, onRestored = { recheckSaved() })
+        et.setOnFocusChangeListener { v, has ->
+            if (!has) return@setOnFocusChangeListener
+            active = v as EditText
+            if (v is DocEditText) focused = v
+            selectionTick.value++
+        }
+    }
+
     init {
         ParaSpan.BULLET_MARGIN = (22 * dp).toInt()
+        PageBreakSpan.LABEL = labels.pageBreak
         root.addView(paper, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         if (!plainOnly) header = smallField(original.header, labels.header).also { paper.addView(it) }
         original.blocks.forEach { b ->
@@ -171,6 +258,8 @@ class TextEditorController(
         root.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) root.post { revealCursor() }
         }
+        // A new, empty document: the cursor waits in the text, not in the header above it.
+        if (textBlocks.size == 1 && textBlocks[0].length() == 0) textBlocks[0].post { textBlocks[0].requestFocus() }
     }
 
     /** Scrolls just enough to show the cursor's line, with a little room around it. */
@@ -204,8 +293,8 @@ class TextEditorController(
         et.contentDescription = labels.body
         et.setText(if (plainOnly) SpannableStringBuilder(b.paragraphs.joinToString("\n") { it.text }) else RichText.toSpannable(b.paragraphs).also { showPictures(it, b) }, TextView.BufferType.EDITABLE)
         et.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        val h = History(et) { markDirty() }
-        histories[et] = h
+        track(et)
+        val h = histories.getValue(et)
         et.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -218,7 +307,6 @@ class TextEditorController(
             override fun afterTextChanged(s: Editable?) { h.touched() }
         })
         et.onSelection = { _, _ -> pending = null; selectionTick.value++ }
-        et.setOnFocusChangeListener { v, has -> if (has) { focused = v as DocEditText; selectionTick.value++ } }
         if (focused == null) focused = et
         textBlocks += et
         return et
@@ -295,8 +383,9 @@ class TextEditorController(
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { markDirty() }
+            override fun afterTextChanged(s: Editable?) { histories[this@apply]?.touched() ?: markDirty() }
         })
+        track(this)
     }
 
     private fun table(b: WordBlock.Table): View {
@@ -327,12 +416,12 @@ class TextEditorController(
             fun refresh() { remove.isEnabled = cells.size > 1; remove.alpha = if (cells.size > 1) 1f else 0.4f }
             remove.setOnClickListener {
                 if (cells.size <= 1) return@setOnClickListener
-                val drop = { cells.removeAt(cells.lastIndex); t.removeViewAt(t.childCount - 1); refresh(); markDirty() }
+                val drop = { cells.removeAt(cells.lastIndex).forEach { histories.remove(it) }; t.removeViewAt(t.childCount - 1); refresh(); structuralSinceSave = true; markDirty() }
                 if (cells.last().all { it.text.isBlank() }) drop() else confirmRemoveRow.value = drop
             }
             bar.addView(button(labels.addRow) {
                 addRow(List(cells.lastOrNull()?.size ?: 1) { "" })
-                refresh(); markDirty()
+                refresh(); structuralSinceSave = true; markDirty()
                 cells.last().firstOrNull()?.requestFocus()
             })
             bar.addView(remove)
@@ -354,18 +443,34 @@ class TextEditorController(
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { markDirty() }
+            override fun afterTextChanged(s: Editable?) { histories[this@apply]?.touched() ?: markDirty() }
         })
+        track(this)
     }
 
     private fun markDirty() { edits++; dirty.value = true }
     /** Clears the unsaved mark only if the document is still as it was when [at] was read. */
-    fun markSaved(at: Long = edits) { if (edits == at) dirty.value = false }
+    fun markSaved(at: Long = edits) {
+        if (edits != at) return
+        histories.values.forEach { it.markSaved() }
+        structuralSinceSave = false
+        dirty.value = false
+    }
 
-    fun setZoom(z: Float) {
+    /** Undoing back to what is in the file: nothing is unsaved any more. */
+    private fun recheckSaved() {
+        if (!structuralSinceSave && newPicturesSinceSave == 0 && histories.values.all { it.atSaved }) dirty.value = false
+    }
+    private var newPicturesSinceSave = 0
+
+    fun setZoom(z: Float) { zoomLevel.value = z; applyZoom(z) }
+
+    private fun applyZoom(z: Float) {
         baseSp = 17f * z
         textBlocks.forEach { it.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp) }
         tableCells.flatten().flatten().forEach { it.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.9f) }
+        header?.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.8f)
+        footer?.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.8f)
     }
 
     // ----------------------------------------------------------- content
@@ -384,7 +489,8 @@ class TextEditorController(
                 is WordBlock.Opaque -> b
             }
         }
-        return original.copy(blocks = blocks, header = header?.text?.toString().orEmpty(), footer = footer?.text?.toString().orEmpty(), hasPageNumbers = pageNumbers)
+        return original.copy(blocks = blocks, header = header?.text?.toString().orEmpty(), footer = footer?.text?.toString().orEmpty(), hasPageNumbers = pageNumbers,
+            newPictures = HashMap(newPictures))
     }
 
     fun plainText(): String = textBlocks.joinToString("\n") { it.text.toString() }
@@ -404,6 +510,7 @@ class TextEditorController(
     // ----------------------------------------------------------- commands
 
     private fun target(): Triple<DocEditText, Int, Int>? {
+        if (!activeIsText) return null
         val et = focused ?: textBlocks.firstOrNull() ?: return null
         return Triple(et, et.selectionStart.coerceAtLeast(0), et.selectionEnd.coerceAtLeast(0))
     }
@@ -445,14 +552,65 @@ class TextEditorController(
         toggleAtCursor(t)
     }
 
-    private fun toggleAtCursor(t: RichText.Toggle) = charCommand { st ->
-        val on = when (t) { RichText.Toggle.BOLD -> st.bold; RichText.Toggle.ITALIC -> st.italic; RichText.Toggle.UNDERLINE -> st.underline; RichText.Toggle.STRIKE -> st.strike }
-        when (t) {
-            RichText.Toggle.BOLD -> st.copy(bold = !on)
-            RichText.Toggle.ITALIC -> st.copy(italic = !on)
-            RichText.Toggle.UNDERLINE -> st.copy(underline = !on)
-            RichText.Toggle.STRIKE -> st.copy(strike = !on)
+    private fun toggleAtCursor(t: RichText.Toggle) = charCommand { st -> RichText.set(st, t, !RichText.isOn(st, t)) }
+
+    /** Link of the text at the cursor (or selection), if any. */
+    fun currentLink(): String? = currentStyle().link
+
+    /** Makes the selection a link to [url], or removes the link with null; with no selection, types the address as a link. */
+    fun setLink(url: String?) {
+        val (et, s0, e0) = target() ?: return
+        val h = histories[et]
+        h?.record()
+        var s = minOf(s0, e0); var e = maxOf(s0, e0)
+        if (s == e) {
+            // On a link with no selection: the whole link; otherwise insert the address itself.
+            et.text.getSpans(s, s, LinkSpan::class.java).firstOrNull()?.let { s = et.text.getSpanStart(it); e = et.text.getSpanEnd(it) }
         }
+        if (s == e && url != null) {
+            et.text.insert(s, url); e = s + url.length
+        }
+        // A link takes the link look (the document's link style), not the colour of the text around it.
+        if (s < e) RichText.rewrite(et.text, s, e) { it.copy(link = url, underline = false, color = if (url != null) null else it.color) }
+        h?.record(); markDirty(); selectionTick.value++
+    }
+
+    /** A page break at the cursor: what follows starts on a new page. */
+    fun insertPageBreak() {
+        val (et, s, e) = target() ?: return
+        val h = histories[et]
+        h?.record()
+        val text = et.text
+        val atLineStart = s == 0 || text[s - 1] == '\n'
+        val piece = (if (atLineStart) "" else "\n") + io.matita.engine.word.WordSession.PAGE_BREAK + "\n"
+        text.replace(s, e, piece)
+        RichText.markPageBreaks(text, s, s + piece.length)
+        et.setSelection((s + piece.length).coerceAtMost(et.length()))
+        h?.record(); markDirty()
+    }
+
+    /**
+     * Adds a picture after the paragraph with the cursor, right here in the text: no rebuild,
+     * so what was being typed and the undo history stay.
+     */
+    fun insertPicture(pic: io.matita.engine.word.NewPicture): Boolean {
+        val et = focused ?: textBlocks.firstOrNull() ?: return false
+        val id = WordSession.pictureId(pic.bytes)
+        newPictures[id] = pic
+        newPicturesSinceSave++
+        val h = histories[et]
+        h?.record()
+        val text = et.text
+        val pos = text.indexOf('\n', et.selectionEnd.coerceAtLeast(0)).let { if (it < 0) text.length else it }
+        text.insert(pos, "\n" + WordSession.PICTURE)
+        val maxW = (context.resources.displayMetrics.widthPixels - 80 * dp).toInt().coerceAtLeast(200)
+        text.setSpan(PictureSpan(pictureDrawable(pic.bytes, maxW), id), pos + 1, pos + 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // A picture is a paragraph of its own, centred, as when inserting one in Word.
+        RichText.setParagraph(text, pos + 1, pos + 2) { it.with(align = Align.CENTER, list = false, heading = 0, styleId = null) }
+        et.requestFocus(); et.setSelection((pos + 2).coerceAtMost(et.length()))
+        h?.record(); markDirty()
+        et.post { revealCursor() }
+        return true
     }
 
     fun setSize(pt: Float?) = charCommand { it.copy(sizePt = pt) }
@@ -474,26 +632,56 @@ class TextEditorController(
     /** level 0 = normal paragraph. [styleId] must exist in the document (see WordContent.paragraphStyles). */
     fun setHeading(level: Int, styleId: String?) = paraCommand { it.with(styleId = styleId, heading = level) }
 
+    /** Types [text] where the cursor is, in whichever field it is (dictation). */
     fun insertAtCursor(text: String) {
-        val (et, s, e) = target() ?: return
+        val et = active ?: focused ?: textBlocks.firstOrNull() ?: return
+        val s = et.selectionStart.coerceAtLeast(0); val e = et.selectionEnd.coerceAtLeast(0)
         histories[et]?.record()
-        et.text.replace(s, e, text)
+        et.text.replace(minOf(s, e), maxOf(s, e), text)
         histories[et]?.record()
     }
 
-    fun undo() { focused?.let { histories[it]?.undo() } }
-    fun redo() { focused?.let { histories[it]?.redo() } }
-    fun canUndo() = focused?.let { histories[it]?.canUndo } ?: false
-    fun canRedo() = focused?.let { histories[it]?.canRedo } ?: false
+    fun undo() {
+        // The field with an unfinished change first, then the most recent change anywhere.
+        active?.let { histories[it] }?.takeIf { it.canUndo && undoOrder.lastOrNull() !== it && it.undo() }?.let { redoOrder.addLast(it); selectionTick.value++; return }
+        while (true) {
+            val h = undoOrder.removeLastOrNull() ?: break
+            if (h.undo()) { redoOrder.addLast(h); break }
+        }
+        selectionTick.value++
+    }
+    fun redo() {
+        val h = redoOrder.removeLastOrNull() ?: return
+        if (h.redo()) undoOrder.addLast(h)
+        selectionTick.value++
+    }
+    fun canUndo() = undoOrder.isNotEmpty() || (active?.let { histories[it]?.canUndo } ?: false)
+    fun canRedo() = redoOrder.isNotEmpty()
 
     // ----------------------------------------------------------- find & replace
 
     data class Match(val block: Int, val start: Int, val end: Int)
 
+    /** Every place with text, in reading order: header, the text and its tables, footer. */
+    private fun searchFields(): List<EditText> {
+        val out = mutableListOf<EditText>()
+        header?.let { out += it }
+        var ti = 0; var tbi = 0
+        original.blocks.forEach { b ->
+            when (b) {
+                is WordBlock.Text -> out += textBlocks[ti++]
+                is WordBlock.Table -> out += tableCells[tbi++].flatten()
+                else -> {}
+            }
+        }
+        footer?.let { out += it }
+        return out
+    }
+
     fun findAll(query: String, matchCase: Boolean): List<Match> {
         if (query.isEmpty()) return emptyList()
         val out = mutableListOf<Match>()
-        textBlocks.forEachIndexed { bi, et ->
+        searchFields().forEachIndexed { bi, et ->
             val text = et.text.toString()
             var i = text.indexOf(query, 0, !matchCase)
             while (i >= 0) { out += Match(bi, i, i + query.length); i = text.indexOf(query, i + query.length, !matchCase) }
@@ -507,17 +695,24 @@ class TextEditorController(
      */
     fun select(m: Match, focus: Boolean = true) {
         clearFindMark()
-        val et = textBlocks.getOrNull(m.block) ?: return
+        val et = searchFields().getOrNull(m.block) ?: return
         if (m.end > et.length()) return
         if (focus) { et.requestFocus(); et.setSelection(m.start, m.end) }
         else et.text.setSpan(FindMark(0xFFFFD54F.toInt()), m.start, m.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        et.post { et.layout?.let { l -> root.smoothScrollTo(0, (et.top + paper.top + l.getLineTop(l.getLineForOffset(m.start)) - 80 * dp).toInt().coerceAtLeast(0)) } }
+        et.post { et.layout?.let { l -> root.smoothScrollTo(0, (yIn(et) + l.getLineTop(l.getLineForOffset(m.start)) - 80 * dp).toInt().coerceAtLeast(0)) } }
     }
 
-    fun clearFindMark() = textBlocks.forEach { et -> et.text.getSpans(0, et.length(), FindMark::class.java).forEach { et.text.removeSpan(it) } }
+    /** Top of [v] inside the scrolling page (cells sit inside rows and tables). */
+    private fun yIn(v: View): Int {
+        var y = 0; var cur: View? = v
+        while (cur != null && cur !== root) { y += cur.top; cur = cur.parent as? View }
+        return y
+    }
+
+    fun clearFindMark() = searchFields().forEach { et -> et.text.getSpans(0, et.length(), FindMark::class.java).forEach { et.text.removeSpan(it) } }
 
     fun replace(m: Match, with: String) {
-        val et = textBlocks[m.block]
+        val et = searchFields()[m.block]
         histories[et]?.record()
         et.text.replace(m.start, m.end, with)
         histories[et]?.record()
@@ -526,8 +721,9 @@ class TextEditorController(
     /** Replaces every match; returns how many were replaced. */
     fun replaceAll(query: String, with: String, matchCase: Boolean): Int {
         val matches = findAll(query, matchCase)
+        val fields = searchFields()
         matches.groupBy { it.block }.forEach { (bi, ms) ->
-            val et = textBlocks[bi]
+            val et = fields[bi]
             histories[et]?.record()
             ms.sortedByDescending { it.start }.forEach { et.text.replace(it.start, it.end, with) }
             histories[et]?.record()

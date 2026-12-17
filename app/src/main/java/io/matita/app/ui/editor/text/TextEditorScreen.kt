@@ -89,6 +89,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.InsertPageBreak
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Subscript
+import androidx.compose.material.icons.outlined.Superscript
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -148,9 +154,10 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var askRecovery by remember { mutableStateOf<java.io.File?>(null) }
     var state by remember { mutableStateOf(SaveState.SAVED) }
     val mutex = remember { Mutex() }
-    var zoom by remember { mutableFloatStateOf(1f) }
+    // The zoom chosen last time (pinch or View › Zoom) is kept for every document.
+    var zoom by remember { mutableFloatStateOf(vm.settings.value?.docZoom ?: 1f) }
     val labels = TextEditorController.Labels(stringResource(R.string.header_hint), stringResource(R.string.footer_hint), stringResource(R.string.opaque_block), stringResource(R.string.doc_body),
-        stringResource(R.string.add_row), stringResource(R.string.remove_row))
+        stringResource(R.string.add_row), stringResource(R.string.remove_row), stringResource(R.string.page_break))
     var reveal by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
@@ -182,7 +189,11 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val l = loaded
     val controller = remember(l) { l?.let { TextEditorController(ctx, it.content, isTxt, zoom, labels) } }
     val dirty by (controller?.dirty ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsState()
-    LaunchedEffect(dirty) { if (dirty && state != SaveState.SAVING) state = SaveState.DIRTY }
+    // Undoing back to what is in the file makes the document saved again.
+    LaunchedEffect(dirty) { if (state != SaveState.SAVING) state = if (dirty) SaveState.DIRTY else if (state == SaveState.DIRTY) SaveState.SAVED else state }
+    LaunchedEffect(controller) {
+        controller?.zoomLevel?.collect { z -> zoom = z; kotlinx.coroutines.delay(400); vm.settingsRepo.setDocZoom(z) }
+    }
     LaunchedEffect(controller) {
         if (l?.startDirty == true) controller?.dirty?.value = true
         reveal?.let { (b, p) -> controller?.reveal(b, p); reveal = null }
@@ -201,21 +212,13 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val c = controller; val data = loaded
         if (uri == null || c == null || data?.session == null) return@rememberLauncherForActivityResult
-        val (block, para) = c.cursorParagraph()
         scope.launch {
             try {
-                val (content, warnings) = mutex.withLock {
-                    withContext(Dispatchers.IO) {
-                        val pic = preparePicture(ctx, vm, uri) ?: error(ctx.getString(R.string.picture_unreadable))
-                        val w = data.session.apply(c.content())
-                        data.session.insertPicture(block, para, pic.bytes, pic.png, pic.widthPt, pic.heightPt)
-                        data.session.read() to w
-                    }
-                }
-                reveal = block to para + 1
-                loaded = Loaded(data.session, null, content, data.fromRecovery, startDirty = true)
+                // Only the picture is prepared in the background; the text is not touched there.
+                val pic = withContext(Dispatchers.IO) { preparePicture(ctx, vm, uri) } ?: error(ctx.getString(R.string.picture_unreadable))
+                c.insertPicture(io.matita.engine.word.NewPicture(pic.bytes, pic.png, pic.widthPt, pic.heightPt))
                 state = SaveState.DIRTY
-                vm.say(if (warnings.isNotEmpty()) warningText(warnings) else ctx.getString(R.string.picture_inserted))
+                vm.say(ctx.getString(R.string.picture_inserted))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (t: Throwable) { vm.say(friendlyError(ctx, t)) }
         }
@@ -289,6 +292,9 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     }
 
     var confirmLeave by remember { mutableStateOf(false) }
+    var askRename by remember { mutableStateOf(false) }
+    var askCopy by remember { mutableStateOf(false) }
+    var askLink by remember { mutableStateOf(false) }
     BackHandler(enabled = state == SaveState.DIRTY) { confirmLeave = true }
 
     var menu by remember { mutableStateOf(false) }
@@ -349,6 +355,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                             DropdownMenu(menu, { menu = false }) {
                                 @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
                                 item(R.string.find_replace) { findOpen = true }
+                                if (ref?.isInternal == true) item(R.string.rename) { askRename = true }
+                                item(R.string.save_copy) { askCopy = true }
                                 if (original.canRestore) item(R.string.revert_opened) { askRevert = true }
                                 item(R.string.word_count) { showCounts = true }
                                 item(if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
@@ -368,7 +376,9 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 item(R.string.share) {
                                     scope.launch {
                                         if (state == SaveState.DIRTY && !save(true)) return@launch
-                                        ref?.let { ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(it)), ctx.getString(R.string.share_with))) }
+                                        // An old .doc not edited yet is sent as it is (there is no .docx copy to send).
+                                        val r = ref ?: initialRef
+                                        ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(r)), ctx.getString(R.string.share_with)))
                                     }
                                 }
                                 item(R.string.share_as_pdf) { exportPdf { f ->
@@ -381,7 +391,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 },
             )
         },
-        bottomBar = { if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, onColor = { colorFor = it }, onPicture = { pickPicture.launch(arrayOf("image/*")) }) },
+        bottomBar = { if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, onColor = { colorFor = it }, onPicture = { pickPicture.launch(arrayOf("image/*")) },
+            onLink = { askLink = true }) },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
             when {
@@ -403,6 +414,45 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     }
 
     if (exporting) io.matita.app.ui.common.BusyOverlay(stringResource(R.string.preparing_pdf))
+    if (askRename) ref?.let { r ->
+        NameDialog(stringResource(R.string.rename), r.name.substringBeforeLast('.'), onDismiss = { askRename = false }) { base ->
+            askRename = false
+            scope.launch {
+                runCatching {
+                    val name = withExtension(base.trim(), r.name.substringAfterLast('.', ext))
+                    val repo = if (r.isPrivate) io.matita.app.MatitaApp.instance.privateLibrary else vm.library
+                    val prefix = if (r.isPrivate) DocRef.PRIV else DocRef.LIB
+                    val e = repo.rename(r.uri.removePrefix(prefix), name)
+                    val now = DocRef(prefix + e.path, e.name, r.mime)
+                    Recovery.clear(ctx, initialRef.uri, ext)
+                    ref = now
+                    vm.say(ctx.getString(R.string.renamed_to, e.name))
+                }.onFailure { vm.say(friendlyError(ctx, it)) }
+            }
+        }
+    }
+    if (askCopy) NameDialog(stringResource(R.string.save_copy), (ref?.name ?: initialRef.name).substringBeforeLast('.') + " " + stringResource(R.string.copy_suffix),
+        onDismiss = { askCopy = false }) { base ->
+        askCopy = false
+        val c = controller; val data = loaded
+        if (c != null && data != null) scope.launch {
+            // The copy gets everything on screen; the document itself stays as it is in its file.
+            val content = c.content(); val text = c.plainText()
+            runCatching {
+                val e = mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        vm.library.createFile("", withExtension(base.trim(), ext)) { out ->
+                            if (isTxt) PlainText.write(out, text, data.decoded)
+                            else { data.session!!.apply(content); data.session.save(out) }
+                        }
+                    }
+                }
+                vm.library.recordOpened(e.uri, e.name, null)
+                vm.say(ctx.getString(R.string.saved_copy_named, e.name))
+            }.onFailure { vm.say(friendlyError(ctx, it)) }
+        }
+    }
+    if (askLink && controller != null) LinkDialog(controller.currentLink(), onDismiss = { askLink = false }) { url -> askLink = false; controller.setLink(url) }
     askRecovery?.let { f ->
         AlertDialog(
             onDismissRequest = {},
@@ -440,7 +490,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     }
     if (showZoom) AlertDialog(onDismissRequest = { showZoom = false }, title = { Text(stringResource(R.string.view_zoom)) },
         text = { Column { Text("${(zoom * 100).toInt()} %"); Slider(zoom, { zoom = it; controller?.setZoom(it) }, valueRange = 0.6f..2.5f) } },
-        confirmButton = { TextButton(onClick = { showZoom = false }) { Text(stringResource(R.string.close)) } })
+        confirmButton = { TextButton(onClick = { showZoom = false }) { Text(stringResource(R.string.close)) } },
+        dismissButton = { TextButton(onClick = { zoom = 1f; controller?.setZoom(1f) }, enabled = zoom != 1f) { Text("100 %") } })
     colorFor?.let { which ->
         ColorDialog(onPick = { c -> if (which == "text") controller?.setColor(c) else controller?.setHighlight(c); colorFor = null }, onDismiss = { colorFor = null }, highlight = which != "text")
     }
@@ -448,12 +499,22 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, styles: List<Pair<String, String>>, onColor: (String) -> Unit, onPicture: () -> Unit) {
+private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, styles: List<Pair<String, String>>, onColor: (String) -> Unit, onPicture: () -> Unit, onLink: () -> Unit) {
     val st = remember(tick) { c.currentStyle() }
     val para = remember(tick) { c.currentParagraph() }
+    val text = remember(tick) { c.activeIsText }
     var styleMenu by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
     Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, modifier = Modifier.imePadding()) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.navigationBarsPadding()) {
+        // In the header, the footer or a table cell there is only plain text: say so instead of
+        // offering buttons that would change the text somewhere else.
+        if (!text) Text(stringResource(R.string.plain_field_hint), Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box {
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 4.dp, vertical = 2.dp)
+            .then(if (text) Modifier else Modifier.semantics { this.disabled() }), verticalAlignment = Alignment.CenterVertically) {
+          if (text) {
             Box {
                 TextButton(onClick = { styleMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.Outlined.Title, null); Spacer(Modifier.size(4.dp))
@@ -482,9 +543,64 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
             if (!simple) Tog(Icons.Outlined.FormatAlignJustify, R.string.align_justify, para?.align == Align.JUSTIFY, false) { c.setAlign(Align.JUSTIFY) }
             Tog(Icons.AutoMirrored.Outlined.FormatListBulleted, R.string.bullets, para?.list == true, simple) { c.toggleList() }
             Btn(Icons.Outlined.Image, R.string.insert_picture, simple) { onPicture() }
+            if (!simple) {
+                Tog(Icons.Outlined.Superscript, R.string.superscript, st.vertAlign == io.matita.engine.word.VertAlign.SUPER, false) { c.toggle(RichText.Toggle.SUPER) }
+                Tog(Icons.Outlined.Subscript, R.string.subscript, st.vertAlign == io.matita.engine.word.VertAlign.SUB, false) { c.toggle(RichText.Toggle.SUB) }
+            }
+            Tog(Icons.Outlined.Link, R.string.link, st.link != null, simple) { onLink() }
+            if (!simple) Btn(Icons.Outlined.InsertPageBreak, R.string.page_break, false) { c.insertPageBreak() }
             Btn(Icons.Outlined.FormatClear, R.string.clear_format, simple) { c.clearFormatting() }
+          } else {
+            Btn(Icons.Outlined.Image, R.string.insert_picture, simple) { onPicture() }
+          }
+        }
+        // More buttons to the right: a fade and an arrow say so (the labels make the bar long in simple mode).
+        if (scroll.canScrollForward) Box(Modifier.align(Alignment.CenterEnd).size(width = 40.dp, height = 56.dp)
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainer)))) {
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.align(Alignment.CenterEnd), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        }
+      }
+    }
+}
+
+/** A name for a document (rename, save a copy): the extension stays as it is. */
+@Composable
+private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    var name by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(0, initial.length))) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val bad = name.text.isBlank() || name.text.any { it in "/\\:*?\"<>|" }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, Modifier.focusRequester(focus), singleLine = true, isError = bad && name.text.isNotEmpty(),
+            supportingText = { if (bad && name.text.isNotEmpty()) Text(stringResource(R.string.name_invalid)) }) },
+        confirmButton = { Button(onClick = { onOk(name.text) }, enabled = !bad) { Text(stringResource(R.string.apply)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+}
+
+/** Link address for the selection; «Remove link» when it already is one. */
+@Composable
+private fun LinkDialog(current: String?, onDismiss: () -> Unit, onOk: (String?) -> Unit) {
+    var url by remember { mutableStateOf(current ?: "") }
+    fun normal(u: String): String {
+        val t = u.trim()
+        return when {
+            t.startsWith("#") || Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(t) -> t
+            t.contains('@') && !t.contains('/') -> "mailto:$t"
+            else -> "https://$t"
         }
     }
+    val ok = url.trim().let { it.isNotEmpty() && (it.startsWith("#") || it.contains('.') || it.contains(':')) && !it.contains(' ') }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.link)) },
+        text = { OutlinedTextField(url, { url = it }, singleLine = true, placeholder = { Text("matita.example") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)) },
+        confirmButton = { Button(onClick = { onOk(normal(url)) }, enabled = ok) { Text(stringResource(R.string.apply)) } },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton(onClick = { onOk(null) }) { Text(stringResource(R.string.remove_link)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        })
 }
 
 @Composable

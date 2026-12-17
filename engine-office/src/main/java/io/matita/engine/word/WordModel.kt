@@ -15,7 +15,13 @@ data class RunStyle(
     val font: String? = null,
     /** 0xRRGGBB highlight / shading, or null. */
     val highlight: Int? = null,
+    /** Raised (superscript) or lowered (subscript) text, as in 1st or H₂O. */
+    val vertAlign: VertAlign = VertAlign.BASELINE,
+    /** Web address (or "#bookmark") the text links to, or null. */
+    val link: String? = null,
 )
+
+enum class VertAlign { BASELINE, SUPER, SUB }
 
 data class TextRun(val text: String, val style: RunStyle = RunStyle())
 
@@ -69,7 +75,12 @@ data class WordContent(
      * picture is the object character U+FFFC ([WordSession.PICTURE]).
      */
     val pictures: Map<Int, List<ByteArray>> = emptyMap(),
+    /** Pictures added in the editor (not in the file yet), by [WordSession.pictureId]. */
+    val newPictures: Map<Long, NewPicture> = emptyMap(),
 )
+
+/** A picture added in the editor: the image file and its size on the page, in points. */
+class NewPicture(val bytes: ByteArray, val png: Boolean, val widthPt: Double, val heightPt: Double)
 
 /** Something that could not be kept exactly, reported to the user after saving. */
 data class SaveWarning(val code: String, val count: Int)

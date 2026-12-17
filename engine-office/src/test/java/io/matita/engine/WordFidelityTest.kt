@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Matita authors
+package io.matita.engine
+
+import io.matita.engine.word.NewPicture
+import io.matita.engine.word.RunStyle
+import io.matita.engine.word.TextRun
+import io.matita.engine.word.VertAlign
+import io.matita.engine.word.WordBlock
+import io.matita.engine.word.WordContent
+import io.matita.engine.word.WordParagraph
+import io.matita.engine.word.WordSession
+import org.apache.poi.xwpf.usermodel.XWPFDocument
+import org.apache.poi.xwpf.usermodel.XWPFHyperlinkRun
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+
+/** Editing a paragraph keeps what the editor does not show: each run's format, marks, links. */
+class WordFidelityTest {
+
+    private fun bytes(build: (XWPFDocument) -> Unit): ByteArray = XWPFDocument().use { d ->
+        build(d); ByteArrayOutputStream().also { d.write(it) }.toByteArray()
+    }
+
+    private fun session(b: ByteArray) = WordSession.open(ByteArrayInputStream(b))
+
+    private fun saved(s: WordSession): XWPFDocument = XWPFDocument(ByteArrayInputStream(ByteArrayOutputStream().also { s.save(it) }.toByteArray()))
+
+    /** Replaces the text of paragraph [i] of the first text block the way the editor would. */
+    private fun edit(c: WordContent, f: (List<WordParagraph>) -> List<WordParagraph>): WordContent {
+        val b = c.blocks.first() as WordBlock.Text
+        return c.copy(blocks = listOf(WordBlock.Text(f(b.paragraphs))) + c.blocks.drop(1))
+    }
+
+    @Test fun typingKeepsEachRunsOwnFormatAndMarks() {
+        val src = bytes { d ->
+            val p = d.createParagraph()
+            p.createRun().apply { setText("1"); setVerticalAlignment("superscript") }
+            p.createRun().setText("er puesto en la carrera")
+            d.createFootnotes()
+            val fn = d.createFootnote(); fn.createParagraph().createRun().setText("Nota")
+            p.addFootnoteReference(fn)
+            p.createRun().setText(" y ")
+            p.createHyperlinkRun("https://example.org/").setText("el enlace")
+            p.createRun().setText(".")
+        }
+        session(src).use { s ->
+            val c = s.read()
+            // The editor model: superscript is now visible to the editor, links too.
+            val runs = (c.blocks.first() as WordBlock.Text).paragraphs.first().runs
+            assertEquals(VertAlign.SUPER, runs.first().style.vertAlign)
+            assertEquals("https://example.org/", runs.first { it.text == "el enlace" }.style.link)
+            // Type a letter in the second word (as the editor sends it back: the paragraph's runs).
+            s.apply(edit(c) { ps -> ps.map { p -> p.copy(runs = p.runs.map { r -> if (r.text.startsWith("er puesto")) r.copy(text = r.text.replace("carrera", "carreras")) else r }) } })
+            saved(s).use { d ->
+                val p = d.paragraphs.first()
+                // Reading and saving never leaves invalid empty properties behind (Word would call the file damaged).
+                assertTrue("no empty vertAlign", !d.document.xmlText().contains(Regex("""<w:vertAlign\s*/>""")))
+                assertEquals("superscript", p.runs.first().ctr.rPr.getVertAlignArray(0).`val`.toString())
+                // Only the "1" is raised: the edit did not spread it over the paragraph.
+                assertTrue(p.runs.drop(1).none { r -> r.ctr.rPr?.vertAlignList?.any { it.`val`?.toString() == "superscript" } == true && r.text().isNotEmpty() })
+                assertTrue(p.text.startsWith("1er puesto en la carreras"))
+                // The footnote mark stays right after the edited word, the link keeps its address.
+                val xml = p.ctp.xmlText()
+                assertTrue("footnote kept: " + xml, xml.indexOf("footnoteReference") in xml.indexOf("carreras")..xml.indexOf(" y "))
+                val link = p.runs.filterIsInstance<XWPFHyperlinkRun>().single()
+                assertEquals("el enlace", link.text())
+                assertEquals("https://example.org/", link.getHyperlink(d).url)
+            }
+        }
+    }
+
+    @Test fun formatInsideARunSplitsOnlyThere() {
+        val src = bytes { d -> d.createParagraph().createRun().apply { setText("H2O es agua"); fontFamily = "Georgia" } }
+        session(src).use { s ->
+            val c = s.read()
+            s.apply(edit(c) { ps ->
+                val st = ps.first().runs.first().style
+                listOf(ps.first().copy(runs = listOf(TextRun("H", st), TextRun("2", st.copy(vertAlign = VertAlign.SUB)), TextRun("O es agua", st))))
+            })
+            saved(s).use { d ->
+                val runs = d.paragraphs.first().runs.filter { it.text().isNotEmpty() }
+                assertEquals(listOf("H", "2", "O es agua"), runs.map { it.text() })
+                assertEquals("subscript", runs[1].ctr.rPr.getVertAlignArray(0).`val`.toString())
+                // The new runs keep the original run's own properties.
+                assertTrue(runs.all { it.fontFamily == "Georgia" })
+            }
+        }
+    }
+
+    @Test fun linksPageBreaksAndNewPictures() {
+        val src = bytes { d -> d.createParagraph().createRun().setText("Visita la web del proyecto") }
+        session(src).use { s ->
+            val c = s.read()
+            val png = TINY_PNG
+            val id = WordSession.pictureId(png)
+            s.apply(edit(c) { ps ->
+                val st = ps.first().runs.first().style
+                listOf(
+                    ps.first().copy(runs = listOf(TextRun("Visita ", st), TextRun("la web", st.copy(link = "https://matita.example/")), TextRun(" del proyecto", st))),
+                    WordParagraph(-1, listOf(TextRun("${WordSession.PAGE_BREAK}Segunda página"))),
+                    WordParagraph(-1, listOf(TextRun(WordSession.PICTURE.toString())), pictureIds = listOf(id)),
+                )
+            }.copy(newPictures = mapOf(id to NewPicture(png, true, 20.0, 20.0))))
+            saved(s).use { d ->
+                val link = d.paragraphs[0].runs.filterIsInstance<XWPFHyperlinkRun>().single()
+                assertEquals("la web", link.text()); assertEquals("https://matita.example/", link.getHyperlink(d).url)
+                assertTrue(d.paragraphs[1].ctp.xmlText().contains("type=\"page\""))
+                assertEquals(1, d.allPictures.size)
+            }
+            // And read back the same way.
+            val again = s.read()
+            val paras = (again.blocks.first() as WordBlock.Text).paragraphs
+            assertEquals(WordSession.PAGE_BREAK, paras[1].text.first())
+            assertEquals("https://matita.example/", paras[0].runs.first { it.text == "la web" }.style.link)
+        }
+    }
+
+    @Test fun headerEditKeepsItsLogo() {
+        val png = TINY_PNG
+        val src = bytes { d ->
+            d.createParagraph().createRun().setText("Cuerpo")
+            val h = d.createHeaderFooterPolicy().createHeader(org.apache.poi.xwpf.model.XWPFHeaderFooterPolicy.DEFAULT)
+            val p = h.paragraphs.firstOrNull() ?: h.createParagraph()
+            p.createRun().addPicture(ByteArrayInputStream(png), org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_PNG, "logo.png", 9525 * 20, 9525 * 20)
+            p.createRun().setText("Empresa S.A.")
+        }
+        session(src).use { s ->
+            val c = s.read()
+            assertEquals("Empresa S.A.", c.header)
+            s.apply(c.copy(header = "Empresa S.L."))
+            saved(s).use { d ->
+                val h = d.headerFooterPolicy.defaultHeader
+                assertEquals(1, h.allPictures.size)
+                assertTrue(h.text.contains("Empresa S.L."))
+            }
+        }
+    }
+
+    @Test fun deletedTextBetweenRunsKeepsTheRest() {
+        val src = bytes { d ->
+            val p = d.createParagraph()
+            p.createRun().apply { setText("Negrita "); isBold = true }
+            p.createRun().apply { setText("normal "); }
+            p.createRun().apply { setText("cursiva"); isItalic = true }
+        }
+        session(src).use { s ->
+            val c = s.read()
+            // Delete "normal " entirely.
+            s.apply(edit(c) { ps -> listOf(ps.first().copy(runs = ps.first().runs.filterNot { it.text == "normal " })) })
+            saved(s).use { d ->
+                val runs = d.paragraphs.first().runs.filter { it.text().isNotEmpty() }
+                assertEquals(listOf("Negrita ", "cursiva"), runs.map { it.text() })
+                assertTrue(runs[0].isBold && !runs[0].isItalic)
+                assertTrue(runs[1].isItalic && !runs[1].isBold)
+            }
+        }
+    }
+
+    companion object {
+        /** A 1×1 PNG. */
+        val TINY_PNG: ByteArray = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
+    }
+}
+

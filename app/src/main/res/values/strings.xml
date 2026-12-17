@@ -804,4 +804,13 @@
     </plurals>
     <string name="mark_pen">Pen</string>
     <string name="mode_pen_hint">Draw with one finger. Tap a stroke to erase it. Two fingers move and zoom. Then tap Save.</string>
+    <string name="page_break">Page break</string>
+    <string name="superscript">Superscript</string>
+    <string name="subscript">Subscript</string>
+    <string name="link">Link</string>
+    <string name="remove_link">Remove link</string>
+    <string name="copy_suffix">(copy)</string>
+    <string name="renamed_to">Renamed to %1$s</string>
+    <string name="name_invalid">A name cannot contain / \\ : * ? \" &lt; &gt; |</string>
+    <string name="plain_field_hint">Header, footer and table cells hold plain text: formatting applies to the document text.</string>
 </resources>

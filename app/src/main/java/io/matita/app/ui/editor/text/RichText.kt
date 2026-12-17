@@ -46,6 +46,52 @@ class FindMark(private val color: Int) : android.text.style.CharacterStyle(), an
     override fun updateDrawState(tp: TextPaint) { tp.bgColor = color }
 }
 
+/** Raised (superscript) or lowered (subscript) text: smaller and off the baseline, as on paper. */
+class VertSpan(val sup: Boolean) : MetricAffectingSpan() {
+    private fun shift(p: TextPaint) {
+        val asc = p.ascent()
+        p.textSize *= 0.7f
+        p.baselineShift += if (sup) (asc * 0.42f).toInt() else (-asc * 0.2f).toInt()
+    }
+    override fun updateMeasureState(p: TextPaint) = shift(p)
+    override fun updateDrawState(p: TextPaint) = shift(p)
+}
+
+/** A link: shown in link colour and underlined; the address travels with the text. */
+class LinkSpan(val url: String) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+    override fun updateDrawState(tp: TextPaint) { tp.color = 0xFF1A56C9.toInt(); tp.isUnderlineText = true }
+}
+
+/** A page break (FORM FEED in the text): a labelled dashed line, so it can be seen and deleted. */
+class PageBreakSpan(private val label: String) : android.text.style.ReplacementSpan() {
+    override fun getSize(p: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        fm?.let { p.getFontMetricsInt(it) }
+        return (p.measureText(label) * 0.8f + p.textSize * 6).toInt()
+    }
+    override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
+        val old = p.color; val oldSize = p.textSize; val oldStyle = p.style
+        p.textSize = oldSize * 0.8f
+        val w = p.measureText(label)
+        val total = w + oldSize * 6
+        val mid = (top + bottom) / 2f
+        p.color = 0xFF8A8F98.toInt()
+        p.style = Paint.Style.STROKE; p.strokeWidth = oldSize / 12
+        val dash = oldSize / 3
+        var xx = x
+        while (xx < x + oldSize * 2.6f) { c.drawLine(xx, mid, xx + dash, mid, p); xx += dash * 2 }
+        xx = x + oldSize * 3.4f + w
+        while (xx < x + total) { c.drawLine(xx, mid, minOf(xx + dash, x + total), mid, p); xx += dash * 2 }
+        p.style = Paint.Style.FILL
+        c.drawText(label, x + oldSize * 3f, y.toFloat() - oldSize * 0.1f, p)
+        p.color = old; p.textSize = oldSize; p.style = oldStyle
+    }
+
+    companion object {
+        /** Set by the editor from the app's resources ("Page break" in the user's language). */
+        var LABEL = "Page break"
+    }
+}
+
 /** Font family name from the file; carried through editing, not substituted. */
 class FontNameSpan(val name: String) : MetricAffectingSpan() {
     override fun updateMeasureState(p: TextPaint) {}
@@ -108,6 +154,7 @@ object RichText {
             paras += Triple(start, sb.length, p)
         }
         runs.forEach { (s, e, st) -> applyRun(sb, s, e, st) }
+        markPageBreaks(sb)
         paras.forEach { (start, end, p) ->
             sb.setSpan(ParaSpan(p.styleId, p.headingLevel, p.isList, p.align), start, end, PARA_FLAGS)
             if (p.headingLevel > 0 && end > start) {
@@ -129,6 +176,14 @@ object RichText {
         st.color?.let { sb.setSpan(ForegroundColorSpan(0xFF000000.toInt() or it), s, e, CHAR_FLAGS) }
         st.highlight?.let { sb.setSpan(BackgroundColorSpan(0xFF000000.toInt() or it), s, e, CHAR_FLAGS) }
         st.font?.let { sb.setSpan(FontNameSpan(it), s, e, CHAR_FLAGS) }
+        if (st.vertAlign != io.matita.engine.word.VertAlign.BASELINE) sb.setSpan(VertSpan(st.vertAlign == io.matita.engine.word.VertAlign.SUPER), s, e, CHAR_FLAGS)
+        st.link?.let { sb.setSpan(LinkSpan(it), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+    }
+
+    /** Page breaks in [sb] get their visible mark. */
+    fun markPageBreaks(sb: android.text.Spannable, from: Int = 0, to: Int = sb.length) {
+        for (i in from until to) if (sb[i] == io.matita.engine.word.WordSession.PAGE_BREAK && sb.getSpans(i, i + 1, PageBreakSpan::class.java).isEmpty())
+            sb.setSpan(PageBreakSpan(PageBreakSpan.LABEL), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     /** Back to the engine model. IME composing/spell-check spans are ignored. */
@@ -201,28 +256,38 @@ object RichText {
             color = find(ForegroundColorSpan::class.java)?.foregroundColor?.and(0xFFFFFF),
             font = find(FontNameSpan::class.java)?.name,
             highlight = find(BackgroundColorSpan::class.java)?.backgroundColor?.and(0xFFFFFF),
+            vertAlign = find(VertSpan::class.java)?.let { if (it.sup) io.matita.engine.word.VertAlign.SUPER else io.matita.engine.word.VertAlign.SUB } ?: io.matita.engine.word.VertAlign.BASELINE,
+            link = find(LinkSpan::class.java)?.url,
         )
     }
 
     // ------------------------------------------------------------ editing helpers
 
-    enum class Toggle { BOLD, ITALIC, UNDERLINE, STRIKE }
+    enum class Toggle { BOLD, ITALIC, UNDERLINE, STRIKE, SUPER, SUB }
 
     /** Toggles a character style on [s, e). Applies to the whole range if any part lacks it. */
     fun toggle(ed: Editable, s: Int, e: Int, t: Toggle) {
         if (s >= e) return
         val allHave = (s until e).all { i ->
             val st = styleAt(ed, i, i + 1)
-            when (t) { Toggle.BOLD -> st.bold; Toggle.ITALIC -> st.italic; Toggle.UNDERLINE -> st.underline; Toggle.STRIKE -> st.strike }
+            isOn(st, t)
         }
-        rewrite(ed, s, e) { st ->
-            when (t) {
-                Toggle.BOLD -> st.copy(bold = !allHave)
-                Toggle.ITALIC -> st.copy(italic = !allHave)
-                Toggle.UNDERLINE -> st.copy(underline = !allHave)
-                Toggle.STRIKE -> st.copy(strike = !allHave)
-            }
-        }
+        rewrite(ed, s, e) { st -> set(st, t, !allHave) }
+    }
+
+    fun isOn(st: RunStyle, t: Toggle) = when (t) {
+        Toggle.BOLD -> st.bold; Toggle.ITALIC -> st.italic; Toggle.UNDERLINE -> st.underline; Toggle.STRIKE -> st.strike
+        Toggle.SUPER -> st.vertAlign == io.matita.engine.word.VertAlign.SUPER
+        Toggle.SUB -> st.vertAlign == io.matita.engine.word.VertAlign.SUB
+    }
+
+    fun set(st: RunStyle, t: Toggle, on: Boolean): RunStyle = when (t) {
+        Toggle.BOLD -> st.copy(bold = on)
+        Toggle.ITALIC -> st.copy(italic = on)
+        Toggle.UNDERLINE -> st.copy(underline = on)
+        Toggle.STRIKE -> st.copy(strike = on)
+        Toggle.SUPER -> st.copy(vertAlign = if (on) io.matita.engine.word.VertAlign.SUPER else io.matita.engine.word.VertAlign.BASELINE)
+        Toggle.SUB -> st.copy(vertAlign = if (on) io.matita.engine.word.VertAlign.SUB else io.matita.engine.word.VertAlign.BASELINE)
     }
 
     /** Rewrites the run styles of [s, e) with [f], splitting spans at the edges. */
@@ -243,13 +308,13 @@ object RichText {
     fun applyRunTo(ed: Editable, s: Int, e: Int, st: RunStyle) {
         val tmp = SpannableStringBuilder(" ".repeat(e - s))
         applyRun(tmp, 0, e - s, st)
-        tmp.getSpans(0, tmp.length, Any::class.java).forEach { ed.setSpan(it, s, e, CHAR_FLAGS) }
+        tmp.getSpans(0, tmp.length, Any::class.java).forEach { ed.setSpan(it, s, e, tmp.getSpanFlags(it)) }
     }
 
     /** Removes our character spans from [s, e), re-adding the parts outside the range. */
     private fun clearCharSpans(ed: Editable, s: Int, e: Int) {
         val kinds = listOf(StyleSpan::class.java, UnderlineSpan::class.java, StrikethroughSpan::class.java, PtSizeSpan::class.java,
-            ForegroundColorSpan::class.java, BackgroundColorSpan::class.java, FontNameSpan::class.java)
+            ForegroundColorSpan::class.java, BackgroundColorSpan::class.java, FontNameSpan::class.java, VertSpan::class.java, LinkSpan::class.java)
         for (k in kinds) for (span in ed.getSpans(s, e, k)) {
             if (!isEditorSpan(ed, span)) continue
             if (k == UnderlineSpan::class.java && span.javaClass != UnderlineSpan::class.java) continue
@@ -267,6 +332,8 @@ object RichText {
         is BackgroundColorSpan -> BackgroundColorSpan(span.backgroundColor)
         is FontNameSpan -> FontNameSpan(span.name)
         is StrikethroughSpan -> StrikethroughSpan()
+        is VertSpan -> VertSpan(span.sup)
+        is LinkSpan -> LinkSpan(span.url)
         else -> UnderlineSpan()
     }
 

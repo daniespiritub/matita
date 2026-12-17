@@ -60,4 +60,56 @@ class TextEditorTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { c.markSaved(c.edits) }
         assertFalse(c.dirty.value)
     }
+
+    private fun main(f: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(f)
+
+    /** A picture goes in as a paragraph of its own, without rebuilding the editor: typing and undo stay. */
+    @Test fun pictureInsertedInPlace() {
+        val c = controller(TextRun("Hola", RunStyle()))
+        val png = java.io.ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        val et0 = c.focused!!
+        main { et0.setSelection(4); c.insertPicture(io.matita.engine.word.NewPicture(png, true, 10.0, 10.0)) }
+        val paras = (c.content().blocks.first() as WordBlock.Text).paragraphs
+        assertEquals(listOf("Hola", io.matita.engine.word.WordSession.PICTURE.toString()), paras.map { it.text })
+        val id = io.matita.engine.word.WordSession.pictureId(png)
+        assertEquals(listOf(id), paras[1].pictureIds)
+        assertTrue(c.content().newPictures.containsKey(id))
+        // Same text area as before (no rebuild), and the insertion can be undone.
+        assertTrue(c.focused === et0)
+        main { c.undo() }
+        assertEquals("Hola", c.focused!!.text.toString())
+    }
+
+    /** Superscript and links travel to the document model. */
+    @Test fun superscriptAndLink() {
+        val c = controller(TextRun("H2O web", RunStyle()))
+        main {
+            val et = c.focused!!
+            et.setSelection(1, 2); c.toggle(RichText.Toggle.SUB)
+            et.setSelection(4, 7); c.setLink("https://matita.example/")
+        }
+        val runs = runsOf(c)
+        assertEquals(io.matita.engine.word.VertAlign.SUB, runs.first { it.text == "2" }.style.vertAlign)
+        assertEquals("https://matita.example/", runs.first { it.text == "web" }.style.link)
+        // Typing right after a link does not extend it.
+        main { val et = c.focused!!; et.setSelection(7); et.text.insert(7, "!") }
+        assertEquals(null, runsOf(c).last().style.link)
+    }
+
+    /** Undo works across the document and, back at what is in the file, nothing is unsaved. */
+    @Test fun undoBackToSavedIsSaved() {
+        val c = controller(TextRun("uno", RunStyle()))
+        main {
+            val et = c.focused!!
+            et.setSelection(3); c.insertAtCursor(" dos")
+        }
+        assertTrue(c.dirty.value)
+        main { c.undo() }
+        assertEquals("uno", c.focused!!.text.toString())
+        assertFalse(c.dirty.value)
+        // The cursor is where the change was, not at the start.
+        assertEquals(3, c.focused!!.selectionStart)
+    }
 }

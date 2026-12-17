@@ -133,7 +133,9 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         require(newTexts.size == textRefs.size && newTables.size == tableRefs.size) {
             "Document structure changed since it was read"
         }
+        pendingPictures = content.newPictures
         newTexts.forEachIndexed { i, block -> applyTextBlock(textRefs[i], block.paragraphs, warnings) }
+        pendingPictures = emptyMap()
         newTables.forEachIndexed { i, block -> applyTable(tableRefs[i].first, tableRefs[i].second, block.cells) }
         applyHeaderFooter(content)
         read() // refresh references so further edits/saves work on the new state
@@ -176,7 +178,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         var hasObjects = false
         val runs = mutableListOf<TextRun>()
         for (r in p.runs) {
-            if (r is XWPFHyperlinkRun || r is XWPFFieldRun || isObjectRun(r)) hasObjects = true
+            if (r is XWPFFieldRun || isObjectRun(r)) hasObjects = true
             val pics = r.embeddedPictures.size
             if (pics > 0) runs += TextRun(PICTURE.toString().repeat(pics), styleOf(r))
             val text = runText(r)
@@ -206,7 +208,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                 when (c.name?.localPart) {
                     "t", "delText" -> if (c.name.localPart == "t") append(c.textValue)
                     "tab", "ptab" -> append('\t')
-                    "br", "cr" -> append(LINE_BREAK)
+                    "br", "cr" -> append(if (c.getAttributeText(W_TYPE) == "page") PAGE_BREAK else LINE_BREAK)
                     "noBreakHyphen" -> append('‑')
                     "softHyphen" -> append('­')
                 }
@@ -217,6 +219,8 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     }
 
     private fun styleOf(r: XWPFRun): RunStyle = RunStyle(
+        vertAlign = vertAlignOf(r),
+        link = linkOf(r),
         bold = r.isBold,
         italic = r.isItalic,
         underline = r.underline != UnderlinePatterns.NONE,
@@ -226,6 +230,25 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         font = r.fontFamily,
         highlight = if (r.isHighlighted) HIGHLIGHTS[r.textHightlightColor?.toString()] else null,
     )
+
+    /**
+     * Raised or lowered text, read from the XML itself: POI's getter adds an empty (invalid)
+     * vertAlign element to every run it looks at.
+     */
+    private fun vertAlignOf(r: XWPFRun): VertAlign {
+        val rPr = r.ctr.rPr ?: return VertAlign.BASELINE
+        if (rPr.sizeOfVertAlignArray() == 0) return VertAlign.BASELINE
+        return when (runCatching { rPr.getVertAlignArray(0).`val`?.toString() }.getOrNull()) {
+            "superscript" -> VertAlign.SUPER; "subscript" -> VertAlign.SUB; else -> VertAlign.BASELINE
+        }
+    }
+
+    /** Where a hyperlink run points to: its web address, or "#bookmark" inside the document. */
+    private fun linkOf(r: XWPFRun): String? {
+        if (r !is XWPFHyperlinkRun) return null
+        return runCatching { r.getHyperlink(doc)?.url }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: r.anchor?.takeIf { it.isNotBlank() }?.let { "#$it" }
+    }
 
     private fun isObjectRun(r: XWPFRun): Boolean {
         if (r.embeddedPictures.isNotEmpty()) return true
@@ -311,9 +334,10 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                     val template = anchor ?: orig.firstOrNull()?.first
                     val p = insertParagraphAfter(anchor, ref)
                     if (template != null && template.ctp.isSetPPr) p.ctp.pPr = template.ctp.pPr.copy() as org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPPr
-                    val baseRPr = template?.runs?.firstOrNull { !isObjectRun(it) }?.ctr?.rPr
+                    // Like pressing Enter in Word: the new paragraph continues the text just before it.
+                    val baseRPr = template?.runs?.lastOrNull { !isObjectRun(it) && runText(it).isNotEmpty() }?.ctr?.rPr
                     writeParagraphProps(p, edited[op.n])
-                    writeRuns(p, edited[op.n].runs, baseRPr, 0)
+                    writeRuns(p, edited[op.n].runs, baseRPr, 0, edited[op.n].pictureIds)
                     anchor = p
                 }
             }
@@ -325,90 +349,232 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             writeParagraphProps(p, after)
         }
         if (before.runs == after.runs) return // byte-identical runs: nothing to do
-        val ids = after.pictureIds
-        if (ids != null && before.text.contains(PICTURE)) { updateWithPictures(p, after, ids, warnings); return }
-        // Pictures the user deleted in the editor (fewer object characters) are removed, last first.
-        var toRemove = before.text.count { it == PICTURE } - after.text.count { it == PICTURE }
-        var k = p.runs.size - 1
-        while (toRemove > 0 && k >= 0) {
-            if (p.runs[k].embeddedPictures.isNotEmpty()) { p.removeRun(k); toRemove-- }
-            k--
-        }
-        val hyperlinks = p.runs.count { it is XWPFHyperlinkRun }
-        val fields = p.runs.count { it is XWPFFieldRun }
-        if (hyperlinks > 0) warnings.merge("hyperlink_flattened", hyperlinks, Int::plus)
-        if (fields > 0) warnings.merge("field_flattened", fields, Int::plus)
-        val baseRPr = p.runs.firstOrNull { !isObjectRun(it) }?.ctr?.rPr?.copy() as CTRPr?
-        // Keep picture/object runs; replace only text runs.
-        var insertAt = -1
-        var i = p.runs.size - 1
-        while (i >= 0) {
-            val r = p.runs[i]
-            if (!isObjectRun(r)) {
-                p.removeRun(i)
-                insertAt = i
-            }
-            i--
-        }
-        if (insertAt < 0) insertAt = p.runs.size
-        writeRuns(p, after.runs, baseRPr, insertAt.coerceAtMost(p.runs.size))
+        editInPlace(p, after.text, after.runs.flatMap { r -> List(r.text.length) { r.style } }, after.pictureIds)
     }
 
-    /**
-     * A paragraph with pictures: removes exactly the pictures that are gone (matched by
-     * content, so the right one goes even when several share a paragraph) and puts each
-     * piece of text back between the pictures where the user typed it.
-     */
-    private fun updateWithPictures(p: XWPFParagraph, after: WordParagraph, ids: List<Long>, warnings: MutableMap<String, Int>) {
-        val wanted = ids.groupingBy { it }.eachCount().toMutableMap()
-        for (r in p.runs.toList()) {
-            val pics = r.embeddedPictures
-            if (pics.isEmpty()) continue
-            val keep = pics.count { pic ->
-                // A picture whose data cannot be read cannot be matched: keep it rather than guess.
-                val id = runCatching { pictureId(pic.pictureData.data) }.getOrNull() ?: return@count true
-                val left = wanted[id] ?: 0
-                if (left > 0) { wanted[id] = left - 1; true } else false
-            }
-            if (keep == 0) p.removeRun(p.runs.indexOf(r))
-        }
-        val hyperlinks = p.runs.count { it is XWPFHyperlinkRun }
-        val fields = p.runs.count { it is XWPFFieldRun }
-        if (hyperlinks > 0) warnings.merge("hyperlink_flattened", hyperlinks, Int::plus)
-        if (fields > 0) warnings.merge("field_flattened", fields, Int::plus)
-        val baseRPr = p.runs.firstOrNull { !isObjectRun(it) }?.ctr?.rPr?.copy() as CTRPr?
-        for (i in p.runs.indices.reversed()) if (!isObjectRun(p.runs[i])) p.removeRun(i)
+    /** A piece of the original paragraph: one character (or one picture) and the run that holds it. */
+    private class Tok(val ch: Char, val run: XWPFRun, val picId: Long? = null)
 
-        // Text between the pictures: segment j goes right before the j-th remaining picture.
-        val segments = mutableListOf(mutableListOf<TextRun>())
-        for (run in after.runs) {
-            val buf = StringBuilder()
-            for (ch in run.text) {
-                if (ch == PICTURE) {
-                    if (buf.isNotEmpty()) { segments.last() += TextRun(buf.toString(), run.style); buf.clear() }
-                    segments += mutableListOf<TextRun>()
-                } else buf.append(ch)
-            }
-            if (buf.isNotEmpty()) segments.last() += TextRun(buf.toString(), run.style)
+    /**
+     * Edits the paragraph where it changed, keeping everything else as it was.
+     *
+     * Each original run keeps its own properties (character style, superscript, language,
+     * spacing… also what the editor cannot show), footnote and comment marks, fields,
+     * bookmarks and links stay exactly where they were, and new text takes the format of
+     * the character before it, as when typing in Word. Only the formatting the editor shows
+     * ([RunStyle]) is changed, and only where the person changed it.
+     *
+     * [styles] gives the style of every character of [text]; null keeps each run's own
+     * (plain-text fields: header, footer, table cells). With null [pictureIds] pictures are
+     * left alone and are not part of [text].
+     */
+    private fun editInPlace(p: XWPFParagraph, text: String, styles: List<RunStyle>?, pictureIds: List<Long>?, withPictures: Boolean = true) {
+        val runs = p.runs.toList()
+        val own = runs.associateWith { styleOf(it) }
+        val ownRPr = runs.associateWith { it.ctr.rPr?.copy() as CTRPr? }
+        val before = mutableListOf<Tok>()
+        for (r in runs) {
+            if (withPictures) for (pic in r.embeddedPictures) before += Tok(PICTURE, r, runCatching { pictureId(pic.pictureData.data) }.getOrNull())
+            for (ch in runText(r)) before += Tok(ch, r)
         }
-        val pictureRuns = p.runs.filter { it.embeddedPictures.isNotEmpty() }
-        for (j in segments.indices.reversed()) {
-            if (segments[j].isEmpty()) continue
-            val pos = when {
-                j < pictureRuns.size -> p.runs.indexOf(pictureRuns[j])
-                pictureRuns.isNotEmpty() -> p.runs.indexOf(pictureRuns.last()) + 1
-                else -> p.runs.size
+        val ids = ArrayDeque(pictureIds.orEmpty())
+        val afterPic = text.map { if (it == PICTURE) ids.removeFirstOrNull() else null }
+        fun same(b: Tok, k: Int) = b.ch == text[k] && (b.ch != PICTURE || afterPic[k] == null || b.picId == null || b.picId == afterPic[k])
+        var pre = 0
+        while (pre < before.size && pre < text.length && same(before[pre], pre)) pre++
+        var suf = 0
+        while (suf < before.size - pre && suf < text.length - pre && same(before[before.size - 1 - suf], text.length - 1 - suf)) suf++
+
+        // The changed middle is aligned character by character (pictures by their content), so a
+        // picture that stays is recognised even when text around it was deleted and retyped.
+        val bm = before.size - pre - suf; val am = text.length - pre - suf
+        val steps = mutableListOf<Pair<Int, Int>>() // (before index or -1, after index or -1)
+        for (k in 0 until pre) steps += k to k
+        if (bm.toLong() * am <= 2_000_000L) {
+            val lcs = Array(bm + 1) { IntArray(am + 1) }
+            for (i in bm - 1 downTo 0) for (j in am - 1 downTo 0)
+                lcs[i][j] = if (same(before[pre + i], pre + j)) lcs[i + 1][j + 1] + 1 else maxOf(lcs[i + 1][j], lcs[i][j + 1])
+            var i = 0; var j = 0
+            while (i < bm || j < am) when {
+                i < bm && j < am && same(before[pre + i], pre + j) -> { steps += (pre + i) to (pre + j); i++; j++ }
+                j < am && (i == bm || lcs[i][j + 1] >= lcs[i + 1][j]) -> { steps += -1 to (pre + j); j++ }
+                else -> { steps += (pre + i) to -1; i++ }
             }
-            writeRuns(p, segments[j], baseRPr, pos.coerceIn(0, p.runs.size))
+        } else {
+            for (i in 0 until bm) steps += (pre + i) to -1
+            for (j in 0 until am) steps += -1 to (pre + j)
+        }
+        for (k in 0 until suf) steps += (before.size - suf + k) to (text.length - suf + k)
+
+        // What each run holds afterwards: its characters (with the style they should have) in order.
+        val holds = LinkedHashMap<XWPFRun, MutableList<Pair<Char, RunStyle?>>>()
+        runs.forEach { holds[it] = mutableListOf() }
+        val keptPictures = HashMap<XWPFRun, Int>()
+        val gone = mutableListOf<Tok>()
+        val added = mutableListOf<Pair<Char, RunStyle?>>()
+        val newPics = mutableListOf<Long?>()
+        var lastRun: XWPFRun? = null
+        steps.forEachIndexed { n, (bi, ai) ->
+            when {
+                bi >= 0 && ai >= 0 -> {
+                    val t = before[bi]
+                    if (t.ch == PICTURE) keptPictures.merge(t.run, 1, Int::plus)
+                    else { holds.getValue(t.run) += t.ch to styles?.getOrNull(ai); lastRun = t.run }
+                }
+                bi >= 0 -> gone += before[bi]
+                else -> {
+                    if (text[ai] == PICTURE) { newPics += afterPic[ai]; return@forEachIndexed }
+                    // New text goes into the run of the character before it (as when typing), but not
+                    // into the end of a link: typing right after a link is ordinary text, as in Word.
+                    val next = steps.drop(n + 1).firstOrNull { it.first >= 0 && before[it.first].ch != PICTURE }?.let { before[it.first].run }
+                    val prev = lastRun
+                    val host = when {
+                        prev != null && !(prev is XWPFHyperlinkRun && next != null && next != prev && next !is XWPFHyperlinkRun) -> prev
+                        next != null -> next
+                        else -> runs.lastOrNull { it.embeddedPictures.isEmpty() && !isObjectRun(it) }
+                    }
+                    if (host != null) { holds.getValue(host) += text[ai] to styles?.getOrNull(ai); lastRun = host }
+                    else added += text[ai] to styles?.getOrNull(ai)
+                }
+            }
+        }
+        // A picture "deleted" here and "added" there is the same picture moved: keep it rather than lose it.
+        val readded = newPics.filterNotNull().toMutableList()
+        val gonePictures = gone.filter { it.ch == PICTURE && !(it.picId != null && readded.remove(it.picId)) }.map { it.run }.toSet()
+
+        // Realise it: rewrite runs whose text or format changed; split a run where its format now differs.
+        for (r in runs) {
+            val chars = holds.getValue(r)
+            val hadText = runText(r)
+            val hasPictures = withPictures && r.embeddedPictures.isNotEmpty()
+            if (r in gonePictures && (keptPictures[r] ?: 0) == 0 && chars.isEmpty()) { p.removeRun(p.runs.indexOf(r)); continue }
+            val segments = mutableListOf<Pair<RunStyle?, StringBuilder>>()
+            for ((ch, st) in chars) {
+                val last = segments.lastOrNull()
+                if (last != null && last.first == st) last.second.append(ch) else segments += st to StringBuilder().append(ch)
+            }
+            val unchanged = segments.size <= 1 && chars.joinToString("") { it.first.toString() } == hadText &&
+                (segments.isEmpty() || segments[0].first == null || segments[0].first == own[r])
+            if (unchanged) continue
+            if (segments.isEmpty()) {
+                // Nothing left in this run: plain runs go, runs holding a picture or a mark keep it.
+                if (!hasPictures && !isObjectRun(r) && r !is XWPFHyperlinkRun && r !is XWPFFieldRun) p.removeRun(p.runs.indexOf(r))
+                else setRunText(r, "")
+                continue
+            }
+            var at = p.runs.indexOf(r)
+            segments.forEachIndexed { i, (st, sb) ->
+                val want = st ?: own.getValue(r)
+                val target: XWPFRun = if (i == 0 && want.link == own.getValue(r).link) r else {
+                    if (i == 0) setRunText(r, "")
+                    // Another format inside the run: a new run right after it, with the run's own properties.
+                    newRunAt(p, ++at, want.link).also { nr -> ownRPr[r]?.let { nr.ctr.rPr = it.copy() as CTRPr } }
+                }
+                if (target !== r || want != own[r]) applyStyle(target, want, target.ctr.rPr)
+                if (target !== r && want.link != null && want.link != own.getValue(r).link) looksLikeLink(target, want)
+                setRunText(target, sb.toString())
+            }
+            if (segments.first().first?.link != own.getValue(r).link && segments.first().first != null && runText(r).isEmpty() &&
+                !hasPictures && !isObjectRun(r) && r !is XWPFHyperlinkRun) p.removeRun(p.runs.indexOf(r))
+        }
+        // Text with nowhere to go (the paragraph had no text run) and new pictures: at the end.
+        if (added.isNotEmpty()) writeRuns(p, groupRuns(added), null, p.runs.size)
+        newPics.forEach { id -> id?.let { pendingPictures[it] }?.let { pic -> addPictureRun(p.insertNewRun(p.runs.size), pic) } }
+    }
+
+    private fun groupRuns(chars: List<Pair<Char, RunStyle?>>): List<TextRun> {
+        val out = mutableListOf<TextRun>()
+        for ((ch, st) in chars) {
+            val s = st ?: RunStyle()
+            val last = out.lastOrNull()
+            if (last != null && last.style == s) out[out.lastIndex] = TextRun(last.text + ch, s) else out += TextRun(ch.toString(), s)
+        }
+        return out
+    }
+
+    /** A new run at [pos]: a link run when [link] is set. */
+    private fun newRunAt(p: XWPFParagraph, pos: Int, link: String?): XWPFRun {
+        val at = pos.coerceIn(0, p.runs.size)
+        if (link == null) return p.insertNewRun(at)
+        val r = if (link.startsWith("#")) {
+            // A jump inside the document (bookmark): w:hyperlink with an anchor, no relationship.
+            p.insertNewHyperlinkRun(at, "").also { (it as? XWPFHyperlinkRun)?.ctHyperlink?.let { h -> if (h.isSetId) h.unsetId(); h.anchor = link.removePrefix("#") } }
+        } else p.insertNewHyperlinkRun(at, link)
+        return r
+    }
+
+    /** A new link looks like one in Word: the document's Hyperlink character style, or blue underlined text. */
+    private fun looksLikeLink(r: XWPFRun, s: RunStyle) {
+        if (doc.styles?.styleExist("Hyperlink") == true) { r.style = "Hyperlink"; return }
+        if (s.color == null) r.color = "0563C1"
+        if (!s.underline) r.underline = UnderlinePatterns.SINGLE
+    }
+
+    private fun addPictureRun(r: XWPFRun, pic: NewPicture) {
+        r.addPicture(java.io.ByteArrayInputStream(pic.bytes),
+            if (pic.png) org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_PNG else org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_JPEG,
+            if (pic.png) "image.png" else "image.jpg",
+            org.apache.poi.util.Units.toEMU(pic.widthPt), org.apache.poi.util.Units.toEMU(pic.heightPt))
+    }
+
+    /** Pictures added in the editor, available while [apply] runs. */
+    private var pendingPictures: Map<Long, NewPicture> = emptyMap()
+
+    /**
+     * Replaces the text of a run, in order (text, tabs, line and page breaks), leaving
+     * everything else in it (marks, drawings) untouched.
+     */
+    private fun setRunText(r: XWPFRun, text: String) {
+        // Remove the old text pieces (only those: marks and drawings stay).
+        r.ctr.newCursor().let { c ->
+            try {
+                if (c.toFirstChild()) while (true) {
+                    if (c.name?.localPart in TEXT_PARTS) {
+                        c.removeXml()
+                        while (!c.isStart && !c.isEnd && !c.isEnddoc) c.toNextToken()
+                        if (!c.isStart) break
+                        continue
+                    }
+                    if (!c.toNextSibling()) break
+                }
+            } finally { c.dispose() }
+        }
+        val c = r.ctr.newCursor()
+        try {
+            c.toEndToken()
+            val sb = StringBuilder()
+            fun element(local: String, type: String? = null) {
+                c.beginElement(javax.xml.namespace.QName(W_NS, local, "w"))
+                if (type != null) c.insertAttributeWithValue(W_TYPE, type)
+                c.toNextToken()
+            }
+            fun flush() {
+                if (sb.isEmpty()) return
+                c.beginElement(javax.xml.namespace.QName(W_NS, "t", "w"))
+                if (sb.first().isWhitespace() || sb.last().isWhitespace()) c.insertAttributeWithValue(javax.xml.namespace.QName("http://www.w3.org/XML/1998/namespace", "space", "xml"), "preserve")
+                c.insertChars(sb.toString())
+                c.toNextToken()
+                sb.clear()
+            }
+            for (ch in text) when (ch) {
+                '\t' -> { flush(); element("tab") }
+                LINE_BREAK, '\n' -> { flush(); element("br") }
+                PAGE_BREAK -> { flush(); element("br", "page") }
+                else -> sb.append(ch)
+            }
+            flush()
+        } finally {
+            c.dispose()
         }
     }
 
     private fun writeParagraphProps(p: XWPFParagraph, m: WordParagraph) {
-        p.alignment = when (m.align) {
-            Align.START -> ParagraphAlignment.LEFT
-            Align.CENTER -> ParagraphAlignment.CENTER
-            Align.END -> ParagraphAlignment.RIGHT
-            Align.JUSTIFY -> ParagraphAlignment.BOTH
+        when (m.align) {
+            // Start of the line: whatever the style says (left, or right in right-to-left text).
+            Align.START -> if (p.ctp.isSetPPr && p.ctp.pPr.isSetJc) p.ctp.pPr.unsetJc()
+            Align.CENTER -> p.alignment = ParagraphAlignment.CENTER
+            Align.END -> p.alignment = ParagraphAlignment.RIGHT
+            Align.JUSTIFY -> p.alignment = ParagraphAlignment.BOTH
         }
         if (m.styleId != null) p.style = m.styleId
         else if (p.ctp.isSetPPr && p.ctp.pPr.isSetPStyle) p.ctp.pPr.unsetPStyle()
@@ -426,15 +592,28 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         }
     }
 
-    private fun writeRuns(p: XWPFParagraph, runs: List<TextRun>, base: CTRPr?, startPos: Int) {
+    private fun writeRuns(p: XWPFParagraph, runs: List<TextRun>, base0: CTRPr?, startPos: Int, pictureIds: List<Long>? = null) {
+        // The neighbour's properties are a template (font, language…), but its character style and
+        // raised/lowered position belong to that word, not to the new text.
+        val base = (base0?.copy() as CTRPr?)?.apply {
+            while (sizeOfRStyleArray() > 0) removeRStyle(0)
+            while (sizeOfVertAlignArray() > 0) removeVertAlign(0)
+        }
+        val ids = ArrayDeque(pictureIds.orEmpty())
         var pos = startPos
-        for (run0 in runs) {
-            val run = run0.copy(text = run0.text.replace(PICTURE.toString(), "")) // pictures stay as their own runs
-            if (run.text.isEmpty()) continue
-            val r = p.insertNewRun(pos++)
-            if (base != null) r.ctr.rPr = base.copy() as CTRPr
-            applyStyle(r, run.style, base)
-            appendText(r, run.text)
+        for (run in runs) {
+            // Pictures added in the editor become their own runs, in place.
+            val parts = run.text.split(PICTURE)
+            parts.forEachIndexed { i, part ->
+                if (part.isNotEmpty()) {
+                    val r = newRunAt(p, pos++, run.style.link)
+                    if (base != null) r.ctr.rPr = base.copy() as CTRPr
+                    applyStyle(r, run.style, base)
+                    if (run.style.link != null) looksLikeLink(r, run.style)
+                    setRunText(r, part)
+                }
+                if (i < parts.lastIndex) ids.removeFirstOrNull()?.let { pendingPictures[it] }?.let { pic -> addPictureRun(p.insertNewRun(pos++), pic) }
+            }
         }
     }
 
@@ -456,6 +635,11 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         if (s.font != null && s.font != r.fontFamily) r.fontFamily = s.font
         if (s.highlight != null) r.setTextHighlightColor(nearestHighlight(s.highlight))
         else if (rPr != null && rPr.sizeOfHighlightArray() > 0) rPr.removeHighlight(0)
+        if (vertAlignOf(r) != s.vertAlign) when (s.vertAlign) {
+            VertAlign.SUPER -> r.setVerticalAlignment("superscript")
+            VertAlign.SUB -> r.setVerticalAlignment("subscript")
+            VertAlign.BASELINE -> r.ctr.rPr?.let { while (it.sizeOfVertAlignArray() > 0) it.removeVertAlign(0) }
+        }
     }
 
     private fun appendText(r: XWPFRun, text: String) {
@@ -517,11 +701,12 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         val lines = text.split('\n')
         val base = cell.paragraphs.firstOrNull()?.runs?.firstOrNull()?.ctr?.rPr?.copy() as CTRPr?
         lines.forEachIndexed { i, line ->
-            val p = cell.paragraphs.getOrNull(i) ?: cell.addParagraph()
-            for (k in p.runs.size - 1 downTo 0) p.removeRun(k)
-            writeRuns(p, listOf(TextRun(line)), base, 0)
+            val p = cell.paragraphs.getOrNull(i)
+            // Existing lines are edited in place: pictures, marks and each run's format stay.
+            if (p != null) { if (p.text != line) editInPlace(p, line, null, null, withPictures = false) }
+            else writeRuns(cell.addParagraph(), listOf(TextRun(line)), base, 0)
         }
-        for (i in cell.paragraphs.size - 1 downTo lines.size) cell.removeParagraph(i)
+        for (i in cell.paragraphs.size - 1 downTo lines.size) if (cell.paragraphs[i].runs.none { it.embeddedPictures.isNotEmpty() }) cell.removeParagraph(i)
     }
 
     private fun applyHeaderFooter(content: WordContent) {
@@ -554,11 +739,12 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         val base = textParas.firstOrNull()?.runs?.firstOrNull()?.ctr?.rPr?.copy() as CTRPr?
         val lines = if (text.isEmpty()) emptyList() else text.split('\n')
         lines.forEachIndexed { i, line ->
-            val p = textParas.getOrNull(i) ?: hf.createParagraph()
-            for (k in p.runs.size - 1 downTo 0) p.removeRun(k)
-            writeRuns(p, listOf(TextRun(line)), base, 0)
+            val p = textParas.getOrNull(i)
+            if (p != null) { if (p.text != line) editInPlace(p, line, null, null, withPictures = false) }
+            else writeRuns(hf.createParagraph(), listOf(TextRun(line)), base, 0)
         }
-        textParas.drop(lines.size).forEach { hf.removeParagraph(it) }
+        // A line removed from the header goes, unless it holds a picture (a logo).
+        textParas.drop(lines.size).filter { p -> p.runs.none { it.embeddedPictures.isNotEmpty() } }.forEach { hf.removeParagraph(it) }
     }
 
     private fun ensurePolicy(): XWPFHeaderFooterPolicy = doc.headerFooterPolicy ?: doc.createHeaderFooterPolicy()
@@ -643,6 +829,13 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     companion object {
         /** In-paragraph line break as represented in the editor. */
         const val LINE_BREAK = ' '
+
+        /** A page break, as seen by the editor (FORM FEED). */
+        const val PAGE_BREAK = '\u000C'
+
+        private const val W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        private val W_TYPE = javax.xml.namespace.QName(W_NS, "type")
+        private val TEXT_PARTS = setOf("t", "delText", "tab", "ptab", "br", "cr", "noBreakHyphen", "softHyphen")
 
         /** A picture inside a paragraph, as seen by the editor (Unicode OBJECT REPLACEMENT CHARACTER). */
         const val PICTURE = '\uFFFC'
