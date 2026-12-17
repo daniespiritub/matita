@@ -414,7 +414,9 @@ object RichText {
      * Gives every numbered item its number ("1.", "2.", "a)"…), counting per list and level the
      * way Word does: a deeper level restarts when a higher one goes on.
      */
-    fun renumber(texts: List<Spanned>) {
+    /** Numbers every numbered paragraph again; true when any number changed (the text must be redrawn). */
+    fun renumber(texts: List<Spanned>): Boolean {
+        var changed = false
         val counters = HashMap<Int, IntArray>()
         for (t in texts) {
             val spans = t.getSpans(0, t.length, ParaSpan::class.java).sortedBy { t.getSpanStart(it) }
@@ -426,12 +428,14 @@ object RichText {
                 for (k in l + 1 until 9) c[k] = 0
                 for (k in 0 until l) if (c[k] == 0) c[k] = 1
                 val pattern = p.listText?.takeIf { it.contains('%') } ?: "%${l + 1}."
-                p.label = Regex("%([1-9])").replace(pattern) { m ->
+                val label = Regex("%([1-9])").replace(pattern) { m ->
                     val k = m.groupValues[1].toInt() - 1
                     format(c.getOrElse(k) { 1 }, if (k == l) p.listKind else io.matita.engine.word.ListKind.DECIMAL)
                 }
+                if (label != p.label) { p.label = label; changed = true }
             }
         }
+        return changed
     }
 
     private fun format(n: Int, kind: io.matita.engine.word.ListKind): String = when (kind) {

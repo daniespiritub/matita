@@ -338,13 +338,14 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
         if (exporting) return@launch
         // Read the views here, on the main thread; lay out the pages in the background.
         val areas = PdfExport.snapshot(c.areas()); val h = c.header?.text?.toString().orEmpty(); val f = c.footer?.text?.toString().orEmpty(); val pn = c.pageNumbers
+        val pageGeom = PdfExport.page(c.pageSize, c.margins)
         val density = ctx.resources.displayMetrics.density
         exporting = true
         try {
             val file = withContext(Dispatchers.IO) {
                 val dir = java.io.File(ctx.cacheDir, "share").apply { mkdirs() }
                 java.io.File(dir, withExtension(initialRef.name, "pdf")).also { out ->
-                    try { out.outputStream().use { PdfExport.write(areas, h, f, pn, it, density) } } catch (t: Throwable) { out.delete(); throw t }
+                    try { out.outputStream().use { PdfExport.write(areas, h, f, pn, it, density, pageGeom) } } catch (t: Throwable) { out.delete(); throw t }
                 }
             }
             then(file)
@@ -398,7 +399,10 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 if (!isTxt) item(R.string.margins) { askMargins = true }
                                 HorizontalDivider()
                                 item(R.string.export_pdf) { exportPdf { f -> scope.launch {
-                                    val e = vm.library.import("", f.name, f.inputStream()); vm.say(ctx.getString(R.string.exported_to_library, e.name)) } } }
+                                    val e = vm.library.import("", f.name, f.inputStream())
+                                    val saved = DocRef(e.uri, e.name, "application/pdf")
+                                    vm.library.recordOpened(e.uri, e.name, "application/pdf")
+                                    vm.say(ctx.getString(R.string.exported_to_library, e.name), ctx.getString(R.string.open)) { vm.go(io.matita.app.ui.nav.Screen.Editor(saved)) } } } }
                                 item(R.string.print) { exportPdf { f -> Printing.printFile(ctx, f, initialRef.name) } }
                                 item(R.string.share) {
                                     scope.launch {

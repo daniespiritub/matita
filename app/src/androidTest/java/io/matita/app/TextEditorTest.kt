@@ -185,4 +185,82 @@ class TextEditorTest {
         assertEquals(listOf(0, -1, 1), t.colOrigins)
         assertEquals(listOf(listOf("", "", ""), listOf("A1", "", "B1"), listOf("A2", "", "B2")), t.cells)
     }
+    /** A long text is shown in pieces (typing stays fast); they look and save as one text, and join like one. */
+    @Test fun longTextInPiecesBehavesAsOne() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val paras = (0 until 200).map { i -> WordParagraph(i, listOf(TextRun("P$i ", RunStyle()), TextRun("negrita", RunStyle(bold = true)))) }
+        val content = WordContent(listOf(WordBlock.Text(paras)), "", "", false, emptyList())
+        var c: TextEditorController? = null
+        main { c = TextEditorController(ctx, content, false, 1f, TextEditorController.Labels("h", "f", "o", "b")) }
+        val ctl = c!!
+        fun pieces(): List<io.matita.app.ui.editor.text.DocEditText> {
+            val out = mutableListOf<io.matita.app.ui.editor.text.DocEditText>()
+            fun walk(v: android.view.View) { if (v is io.matita.app.ui.editor.text.DocEditText) out += v; if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+            walk(ctl.root); return out
+        }
+        fun texts() = (ctl.content().blocks.first() as WordBlock.Text).paragraphs.map { it.text }
+        assertTrue("a 200-paragraph text is split", pieces().size > 1)
+        assertEquals(paras.map { it.text }, texts())
+        main { ctl.markSaved(ctl.edits) }
+        // Backspace at the start of the second piece joins its first paragraph to the last one above.
+        val second = pieces()[1]
+        val firstOfSecond = second.text.toString().substringBefore('\n')
+        val lastAbove = pieces()[0].text.toString().substringAfterLast('\n')
+        main { second.requestFocus(); second.setSelection(0); assertTrue(second.onEdgeDelete!!.invoke(false)) }
+        val joined = texts()
+        assertEquals(199, joined.size)
+        assertTrue(joined.contains(lastAbove + firstOfSecond))
+        assertTrue(ctl.dirty.value)
+        // One «Undo» takes the whole join back, and the document is as saved again.
+        main { ctl.undo() }
+        assertEquals(paras.map { it.text }, texts())
+        assertFalse(ctl.dirty.value)
+        // Redo joins again in one step.
+        main { ctl.redo() }
+        assertEquals(joined, texts())
+    }
+    /** Saving as PDF keeps each paragraph's alignment (centred, justified) and the page of the document. */
+    @Test fun pdfKeepsAlignmentAndPageSize() {
+        val paras = listOf(
+            WordParagraph(0, listOf(TextRun("Normal", RunStyle()))),
+            WordParagraph(1, listOf(TextRun("Centrado", RunStyle())), align = io.matita.engine.word.Align.CENTER),
+        )
+        val sb = RichText.toSpannable(paras)
+        val out = java.io.ByteArrayOutputStream()
+        io.matita.app.ui.editor.text.PdfExport.write(listOf(sb), "", "", false, out, page = io.matita.app.ui.editor.text.PdfExport.page(intArrayOf(12240, 15840), null))
+        val pdf = java.io.File.createTempFile("align", ".pdf", InstrumentationRegistry.getInstrumentation().targetContext.cacheDir).apply { writeBytes(out.toByteArray()) }
+        val pfd = android.os.ParcelFileDescriptor.open(pdf, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+        android.graphics.pdf.PdfRenderer(pfd).use { r ->
+            r.openPage(0).use { p ->
+                assertEquals(612, p.width); assertEquals(792, p.height) // Letter, as in the document
+                val bmp = android.graphics.Bitmap.createBitmap(p.width, p.height, android.graphics.Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(android.graphics.Color.WHITE)
+                p.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                // Leftmost dark pixel of each text line: the centred one starts well to the right.
+                fun leftInk(y0: Int, y1: Int): Int { for (x in 0 until bmp.width) for (y in y0 until y1) if (android.graphics.Color.red(bmp.getPixel(x, y)) < 128) return x; return -1 }
+                val rows = (0 until bmp.height).filter { y -> (0 until bmp.width).any { x -> android.graphics.Color.red(bmp.getPixel(x, y)) < 128 } }
+                val bands = rows.fold(mutableListOf<IntRange>()) { acc, y -> if (acc.isNotEmpty() && acc.last().last == y - 1) acc[acc.size - 1] = acc.last().first..y else acc += y..y; acc }
+                assertTrue("two lines of text", bands.size >= 2)
+                val a = leftInk(bands[0].first, bands[0].last + 1); val b = leftInk(bands[1].first, bands[1].last + 1)
+                assertTrue("centred line starts to the right ($a vs $b)", b > a + 150)
+            }
+        }
+        pfd.close()
+    }
+    /** Regression: changing only a paragraph's alignment was not an undo step (same span class and place). */
+    @Test fun alignmentCanBeUndone() {
+        val c = controller(TextRun("Hola mundo", RunStyle()))
+        fun align() = (c.content().blocks.first() as WordBlock.Text).paragraphs.first().align
+        main { c.focused!!.setSelection(2); c.markSaved(c.edits) }
+        main { c.setAlign(io.matita.engine.word.Align.JUSTIFY) }
+        assertEquals(io.matita.engine.word.Align.JUSTIFY, align())
+        assertTrue(c.canUndo())
+        main { c.markSaved(c.edits) } // saved while justified (autosave)
+        main { c.undo() }
+        assertEquals(io.matita.engine.word.Align.START, align())
+        assertTrue("the file still has the justified text", c.dirty.value)
+        main { c.redo() }
+        assertEquals(io.matita.engine.word.Align.JUSTIFY, align())
+        assertFalse(c.dirty.value)
+    }
 }

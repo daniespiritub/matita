@@ -213,7 +213,13 @@ private fun AppContent(vm: AppViewModel) {
     val snack = remember { SnackbarHostState() }
     val msg = vm.message.value
     LaunchedEffect(msg) {
-        if (msg != null) { snack.showSnackbar(msg); vm.message.value = null }
+        if (msg != null) {
+            val act = vm.messageAction.value
+            val r = snack.showSnackbar(msg, actionLabel = act?.first, withDismissAction = act != null,
+                duration = if (act != null) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) act?.second?.invoke()
+            vm.message.value = null; vm.messageAction.value = null
+        }
     }
     val reduce = LocalReduceMotion.current
     // Each screen in the back stack keeps its own state (search, filter, scroll position), so going

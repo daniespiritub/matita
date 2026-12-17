@@ -45,7 +45,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun back(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else false
     fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
 
-    fun say(text: String) { message.value = text }
+    fun say(text: String) { message.value = text; messageAction.value = null }
+    /** A message with one action (e.g. «Open» after saving a PDF); it stays longer on screen. */
+    val messageAction = mutableStateOf<Pair<String, () -> Unit>?>(null)
+    fun say(text: String, actionLabel: String, action: () -> Unit) { messageAction.value = actionLabel to action; message.value = text }
 
     fun use(toolId: String) = viewModelScope.launch { settingsRepo.recordUse(toolId) }
 

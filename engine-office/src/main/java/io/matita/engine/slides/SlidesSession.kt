@@ -783,6 +783,7 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
     }
 
     companion object {
+        init { io.matita.engine.PoiLimits.ensure() }
         private const val NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
         private const val NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
         private const val NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

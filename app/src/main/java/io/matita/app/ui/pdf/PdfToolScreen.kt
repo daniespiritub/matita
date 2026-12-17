@@ -642,7 +642,7 @@ private suspend fun convertToPdf(ctx: Context, vm: AppViewModel, src: DocRef): D
     val format = vm.io.detect(src)
     val e = vm.library.createFile("", withExtension(src.name, "pdf")) { out ->
         when (format) {
-            DocFormat.DOCX -> vm.io.open(src).use { WordSession.open(it) }.use { s -> val c = s.read(); PdfExport.write(PdfExport.fromContent(c), c.header, c.footer, c.hasPageNumbers, out) }
+            DocFormat.DOCX -> vm.io.open(src).use { WordSession.open(it) }.use { s -> val c = s.read(); PdfExport.write(PdfExport.fromContent(c), c.header, c.footer, c.hasPageNumbers, out, page = PdfExport.page(c.pageSize, c.margins)) }
             DocFormat.DOC -> vm.io.open(src).use { WordSession.importDoc(it) }.use { s -> val c = s.read(); PdfExport.write(PdfExport.fromContent(c), "", "", true, out) }
             DocFormat.TXT -> PdfTools.textToPdf(vm.io.open(src).use { PlainText.read(it) }.text, out)
             DocFormat.XLSX, DocFormat.XLS, DocFormat.CSV -> {

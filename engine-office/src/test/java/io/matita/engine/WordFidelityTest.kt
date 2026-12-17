@@ -35,6 +35,21 @@ class WordFidelityTest {
         return c.copy(blocks = listOf(WordBlock.Text(f(b.paragraphs))) + c.blocks.drop(1))
     }
 
+    /** A long, very repetitive document (like a generated report) compresses more than 100:1 and must still open. */
+    @Test fun repetitiveLongDocumentOpens() {
+        val out = ByteArrayOutputStream()
+        XWPFDocument().use { d -> repeat(20000) { d.createParagraph().createRun().setText("Linea repetida del informe generado automaticamente.") }; d.write(out) }
+        val bytes = out.toByteArray()
+        // How much document.xml shrinks in the zip (what POI's guard looks at).
+        val ratio = java.util.zip.ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
+            generateSequence { z.nextEntry }.first { it.name == "word/document.xml" }
+            val raw = z.readBytes().size
+            raw
+        }.let { raw -> java.util.zip.ZipFile(java.io.File.createTempFile("rep", ".docx").apply { writeBytes(bytes); deleteOnExit() }).use { zf -> zf.getEntry("word/document.xml").compressedSize.toDouble() / raw } }
+        assertTrue("the test file must be past POI's default 1% ratio ($ratio)", ratio < 0.01)
+        WordSession.open(ByteArrayInputStream(bytes)).use { s -> assertEquals(20000, (s.read().blocks.first() as WordBlock.Text).paragraphs.size) }
+    }
+
     @Test fun typingKeepsEachRunsOwnFormatAndMarks() {
         val src = bytes { d ->
             val p = d.createParagraph()

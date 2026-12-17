@@ -15,12 +15,22 @@ import io.matita.engine.word.WordContent
 import java.io.OutputStream
 
 /**
- * Lays out a text document on A4 pages with Android's own text engine.
- * The result follows this app's layout, not Microsoft Word's: line breaks
- * and pagination can differ from the original (the UI says so).
+ * Lays out a text document on pages of its own size and margins (A4 when unknown) with Android's
+ * own text engine, paragraph by paragraph. The result follows this app's layout, not Microsoft
+ * Word's: line breaks and pagination can differ from the original (the UI says so).
  */
 object PdfExport {
-    private const val W = 595; private const val H = 842; private const val M = 56f
+    /** Page size and margins in points: width, height, top, right, bottom, left. */
+    class Page(val w: Int, val h: Int, val top: Float, val right: Float, val bottom: Float, val left: Float)
+    private val A4 = Page(595, 842, 56f, 56f, 56f, 56f)
+
+    /** The document's page (twips from the file), within sensible limits; A4 with 2 cm margins otherwise. */
+    fun page(size: IntArray?, margins: IntArray?): Page {
+        val w = size?.getOrNull(0)?.div(20)?.takeIf { it in 144..2000 } ?: A4.w
+        val h = size?.getOrNull(1)?.div(20)?.takeIf { it in 144..2000 } ?: A4.h
+        fun m(i: Int, max: Int) = margins?.getOrNull(i)?.let { kotlin.math.abs(it) / 20f }?.coerceIn(18f, max / 3f) ?: 56f
+        return Page(w, h, m(0, h), m(1, w), m(2, h), m(3, w))
+    }
 
     /** Areas for a document that is not open in the editor (conversion to PDF), pictures included. */
     fun fromContent(c: WordContent, density: Float = 2.75f): List<Any> = c.blocks.mapNotNull { b ->
@@ -29,7 +39,7 @@ object PdfExport {
             is WordBlock.Table -> b.cells
             else -> null
         }
-    }
+    }.also { areas -> RichText.renumber(areas.filterIsInstance<Spanned>()) } // numbered lists show their numbers
 
     private fun addPictures(sb: android.text.SpannableStringBuilder, b: WordBlock.Text, c: WordContent, density: Float) {
         var offset = 0
@@ -93,18 +103,33 @@ object PdfExport {
         return sb
     }
 
-    fun write(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream, density: Float = 2.75f) {
+    fun write(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream, density: Float = 2.75f, page: Page? = null) {
         val savedMargin = ParaSpan.BULLET_MARGIN
         ParaSpan.BULLET_MARGIN = 16
-        try { writePages(areas, header, footer, pageNumbers, out, density) } finally { ParaSpan.BULLET_MARGIN = savedMargin }
+        try { writePages(areas, header, footer, pageNumbers, out, density, page ?: A4) } finally { ParaSpan.BULLET_MARGIN = savedMargin }
     }
 
-    private fun writePages(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream, density: Float) {
+    /** Space after a paragraph, in points: headings and text breathe, list items stay together. */
+    private fun spaceAfter(p: ParaSpan?): Float = when {
+        p == null -> 6f
+        p.heading > 0 -> 6f
+        p.list -> 2f
+        else -> 6f
+    }
+    private fun spaceBefore(p: ParaSpan?): Float = if (p != null && p.heading > 0) 10f else 0f
+
+    private fun writePages(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream, density: Float, pg: Page) {
         val doc = PdfDocument()
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = BASE_PT }
         val small = TextPaint(paint).apply { textSize = 8.5f; color = Color.DKGRAY }
-        val width = (W - 2 * M).toInt()
-        val bottom = H - M - 14
+        val width = (pg.w - pg.left - pg.right).toInt().coerceAtLeast(72)
+        val top = pg.top
+        val bottom = pg.h - pg.bottom
+        // The header may take several lines: it is laid out once, above the text.
+        val headerLayout = header.takeIf { it.isNotBlank() }?.let {
+            StaticLayout.Builder.obtain(it, 0, it.length, small, width).setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(3)
+                .setEllipsize(android.text.TextUtils.TruncateAt.END).setIncludePad(false).build()
+        }
         var pageNo = 0
         var page: PdfDocument.Page? = null
         var y = 0f
@@ -112,45 +137,65 @@ object PdfExport {
         fun newPage(): Canvas {
             page?.let { doc.finishPage(it) }
             pageNo++
-            val p = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo).create())
+            val p = doc.startPage(PdfDocument.PageInfo.Builder(pg.w, pg.h, pageNo).create())
             page = p
             val c = p.canvas
-            if (header.isNotBlank()) drawCentered(c, header, small, M - 24)
+            headerLayout?.let { l ->
+                c.save(); c.translate(pg.left, (top - 10 - l.height).coerceAtLeast(8f)); l.draw(c); c.restore()
+            }
             val foot = listOfNotNull(footer.ifBlank { null }, if (pageNumbers) pageNo.toString() else null).joinToString("   ")
-            if (foot.isNotEmpty()) drawCentered(c, foot, small, H - M + 18)
-            y = M
+            if (foot.isNotEmpty()) drawCentered(c, foot, small, (bottom + 18).coerceAtMost(pg.h - 8f), pg.w)
+            y = top
             return c
         }
         var canvas = newPage()
 
+        /** Draws [layout] from the current position, continuing on new pages; returns nothing. */
+        fun flow(layout: StaticLayout) {
+            var line = 0
+            while (line < layout.lineCount) {
+                val avail = bottom - y
+                var last = line
+                while (last < layout.lineCount && layout.getLineBottom(last) - layout.getLineTop(line) <= avail) last++
+                if (last == line) {
+                    // On a fresh page a line that still does not fit is drawn anyway (clipped): never loop.
+                    if (y <= top) last = line + 1 else { canvas = newPage(); continue }
+                }
+                val t = layout.getLineTop(line).toFloat()
+                val h = layout.getLineBottom(last - 1) - t
+                canvas.save()
+                canvas.translate(pg.left, y - t)
+                canvas.clipRect(0f, t, width.toFloat(), t + h)
+                layout.draw(canvas)
+                canvas.restore()
+                y += h
+                line = last
+                if (line < layout.lineCount) canvas = newPage()
+            }
+        }
+
         for (area in areas) {
             when (area) {
                 is CharSequence -> {
-                    val text = fitPictures(area, density, width.toFloat(), (bottom - M) * 0.95f)
-                    val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-                        .setLineSpacing(0f, 1.15f).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
-                    var line = 0
-                    while (line < layout.lineCount) {
-                        val avail = bottom - y
-                        // how many lines fit on this page
-                        var last = line
-                        while (last < layout.lineCount && layout.getLineBottom(last) - layout.getLineTop(line) <= avail) last++
-                        if (last == line) {
-                            // On a fresh page a line that still does not fit is drawn anyway (clipped): never loop.
-                            if (y <= M) last = line + 1 else { canvas = newPage(); continue }
-                        }
-                        val top = layout.getLineTop(line).toFloat()
-                        val h = layout.getLineBottom(last - 1) - top
-                        canvas.save()
-                        canvas.translate(M, y - top)
-                        canvas.clipRect(0f, top, width.toFloat(), top + h)
-                        layout.draw(canvas)
-                        canvas.restore()
-                        y += h
-                        line = last
-                        if (line < layout.lineCount) canvas = newPage()
+                    val text = fitPictures(area, density, width.toFloat(), (bottom - top) * 0.95f)
+                    // One paragraph at a time: its own alignment (justified too), space after it, and
+                    // a heading never left alone at the bottom of a page.
+                    var start = 0
+                    while (start <= text.length) {
+                        val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+                        val para = text.subSequence(start, end)
+                        val ps = (text as? Spanned)?.let { RichText.paraAt(it, start, end) }
+                        if (y > top) y += spaceBefore(ps)
+                        val builder = StaticLayout.Builder.obtain(para, 0, para.length, paint, width)
+                            .setLineSpacing(0f, 1.15f).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
+                        if (ps?.align == io.matita.engine.word.Align.JUSTIFY && android.os.Build.VERSION.SDK_INT >= 26)
+                            builder.setJustificationMode(android.text.Layout.JUSTIFICATION_MODE_INTER_WORD)
+                        val layout = builder.build()
+                        if (ps != null && ps.heading > 0 && y > top && y + layout.height + BASE_PT * 2.5f > bottom) canvas = newPage()
+                        flow(layout)
+                        y += spaceAfter(ps)
+                        start = end + 1
                     }
-                    y += 6
                 }
                 is List<*> -> {
                     @Suppress("UNCHECKED_CAST") val rows = area as List<List<String>>
@@ -161,15 +206,21 @@ object PdfExport {
                     val line = Paint().apply { color = Color.GRAY; style = Paint.Style.STROKE; strokeWidth = 0.6f }
                     y += 4
                     for (r in rows) {
-                        val layouts = r.map { StaticLayout.Builder.obtain(it, 0, it.length, cellPaint, cw - 8).setIncludePad(false).build() }
+                        val layouts = r.map { StaticLayout.Builder.obtain(it, 0, it.length, cellPaint, (cw - 8).coerceAtLeast(8)).setIncludePad(false).build() }
                         val rh = (layouts.maxOfOrNull { it.height } ?: 12) + 8f
-                        if (y + rh > bottom) canvas = newPage()
-                        layouts.forEachIndexed { i, l ->
-                            val x = M + i * cw
-                            canvas.drawRect(x, y, x + cw, y + rh, line)
-                            canvas.save(); canvas.translate(x + 4, y + 4); l.draw(canvas); canvas.restore()
+                        if (y + rh > bottom && y > top && rh <= bottom - top) canvas = newPage()
+                        // A row taller than a page continues on the next one instead of running off the bottom.
+                        var done = 0f
+                        while (done < rh) {
+                            val slice = minOf(rh - done, bottom - y)
+                            layouts.forEachIndexed { i, l ->
+                                val x = pg.left + i * cw
+                                canvas.drawRect(x, y, x + cw, y + slice, line)
+                                canvas.save(); canvas.clipRect(x, y, x + cw, y + slice); canvas.translate(x + 4, y + 4 - done); l.draw(canvas); canvas.restore()
+                            }
+                            y += slice; done += slice
+                            if (done < rh) canvas = newPage()
                         }
-                        y += rh
                     }
                     y += 8
                 }
@@ -179,9 +230,9 @@ object PdfExport {
         try { doc.writeTo(out) } finally { doc.close() }
     }
 
-    private fun drawCentered(c: Canvas, text: String, p: TextPaint, baseline: Float) {
-        val t = text.replace('\n', ' ')
-        c.drawText(t, (W - p.measureText(t)) / 2, baseline, p)
+    private fun drawCentered(c: Canvas, text: String, p: TextPaint, baseline: Float, pageW: Int) {
+        val t = android.text.TextUtils.ellipsize(text.replace('\n', ' '), p, pageW - 40f, android.text.TextUtils.TruncateAt.END).toString()
+        c.drawText(t, (pageW - p.measureText(t)) / 2, baseline, p)
     }
 
 }

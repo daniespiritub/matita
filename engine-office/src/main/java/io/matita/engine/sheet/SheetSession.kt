@@ -558,6 +558,7 @@ class SheetSession private constructor(
     }
 
     companion object {
+        init { io.matita.engine.PoiLimits.ensure() }
         private val EMPTY = CellView("", "")
 
         fun open(input: InputStream, locale: Locale = Locale.getDefault()): SheetSession =

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The Matita authors
 package io.matita.app
 
+import io.matita.engine.PoiLimits
 import android.app.Application
 import io.matita.app.data.DocumentIO
 import io.matita.app.ui.editor.cleanOriginals
@@ -27,6 +28,7 @@ class MatitaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        PoiLimits.ensure()
         instance = this
         settings = SettingsRepository(this)
         library = LibraryRepository(filesDir)

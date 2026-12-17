@@ -200,6 +200,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             styleInfo = styleList.filter { it.type == STStyleType.PARAGRAPH && it.name != null && (it.isSetQFormat || headingLevel(it.styleId) > 0) && !it.isSetHidden && !it.isSetSemiHidden }
                 .map { st -> val (size, b, i) = styleRun(st.styleId); StyleInfo(st.styleId, st.name.`val`, headingLevel(st.styleId), size ?: defaultSizePt, b, i) },
             margins = runCatching { doc.document.body.sectPr?.pgMar?.let { m -> intArrayOf(twips(m.top), twips(m.right), twips(m.bottom), twips(m.left)) } }.getOrNull(),
+            pageSize = runCatching { doc.document.body.sectPr?.pgSz?.takeIf { it.isSetW && it.isSetH }?.let { s -> intArrayOf(twips(s.w), twips(s.h)) } }.getOrNull(),
         )
     }
 
@@ -1100,6 +1101,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     }
 
     companion object {
+        init { io.matita.engine.PoiLimits.ensure() }
         /** In-paragraph line break as represented in the editor. */
         const val LINE_BREAK = ' '
 

@@ -50,6 +50,52 @@ class DocEditText(context: Context) : EditText(context) {
         super.onSelectionChanged(selStart, selEnd)
         onSelection?.invoke(selStart, selEnd)
     }
+
+    /** Backspace at the very start (false) or Delete at the very end (true); true when handled. */
+    var onEdgeDelete: ((Boolean) -> Boolean)? = null
+    private fun edge(code: Int): Boolean = when {
+        code == android.view.KeyEvent.KEYCODE_DEL && selectionStart == 0 && selectionEnd == 0 -> onEdgeDelete?.invoke(false) == true
+        code == android.view.KeyEvent.KEYCODE_FORWARD_DEL && selectionStart == length() && selectionEnd == length() -> onEdgeDelete?.invoke(true) == true
+        else -> false
+    }
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean = edge(keyCode) || super.onKeyDown(keyCode, event)
+    override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
+        val ic = super.onCreateInputConnection(outAttrs) ?: return null
+        // Some keyboards delete through the connection instead of sending the key.
+        return object : android.view.inputmethod.InputConnectionWrapper(ic, true) {
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                if (beforeLength > 0 && afterLength == 0 && selectionStart == 0 && selectionEnd == 0 && onEdgeDelete?.invoke(false) == true) return true
+                return super.deleteSurroundingText(beforeLength, afterLength)
+            }
+        }
+    }
+
+    // «Justify» on screen. Android only justifies a whole field, not one paragraph, so it is turned
+    // on when that changes nothing else: every paragraph that is not justified fits on one line
+    // (titles, short lines), and the last line of a paragraph is never stretched anyway.
+    private val justify = Runnable { updateJustify() }
+    fun scheduleJustify() { removeCallbacks(justify); postDelayed(justify, 120) }
+    override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
+        super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        @Suppress("SENSELESS_COMPARISON") if (justify != null) scheduleJustify() // called by the super constructor, before the field exists
+    }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); scheduleJustify() }
+    private fun updateJustify() {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        val l = layout ?: return
+        val t = text ?: return
+        var anyJustified = false
+        var safe = true
+        var start = 0
+        while (start <= t.length && safe) {
+            val end = t.indexOf('\n', start).let { if (it < 0) t.length else it }
+            if (RichText.paraAt(t, start, end)?.align == Align.JUSTIFY) anyJustified = true
+            else if (end > start && l.getLineForOffset(end) != l.getLineForOffset(start)) safe = false
+            start = end + 1
+        }
+        val want = if (anyJustified && safe) android.text.Layout.JUSTIFICATION_MODE_INTER_WORD else android.text.Layout.JUSTIFICATION_MODE_NONE
+        if (justificationMode != want) justificationMode = want
+    }
 }
 
 /** The page's scroller: two fingers zoom the text (and are not taken as a tap or a scroll). */
@@ -72,6 +118,9 @@ class ZoomScrollView(context: Context, private val onScale: (Float) -> Unit) : S
         return super.dispatchTouchEvent(ev)
     }
 }
+
+/** One entry of the document-wide undo order; [withPrevious] steps are undone together with the one before. */
+private class Step(val h: History, val withPrevious: Boolean)
 
 /** One state of a field: its text with formatting, where the cursor was, and a number to recognise it. */
 private class Snap(val text: SpannableStringBuilder, val cursor: Int, val version: Long)
@@ -124,8 +173,11 @@ private class History(private val et: EditText, private val onStep: (History) ->
     private fun same(a: CharSequence, b: SpannableStringBuilder): Boolean {
         if (a.length != b.length || a.toString() != b.toString()) return false
         if (a !is Spanned) return true
-        fun sig(t: Spanned) = t.getSpans(0, t.length, Any::class.java).filter { it !is FindMark && it !is android.text.NoCopySpan && (t.getSpanFlags(it) and Spanned.SPAN_COMPOSING) == 0 && it !is android.text.style.SuggestionSpan && !it.javaClass.name.contains("SpellCheck") }
-            .map { Triple(it.javaClass, t.getSpanStart(it), t.getSpanEnd(it)) }.sortedWith(compareBy({ it.first.name }, { it.second }, { it.third }))
+        // Each format object and where it is. Changing a paragraph's alignment puts a new object of the
+        // same kind in the same place: comparing kinds only would miss it (no undo step, no "unsaved").
+        fun sig(t: Spanned): Map<Any, Long> = t.getSpans(0, t.length, Any::class.java)
+            .filter { it !is FindMark && it !is android.text.NoCopySpan && (t.getSpanFlags(it) and Spanned.SPAN_COMPOSING) == 0 && it !is android.text.style.SuggestionSpan && !it.javaClass.name.contains("SpellCheck") }
+            .associateWith { (t.getSpanStart(it).toLong() shl 32) or t.getSpanEnd(it).toLong() }
         return sig(a) == sig(b)
     }
 
@@ -170,6 +222,10 @@ private class History(private val et: EditText, private val onStep: (History) ->
  * Native views give real IME behaviour, the system spell checker and full
  * TalkBack support for free.
  */
+/** Paragraphs and characters per piece of a long text (see blockChunks). */
+private const val PIECE = 24
+private const val PIECE_CHARS = 7_000
+
 class TextEditorController(
     private val context: Context,
     private val original: WordContent,
@@ -191,6 +247,12 @@ class TextEditorController(
     val selectionTick = MutableStateFlow(0)
 
     private val textBlocks = mutableListOf<DocEditText>()
+    /**
+     * The fields of each text block. A long text is shown in several fields ("pieces") one under
+     * the other: Android lays out again every styled word after the cursor at each key press, so one
+     * field with a whole book in it would take seconds per letter. The pieces look like one text.
+     */
+    private val blockChunks = mutableListOf<MutableList<DocEditText>>()
     /** One table on the page: its cells, where its rows and columns came from, and whether it was deleted. */
     private inner class TableView(val block: WordBlock.Table) {
         val rows = mutableListOf<MutableList<EditText>>()
@@ -211,8 +273,12 @@ class TextEditorController(
     val notice = MutableStateFlow<String?>(null)
     private val histories = HashMap<EditText, History>()
     /** Which field each recorded step belongs to, newest last (one «Undo» for the whole document). */
-    private val undoOrder = ArrayDeque<History>()
-    private val redoOrder = ArrayDeque<History>()
+    private val undoOrder = ArrayDeque<Step>()
+    private val redoOrder = ArrayDeque<Step>()
+    /** While > 0, new steps join the previous one (one «Undo» takes back the whole change). */
+    private var grouping = 0
+    private var groupStarted = false
+    private fun grouped(block: () -> Unit) { grouping++; groupStarted = false; try { block() } finally { grouping-- } }
     /** Changes that cannot be undone (rows, page numbers): the document stays unsaved until saved. */
     private var structuralSinceSave = false
     var header: EditText? = null; private set
@@ -227,6 +293,8 @@ class TextEditorController(
     private var pending: RunStyle? = null
     var pageNumbers: Boolean = original.hasPageNumbers
         set(v) { field = v; structuralSinceSave = true; markDirty() }
+    /** Page width and height (twips), as in the document. */
+    val pageSize: IntArray? get() = original.pageSize
     /** Page margins (twips: top, right, bottom, left). */
     var margins: IntArray? = original.margins
         set(v) { field = v; structuralSinceSave = true; markDirty() }
@@ -254,7 +322,13 @@ class TextEditorController(
     }
 
     private fun track(et: EditText) {
-        histories[et] = History(et, onStep = { h -> undoOrder.addLast(h); if (undoOrder.size > 200) undoOrder.removeFirst(); redoOrder.clear() },
+        histories[et] = History(et, onStep = { h ->
+                val link = grouping > 0 && groupStarted
+                if (grouping > 0) groupStarted = true
+                undoOrder.addLast(Step(h, link))
+                while (undoOrder.size > 200 || undoOrder.firstOrNull()?.withPrevious == true) undoOrder.removeFirst()
+                redoOrder.clear()
+            },
             onChange = { markDirty() }, onRestored = { recheckSaved() })
         et.setOnFocusChangeListener { v, has ->
             if (!has) return@setOnFocusChangeListener
@@ -271,7 +345,11 @@ class TextEditorController(
         if (!plainOnly) header = smallField(original.header, labels.header).also { paper.addView(it) }
         original.blocks.forEach { b ->
             when (b) {
-                is WordBlock.Text -> paper.addView(textArea(b))
+                is WordBlock.Text -> {
+                    val parts = pieces(b).map { part -> textArea(part, chunked = true).also { paper.addView(it) } }
+                    blockChunks += parts.toMutableList()
+                    if (parts.size > 1) parts.forEach { piece(it) }
+                }
                 is WordBlock.Table -> paper.addView(table(b))
                 is WordBlock.Opaque -> paper.addView(TextView(context).apply {
                     // Not editable here, but readable: its text in grey on a light band, with what it is.
@@ -312,7 +390,71 @@ class TextEditorController(
         }
     }
 
-    private fun textArea(b: WordBlock.Text): DocEditText {
+    /** Splits a long text block into pieces of about [PIECE] paragraphs (short texts stay whole). */
+    private fun pieces(b: WordBlock.Text): List<WordBlock.Text> {
+        if (plainOnly || b.paragraphs.size <= PIECE * 3 / 2 && b.paragraphs.sumOf { it.text.length } <= PIECE_CHARS * 3 / 2) return listOf(b)
+        val out = mutableListOf<MutableList<io.matita.engine.word.WordParagraph>>(mutableListOf())
+        var chars = 0
+        for (p in b.paragraphs) {
+            if (out.last().size >= PIECE || chars >= PIECE_CHARS) { out += mutableListOf<io.matita.engine.word.WordParagraph>(); chars = 0 }
+            out.last() += p; chars += p.text.length
+        }
+        // No tiny last piece.
+        if (out.size > 1 && out.last().size < PIECE / 4) { val tail = out.removeAt(out.size - 1); out.last() += tail }
+        return out.map { WordBlock.Text(it) }
+    }
+
+    /** A piece of a long text: no gap around it, hidden while empty, and Backspace/Delete at its edges join it to its neighbour. */
+    private fun piece(et: DocEditText) {
+        et.minLines = 1
+        et.setPadding(0, 0, 0, 0)
+        fun refresh() {
+            val group = blockChunks.firstOrNull { et in it } ?: return
+            et.visibility = if (et.length() == 0 && group.indexOf(et) > 0 && !et.hasFocus()) View.GONE else View.VISIBLE
+        }
+        et.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { refresh() }
+        })
+        val old = et.onFocusChangeListener
+        et.setOnFocusChangeListener { v, has -> old?.onFocusChange(v, has); refresh() }
+        et.onEdgeDelete = { forward -> joinPieces(et, forward) }
+    }
+
+    /**
+     * Backspace at the start of a piece joins its first paragraph to the last one of the piece above;
+     * Delete at the end of a piece does the same with the piece below. One «Undo» takes it back.
+     */
+    private fun joinPieces(et: DocEditText, forward: Boolean): Boolean {
+        val group = blockChunks.firstOrNull { et in it } ?: return false
+        val k = group.indexOf(et)
+        val (upper, lower) = if (forward) { group.getOrNull(k + 1)?.let { et to it } ?: return false } else { group.getOrNull(k - 1)?.let { it to et } ?: return false }
+        grouped {
+            val hl = histories[lower]; val hu = histories[upper]
+            hl?.record(); hu?.record()
+            val el = lower.text
+            val cut = el.indexOf('\n').let { if (it < 0) el.length else it }
+            val para = SpannableStringBuilder(el.subSequence(0, cut))
+            internalEdit = true
+            try { el.delete(0, if (cut < el.length) cut + 1 else cut) } finally { internalEdit = false }
+            hl?.record()
+            val eu = upper.text
+            val at = eu.length
+            internalEdit = true
+            try { eu.append("\n"); eu.append(para) } finally { internalEdit = false }
+            // The join itself is an ordinary Backspace inside one text (lists, headings behave the same).
+            eu.delete(at, at + 1)
+            upper.visibility = View.VISIBLE
+            upper.requestFocus()
+            upper.setSelection(at.coerceIn(0, eu.length))
+            hu?.record()
+        }
+        renumber()
+        return true
+    }
+
+    private fun textArea(b: WordBlock.Text, chunked: Boolean = false): DocEditText {
         val et = DocEditText(context)
         et.background = null
         et.setTextColor(Color.BLACK)
@@ -393,8 +535,7 @@ class TextEditorController(
 
     /** Numbers of numbered items, across the whole document. */
     fun renumber() {
-        RichText.renumber(textBlocks.map { it.text })
-        textBlocks.forEach { it.invalidate() }
+        if (RichText.renumber(textBlocks.map { it.text })) textBlocks.forEach { it.invalidate() }
     }
 
     /**
@@ -469,15 +610,22 @@ class TextEditorController(
     fun cursorParagraph(): Pair<Int, Int> {
         val et = focused ?: textBlocks.firstOrNull() ?: return 0 to 0
         val pos = et.selectionStart.coerceAtLeast(0)
-        return textBlocks.indexOf(et).coerceAtLeast(0) to et.text.subSequence(0, pos).count { it == '\n' }
+        val block = blockChunks.indexOfFirst { et in it }.coerceAtLeast(0)
+        val before = blockChunks.getOrNull(block).orEmpty().takeWhile { it !== et }.filter { it.length() > 0 }.sumOf { it.text.count { c -> c == '\n' } + 1 }
+        return block to before + et.text.subSequence(0, pos).count { it == '\n' }
     }
 
     /** Scrolls to the first picture after paragraph [para] of text block [block] (after an insertion). */
     fun reveal(block: Int, para: Int) {
-        val et = textBlocks.getOrNull(block) ?: return
+        // The piece that holds paragraph [para] of the block, and the paragraph inside it.
+        var rest = para
+        val et = blockChunks.getOrNull(block)?.filter { it.length() > 0 || blockChunks[block].size == 1 }?.firstOrNull { p ->
+            val n = p.text.count { it == '\n' } + 1
+            if (rest < n) true else { rest -= n; false }
+        } ?: blockChunks.getOrNull(block)?.lastOrNull() ?: return
         val text = et.text.toString()
         var line = 0; var pos = 0
-        while (line < para + 1 && pos >= 0) { pos = text.indexOf('\n', pos).let { if (it < 0) -1 else it + 1 }; line++ }
+        while (line < rest + 1 && pos >= 0) { pos = text.indexOf('\n', pos).let { if (it < 0) -1 else it + 1 }; line++ }
         if (pos < 0) pos = text.length
         et.post {
             et.requestFocus(); et.setSelection(pos.coerceIn(0, et.length()))
@@ -548,7 +696,7 @@ class TextEditorController(
     /** Fields that go away: their undo steps go too. */
     private fun forget(fields: List<EditText>) {
         val gone = fields.mapNotNull { histories.remove(it) }.toSet()
-        undoOrder.removeAll { it in gone }; redoOrder.removeAll { it in gone }
+        undoOrder.removeAll { it.h in gone }; redoOrder.removeAll { it.h in gone }
     }
 
     /** The table and cell (row, column) with the cursor. */
@@ -680,9 +828,13 @@ class TextEditorController(
         val blocks = original.blocks.map { b ->
             when (b) {
                 is WordBlock.Text -> {
-                    val et = textBlocks[ti++]
-                    WordBlock.Text(if (plainOnly) et.text.toString().split('\n').map { io.matita.engine.word.WordParagraph(-1, listOf(io.matita.engine.word.TextRun(it))) }
-                    else RichText.fromSpannable(et.text))
+                    val parts = blockChunks[ti++]
+                    // Empty pieces (all their text joined away) add nothing; an empty text is still one empty paragraph.
+                    val kept = parts.filter { it.length() > 0 }.ifEmpty { listOf(parts.first()) }
+                    WordBlock.Text(kept.flatMap { et ->
+                        if (plainOnly) et.text.toString().split('\n').map { io.matita.engine.word.WordParagraph(-1, listOf(io.matita.engine.word.TextRun(it))) }
+                        else RichText.fromSpannable(et.text)
+                    })
                 }
                 is WordBlock.Table -> tables[tbi++].let { tv ->
                     if (tv.deleted) b.copy(deleted = true)
@@ -703,7 +855,10 @@ class TextEditorController(
         var ti = 0; var tbi = 0
         return original.blocks.mapNotNull { b ->
             when (b) {
-                is WordBlock.Text -> textBlocks[ti++].text
+                is WordBlock.Text -> blockChunks[ti++].let { parts ->
+                    if (parts.size == 1) parts[0].text
+                    else SpannableStringBuilder().apply { parts.filter { it.length() > 0 }.forEachIndexed { i, p -> if (i > 0) append("\n"); append(p.text) } }
+                }
                 is WordBlock.Table -> tables[tbi++].takeUnless { it.deleted }?.texts()
                 else -> null
             }
@@ -827,6 +982,7 @@ class TextEditorController(
         val h = histories[et]
         h?.record()
         RichText.setParagraph(et.text, s, e, f)
+        (et as? DocEditText)?.scheduleJustify()
         h?.record(); markDirty(); selectionTick.value++
     }
 
@@ -916,16 +1072,25 @@ class TextEditorController(
 
     fun undo() {
         // The field with an unfinished change first, then the most recent change anywhere.
-        active?.let { histories[it] }?.takeIf { it.canUndo && undoOrder.lastOrNull() !== it && it.undo() }?.let { redoOrder.addLast(it); selectionTick.value++; return }
+        active?.let { histories[it] }?.takeIf { it.canUndo && undoOrder.lastOrNull()?.h !== it && it.undo() }?.let { redoOrder.addLast(Step(it, false)); selectionTick.value++; return }
         while (true) {
-            val h = undoOrder.removeLastOrNull() ?: break
-            if (h.undo()) { redoOrder.addLast(h); break }
+            val st = undoOrder.removeLastOrNull() ?: break
+            if (!st.h.undo()) continue
+            redoOrder.addLast(st)
+            // Steps made as one change (joining two pieces of a long text) go back together.
+            if (!st.withPrevious) break
         }
         selectionTick.value++
     }
     fun redo() {
-        val h = redoOrder.removeLastOrNull() ?: return
-        if (h.redo()) undoOrder.addLast(h)
+        var first = true
+        while (true) {
+            val st = redoOrder.lastOrNull() ?: break
+            if (!first && !st.withPrevious) break
+            redoOrder.removeLast()
+            if (st.h.redo()) undoOrder.addLast(st)
+            first = false
+        }
         selectionTick.value++
     }
     fun canUndo() = undoOrder.isNotEmpty() || (active?.let { histories[it]?.canUndo } ?: false)
@@ -942,7 +1107,7 @@ class TextEditorController(
         var ti = 0; var tbi = 0
         original.blocks.forEach { b ->
             when (b) {
-                is WordBlock.Text -> out += textBlocks[ti++]
+                is WordBlock.Text -> out += blockChunks[ti++]
                 is WordBlock.Table -> tables[tbi++].takeUnless { it.deleted }?.let { out += it.rows.flatten() }
                 else -> {}
             }

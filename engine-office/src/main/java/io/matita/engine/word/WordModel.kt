@@ -111,6 +111,8 @@ data class WordContent(
     val styleInfo: List<StyleInfo> = emptyList(),
     /** Page margins in twentieths of a point: top, right, bottom, left (null = unknown). */
     val margins: IntArray? = null,
+    /** Page width and height in twentieths of a point (null = unknown, A4 is used). */
+    val pageSize: IntArray? = null,
     /** Pictures added in the editor (not in the file yet), by [WordSession.pictureId]. */
     val newPictures: Map<Long, NewPicture> = emptyMap(),
 )
