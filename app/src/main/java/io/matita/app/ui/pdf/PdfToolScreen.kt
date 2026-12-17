@@ -69,6 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -188,7 +189,7 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
 
     Scaffold(topBar = { MatitaTopBar(title, onBack = { vm.back() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).wrapContentWidth().widthIn(max = 840.dp).padding(horizontal = 16.dp)) {
-            if (results.isNotEmpty()) { Results(vm, results, info); return@Column }
+            if (results.isNotEmpty()) { Results(vm, results, info) { results = it }; return@Column }
             // A job that ended without a new file (nothing to gain) still says what happened.
             info?.let { msg ->
                 androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -231,7 +232,8 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                         val list = inputs.toList()
                         run {
                             val stamp = SimpleDateFormat("d MMM HH.mm", Locale.getDefault()).format(Date())
-                            val name = ctx.getString(if (kind == PdfToolKind.MERGE) R.string.merged_name else R.string.photos_name) + " $stamp.pdf"
+                            val name = if (kind == PdfToolKind.MERGE) list.first().name.substringBeforeLast('.') + " + ${list.size - 1}.pdf"
+                                else ctx.getString(R.string.photos_name) + " $stamp.pdf"
                             val e = vm.library.createFile("", name) { out ->
                                 if (kind == PdfToolKind.MERGE) PdfTools.merge(list.map { r -> { vm.io.open(r) } }, out, list.map { mergePasswords[it.uri] })
                                 else PdfTools.imagesToPdf(list.map { r -> { vm.io.open(r) } }, fitA4, 0.85f, out)
@@ -255,7 +257,7 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                                 check(n > 0)
                             }
                             info = ctx.getString(R.string.split_done, out.size, folder)
-                            out.take(1)
+                            listOf(DocRef("lib:$folder", folder))
                         } else listOf(pdfCopy(vm, src, ctx.getString(R.string.suffix_organized)) { i, o -> PdfTools.rearrange(i, password, plans, o) })
                     }
                 }
@@ -393,16 +395,40 @@ private fun PasswordField(v: String, on: (String) -> Unit, label: String) =
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
 
 @Composable
-private fun Results(vm: AppViewModel, results: List<DocRef>, info: String?) {
+private fun Results(vm: AppViewModel, results: List<DocRef>, info: String?, onRenamed: (List<DocRef>) -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var renaming by remember { mutableStateOf(false) }
     Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.done), style = MaterialTheme.typography.headlineSmall)
         info?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         val single = results.singleOrNull()?.takeIf { !it.name.endsWith("/") && it.format != DocFormat.UNKNOWN }
+        // A folder (pages split, pictures): open it, not just its first file.
+        val folder = results.singleOrNull()?.takeIf { it.uri.startsWith(DocRef.LIB) && single == null }?.uri?.removePrefix(DocRef.LIB)
         if (single != null) {
-            Text(single.name, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(single.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                // The result gets a real name, not only the automatic one.
+                if (single.uri.startsWith(DocRef.LIB)) TextButton(onClick = { renaming = true }) { Text(stringResource(R.string.rename)) }
+            }
             Button(onClick = { vm.replace(Screen.Editor(single)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.open)) }
             OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(single)), ctx.getString(R.string.share_with))) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.share)) }
+            if (renaming) {
+                val ext = single.name.substringAfterLast('.', "")
+                io.matita.app.ui.common.TextInputDialog(stringResource(R.string.rename), single.name.substringBeforeLast('.'), stringResource(R.string.file_name), stringResource(R.string.save),
+                    onConfirm = { n ->
+                        renaming = false
+                        scope.launch {
+                            runCatching { vm.library.rename(single.uri.removePrefix(DocRef.LIB), n.trim() + if (ext.isEmpty()) "" else ".$ext") }
+                                .onSuccess { e -> onRenamed(listOf(DocRef(e.uri, e.name, single.mime))) }
+                                .onFailure { vm.say(friendlyError(ctx, it)) }
+                        }
+                    },
+                    onDismiss = { renaming = false },
+                    validate = { if (it.isBlank()) ctx.getString(R.string.name_empty) else null })
+            }
+        } else if (folder != null) {
+            Button(onClick = { vm.replace(Screen.Library(folder = folder)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.open_folder)) }
         }
         OutlinedButton(onClick = { vm.go(Screen.Library()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.tool_my_docs)) }
     }
@@ -492,7 +518,13 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
                     onClick = { pages[i] = p.copy(selected = !p.selected) }) {
                     Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().aspectRatio(0.75f).background(Color.White).border(1.dp, MaterialTheme.colorScheme.outlineVariant), contentAlignment = Alignment.Center) {
-                            bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, p.source + 1), Modifier.fillMaxSize().rotate(p.rotation.toFloat())) }
+                            val sideways = p.rotation % 180 != 0
+                            bmp?.let {
+                                // Turned a quarter: drawn in a box with the sides swapped, so it stays inside its square.
+                                val r = it.width.toFloat() / it.height
+                                val k = if (!sideways) 1f else if (r < 0.75f) 0.75f else minOf(r, 1f)
+                                Image(it.asImageBitmap(), stringResource(R.string.page_n, p.source + 1), Modifier.fillMaxSize().graphicsLayer { rotationZ = p.rotation.toFloat(); scaleX = k; scaleY = k })
+                            }
                             if (p.deleted) Box(Modifier.fillMaxSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) { Text(stringResource(R.string.will_delete), color = Color.White) }
                         }
                         Text(stringResource(R.string.page_n, p.source + 1), style = MaterialTheme.typography.labelMedium)

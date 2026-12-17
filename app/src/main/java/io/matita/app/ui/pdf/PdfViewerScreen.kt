@@ -257,6 +257,12 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     var revision by remember { mutableIntStateOf(0) } // bumped when the open copy is changed in place
+    val prefs = remember { ctx.getSharedPreferences("pdf_viewer", android.content.Context.MODE_PRIVATE) }
+    var look by remember { mutableStateOf(runCatching { PageLook.valueOf(prefs.getString("look", null) ?: "NORMAL") }.getOrDefault(PageLook.NORMAL)) }
+    val screenView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(Unit) { screenView.keepScreenOn = true; onDispose { screenView.keepScreenOn = false } }
+    // The long explanation of a tool the first time; afterwards one line (tap it to read it all).
+    val seenHints = remember { androidx.compose.runtime.mutableStateMapOf<Mode, Boolean>().apply { Mode.entries.forEach { put(it, prefs.getBoolean("hint_" + it.name, false)) } } }
     LaunchedEffect(ref, password, revision) {
         // On an in-place reload keep the old pages on screen (and the scroll position) until the new ones are ready.
         if (revision == 0) { doc?.close(); doc = null }
@@ -308,6 +314,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     /** Runs [action] now, or first asks whether to save the highlighting changes not saved yet. */
     fun leaveHighlight(action: () -> Unit) { if (!dirty) action() else askLeave = action }
     BackHandler(enabled = dirty) { askLeave = { vm.back() } }
+    BackHandler(enabled = !dirty && mode != Mode.READ && placing == null) { mode = Mode.READ }
 
     val page by remember { derivedStateOf { list.firstVisibleItemIndex } }
     // Open where the reader left off (or where the previous copy was), and remember the page.
@@ -357,10 +364,11 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                             item(if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                                 if (tts.speaking) tts.stop() else scope.launch {
                                     val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password, page until (doc?.pageCount ?: (page + 1))) }.getOrDefault("") }
-                                    if (t.isBlank()) vm.say(ctx.getString(R.string.no_text_layer)) else tts.speak(t)
+                                    if (t.isBlank()) vm.say(ctx.getString(R.string.no_text_layer_viewer)) else tts.speak(t)
                                 }
                             }
                             item(R.string.go_to_page) { panel = "goto" }
+                            item(R.string.page_look) { panel = "look" }
                             item(R.string.pages_overview) { panel = "thumbs" }
                             if (doc?.outline?.isNotEmpty() == true) item(R.string.pdf_outline) { panel = "outline" }
                             if (doc?.comments()?.isNotEmpty() == true) item(R.string.pdf_comments) { panel = "comments" }
@@ -420,8 +428,9 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
             }
             if (showChrome) Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    @Composable fun t(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, active: Boolean = false, onClick: () -> Unit) =
-                        TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 56.dp).background(if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)) {
+                    @Composable fun t(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, active: Boolean? = null, onClick: () -> Unit) =
+                        TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 56.dp)
+                            .then(if (active != null) Modifier.semantics { selected = active } else Modifier).background(if (active == true) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, null); Text(stringResource(label), style = MaterialTheme.typography.labelMedium) }
                         }
                     t(Icons.Outlined.Draw, R.string.sign) { leaveHighlight { vm.go(Screen.Sign(ref)) } }
@@ -436,7 +445,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                     t(Icons.AutoMirrored.Outlined.VolumeUp, if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                         if (tts.speaking) tts.stop() else scope.launch {
                             val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password, page until (doc?.pageCount ?: (page + 1))) }.getOrDefault("") }
-                            if (t.isBlank()) vm.say(ctx.getString(R.string.no_text_layer)) else tts.speak(t)
+                            if (t.isBlank()) vm.say(ctx.getString(R.string.no_text_layer_viewer)) else tts.speak(t)
                         }
                     }
                 }
@@ -449,6 +458,10 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                 var savesHere by remember(ref) { mutableStateOf(false) }
                 LaunchedEffect(ref, password, revision) { savesHere = isCopyFor(vm, ref, annotatedSuffix, password) }
                 val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (pencil) R.string.mode_pen_hint else if (savesHere) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint })
+                var hintOpen by remember(mode) { mutableStateOf(seenHints[mode] != true) }
+                LaunchedEffect(mode) { if (seenHints[mode] != true) { seenHints[mode] = true; prefs.edit().putBoolean("hint_" + mode.name, true).apply() } }
+                @Composable fun Hint(m: Modifier) = Text(hint, m.clickable(onClickLabel = stringResource(R.string.show_more)) { hintOpen = !hintOpen },
+                    style = MaterialTheme.typography.bodyMedium, maxLines = if (hintOpen) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
                 @Composable fun colors() {
                     // The marker colour for the next highlights (or the pen's ink).
                     for ((rgb, name) in if (pencil) PENS else MARKERS) {
@@ -477,20 +490,20 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                 BoxWithConstraints {
                     // Narrow (portrait): buttons under the hint, so the hint is not squeezed into a tall column.
                     if (mode == Mode.HIGHLIGHT && maxWidth < 600.dp) Column {
-                        Text(hint, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), style = MaterialTheme.typography.bodyMedium)
+                        Hint(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
                         Row(Modifier.padding(start = 12.dp, top = 6.dp).horizontalScroll(rememberScrollState())) { styles() }
                         Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             colors(); Spacer(Modifier.weight(1f)); actions()
                         }
                     } else if (mode == Mode.HIGHLIGHT && maxWidth < 1200.dp) Column {
                         // Phone in landscape: the hint on one wide line, the tools on the next (a tall bar would hide the page).
-                        Text(hint, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        Hint(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { styles(); colors() }
                             actions()
                         }
                     } else Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(hint, Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        Hint(Modifier.weight(1f).padding(12.dp))
                         if (mode == Mode.HIGHLIGHT) { styles(); colors(); Spacer(Modifier.size(8.dp)); actions() }
                     }
                 }
@@ -559,7 +572,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                             .width(with(density) { (widthPx * zoom).toDp() }).fillMaxHeight()
                             .graphicsLayer { translationX = -hOffset.coerceIn(0f, widthPx * (zoom - 1f)) }) {
                         items(d.pageCount) { i ->
-                            PdfPage(d, i, (widthPx * renderStep).roundToInt(), mode,
+                            PdfPage(d, i, (widthPx * renderStep).roundToInt(), mode, look = look,
                                 saved = d.highlights(i).filter { (i to it.index) !in erased },
                                 drafts = drafts.filter { it.page == i }.map { Triple(it.rects, it.rgb, it.style) }, marker = marker,
                                 selected = textSel?.takeIf { it.page == i }?.rects,
@@ -597,7 +610,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                                 onSelection = { rects, text -> textSel = if (rects.isEmpty() || text.isBlank()) null else TextSel(i, rects, text) },
                                 pencil = pencil, penColor = pen,
                                 onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) Draft(i, rects, if (pencil) pen else marker, markStyle).let { drafts.add(it); history.add(Step.Added(it)) } })
-                            Spacer(Modifier.size(with(density) { 8.toDp() }))
+                            Spacer(Modifier.size(8.dp))
                         }
                     }
                     if (d.pageCount > 4) FastScroller(d.pageCount, page, Modifier.align(Alignment.CenterEnd)) { p -> scope.launch { list.scrollToItem(p) } }
@@ -640,7 +653,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                     val (x, y) = d.toPdf(pageIndex, u, v)
                     val isComment = mode == Mode.COMMENT && editing == null
                     val alias = vm.profile.value.alias.ifBlank { null }
-                    pending = null; mode = Mode.READ
+                    pending = null
                     if (isComment) apply(R.string.suffix_annotated) { input, out -> PdfTools.addComment(input, password, pageIndex, x, y, text, alias, out) }
                     else placing = TextDraft(pageIndex, u, v, text, sizePt, ink)
                 }) { Text(stringResource(R.string.apply)) }
@@ -707,6 +720,22 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     }
     doc?.let { d ->
         when (panel) {
+            "look" -> AlertDialog(
+                onDismissRequest = { panel = null },
+                title = { Text(stringResource(R.string.page_look)) },
+                text = {
+                    Column {
+                        PageLook.entries.forEach { l ->
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.RadioButton) {
+                                look = l; prefs.edit().putString("look", l.name).apply(); panel = null
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(look == l, null); Spacer(Modifier.size(12.dp)); Text(stringResource(l.label))
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { panel = null }) { Text(stringResource(R.string.close)) } },
+            )
             "goto" -> io.matita.app.ui.common.TextInputDialog(stringResource(R.string.go_to_page), "", stringResource(R.string.page_number_of, d.pageCount), stringResource(R.string.go),
                 onConfirm = { t -> t.trim().toIntOrNull()?.takeIf { it in 1..d.pageCount }?.let { p -> scope.launch { list.scrollToItem(p - 1) } } ?: vm.say(ctx.getString(R.string.page_number_bad, d.pageCount)) },
                 onDismiss = { panel = null })
@@ -745,13 +774,17 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
 private fun PdfPage(
     d: PdfDoc, i: Int, widthPx: Int, mode: Mode, saved: List<io.matita.pdf.PdfMark>, drafts: List<Triple<List<PdfRect>, Int, io.matita.pdf.MarkStyle>>, marker: Int,
     selected: List<PdfRect>?, search: SearchState?,
-    placing: TextDraft? = null, onMovePlacing: (Float, Float) -> Unit = { _, _ -> },
+    placing: TextDraft? = null, onMovePlacing: (Float, Float) -> Unit = { _, _ -> }, look: PageLook = PageLook.NORMAL,
     pencil: Boolean = false, penColor: Int = 0,
     onTap: (Float, Float) -> Unit, onDoubleTap: (Float, Float) -> Unit, onSelection: (List<PdfRect>, String) -> Unit, onHighlight: (List<PdfRect>) -> Unit,
 ) {
     // Keep showing the previous picture while a sharper one is rendered after zooming.
-    var bmp by remember(d, i) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var bmp by remember(i) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(d, i, widthPx) { withContext(Dispatchers.IO) { runCatching { d.render(i, widthPx) }.getOrNull() }?.let { bmp = it } }
+    // With TalkBack on, the page is read with its text, not just its number.
+    val a11y = LocalContext.current.let { c -> remember { (c.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled } }
+    var spoken by remember(d, i) { mutableStateOf("") }
+    if (a11y) LaunchedEffect(d, i) { spoken = withContext(Dispatchers.IO) { runCatching { d.loadText(i); d.selectedText(i, 0f, 0f, 1f, 1f).orEmpty() }.getOrDefault("") } }
     // The page's text: the highlighter follows words and lines, selection and search need it too.
     var textReady by remember(d, i) { mutableStateOf(false) }
     LaunchedEffect(d, i, mode, search?.query) { if (mode == Mode.HIGHLIGHT || search != null) { withContext(Dispatchers.IO) { d.loadText(i) }; textReady = true } }
@@ -877,7 +910,8 @@ private fun PdfPage(
             }
         },
     ) {
-        bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.fillMaxSize()) }
+        val pageLabel = stringResource(R.string.page_n, i + 1)
+        bmp?.let { Image(it.asImageBitmap(), if (spoken.isBlank()) pageLabel else "$pageLabel. $spoken", Modifier.fillMaxSize(), colorFilter = look.filter) }
             ?: CircularProgressIndicator(Modifier.align(Alignment.Center))
         placing?.takeIf { it.page == i }?.let { tp ->
             // Same size as it will have on paper: points → pixels of this page as displayed.
@@ -955,6 +989,21 @@ private fun PdfPage(
             }
         }
     }
+}
+
+/** How pages are shown: as printed, light on dark for the night, or warm paper. */
+enum class PageLook(val label: Int, val filter: androidx.compose.ui.graphics.ColorFilter?) {
+    NORMAL(R.string.page_look_normal, null),
+    NIGHT(R.string.page_look_night, androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
+        -0.85f, 0f, 0f, 0f, 235f,
+        0f, -0.85f, 0f, 0f, 235f,
+        0f, 0f, -0.85f, 0f, 235f,
+        0f, 0f, 0f, 1f, 0f)))),
+    SEPIA(R.string.page_look_sepia, androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
+        0.393f * 0.9f, 0.769f * 0.9f, 0.189f * 0.9f, 0f, 20f,
+        0.349f * 0.9f, 0.686f * 0.9f, 0.168f * 0.9f, 0f, 12f,
+        0.272f * 0.9f, 0.534f * 0.9f, 0.131f * 0.9f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f)))),
 }
 
 private fun Color.darker() = Color(red * 0.7f, green * 0.7f, blue * 0.7f, 1f)
@@ -1040,7 +1089,7 @@ private fun PdfSearch(vm: AppViewModel, ref: DocRef, password: String?, onState:
                 placeholder = { Text(stringResource(R.string.find_in_pdf)) },
                 supportingText = when {
                     pages == null -> ({ Text(stringResource(R.string.indexing)) })
-                    pages!!.isNotEmpty() && pages!!.all { it.isBlank() } -> ({ Text(stringResource(R.string.no_text_layer)) })
+                    pages!!.isNotEmpty() && pages!!.all { it.isBlank() } -> ({ Text(stringResource(R.string.no_text_layer_viewer)) })
                     else -> null
                 },
                 trailingIcon = { if (q.length >= 2) Text(if (hits.isEmpty()) "0" else "${current + 1}/${hits.size}", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelLarge) },

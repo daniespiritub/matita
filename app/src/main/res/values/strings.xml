@@ -895,4 +895,12 @@
         <item quantity="one">What do you want to do with this photo?</item>
         <item quantity="other">What do you want to do with %1$d photos?</item>
     </plurals>
+    <string name="page_look">Page look</string>
+    <string name="page_look_normal">Normal</string>
+    <string name="page_look_night">Night (light text on dark)</string>
+    <string name="page_look_sepia">Sepia (warm paper)</string>
+    <string name="show_more">Show all</string>
+    <string name="no_text_layer_viewer">This PDF has no text, only pictures of pages. To search it or hear it, recognise its text in Tools › Extract text.</string>
+    <string name="open_folder">Open the folder</string>
+    <string name="name_empty">Write a name</string>
 </resources>

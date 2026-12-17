@@ -44,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -209,22 +211,29 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
 @Composable
 fun TextInputDialog(title: String, initial: String, label: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit, password: Boolean = false,
                     validate: ((String) -> String?)? = null) {
-    var value by remember { mutableStateOf(initial) }
+    // Opens ready to type: the field has the focus and the old text is selected, so typing replaces it.
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(0, initial.length))) }
+    val value = field.text
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     // Problems are shown under the field while typing, instead of failing after pressing the button.
     val problem = validate?.invoke(value)
+    val ok = value.isNotBlank() && problem == null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             OutlinedTextField(
-                value = value, onValueChange = { value = it }, label = { Text(label) }, singleLine = true,
+                value = field, onValueChange = { field = it }, label = { Text(label) }, singleLine = true,
                 visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                keyboardOptions = if (password) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password) else androidx.compose.foundation.text.KeyboardOptions.Default,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (password) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Text,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (ok) { onDismiss(); onConfirm(value) } }),
                 isError = problem != null, supportingText = problem?.let { { Text(it) } },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         },
-        confirmButton = { Button(onClick = { onDismiss(); onConfirm(value) }, enabled = value.isNotBlank() && problem == null) { Text(confirm) } },
+        confirmButton = { Button(onClick = { onDismiss(); onConfirm(value) }, enabled = ok) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
