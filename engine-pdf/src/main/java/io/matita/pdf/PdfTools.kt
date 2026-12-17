@@ -47,7 +47,12 @@ data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val t
 }
 
 /** How marked text looks: a marker over it, a line under it, or a line through it. */
-enum class MarkStyle { HIGHLIGHT, UNDERLINE, STRIKE }
+enum class MarkStyle { HIGHLIGHT, UNDERLINE, STRIKE,
+    /** Freehand pen: the "rects" are the points of one stroke (x, y; zero size), in PDF user space. */
+    INK }
+
+/** Width of the pen line, in points (about a ballpoint pen). */
+const val INK_WIDTH_PT = 1.8f
 
 /** A highlight to add: one rectangle per line, in PDF user space, with its colour (0xRRGGBB). */
 data class PdfHighlight(val page: Int, val rects: List<PdfRect>, val rgb: Int, val style: MarkStyle = MarkStyle.HIGHLIGHT)
@@ -355,12 +360,13 @@ object PdfTools {
             // Removals first, by (page, annotation index) as read by [marks]; highest index first per page.
             for ((page, list) in remove.groupBy({ it.first }, { it.second })) {
                 val annots = d.getPage(page).annotations
-                for (idx in list.distinct().sortedDescending()) if (idx in annots.indices && annots[idx] is PDAnnotationTextMarkup) annots.removeAt(idx)
+                for (idx in list.distinct().sortedDescending()) if (idx in annots.indices && (annots[idx] is PDAnnotationTextMarkup || annots[idx].subtype == SUBTYPE_INK)) annots.removeAt(idx)
                 d.getPage(page).annotations = annots
             }
             for (it in items) {
                 val page = it.page; val rects = it.rects; val rgb = it.rgb
                 if (rects.isEmpty()) continue
+                if (it.style == MarkStyle.INK) { d.getPage(page).annotations.add(inkAnnotation(d, rects, rgb, note)); continue }
                 val a = PDAnnotationTextMarkup(when (it.style) {
                     MarkStyle.UNDERLINE -> PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE
                     MarkStyle.STRIKE -> PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
@@ -380,6 +386,36 @@ object PdfTools {
                 d.getPage(page).annotations.add(a)
             }
             d.save(out)
+        }
+    }
+
+    private const val SUBTYPE_INK = "Ink"
+
+    /** A real Ink annotation (a pen stroke other PDF readers show and can delete). */
+    private fun inkAnnotation(d: PDDocument, points: List<PdfRect>, rgb: Int, note: String?): com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationMarkup {
+        val a = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationMarkup()
+        a.cosObject.setName(com.tom_roush.pdfbox.cos.COSName.SUBTYPE, SUBTYPE_INK)
+        a.setInkList(arrayOf(points.flatMap { listOf(it.x, it.y) }.toFloatArray()))
+        val pad = INK_WIDTH_PT
+        val minX = points.minOf { it.x } - pad; val minY = points.minOf { it.y } - pad
+        a.rectangle = PDRectangle(minX, minY, points.maxOf { it.x } + pad - minX, points.maxOf { it.y } + pad - minY)
+        a.color = com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor(
+            floatArrayOf((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f),
+            com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE,
+        )
+        a.borderStyle = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary().apply { width = INK_WIDTH_PT }
+        if (note != null) a.contents = note
+        a.constructAppearances(d)
+        return a
+    }
+
+    /** The points of every stroke of an Ink annotation. */
+    private fun inkStrokes(a: com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation): List<List<PdfRect>> {
+        val list = a.cosObject.getDictionaryObject(com.tom_roush.pdfbox.cos.COSName.getPDFName("InkList")) as? com.tom_roush.pdfbox.cos.COSArray ?: return emptyList()
+        return (0 until list.size()).mapNotNull { k ->
+            val arr = list.getObject(k) as? com.tom_roush.pdfbox.cos.COSArray ?: return@mapNotNull null
+            val nums = arr.toFloatArray()
+            (0 until nums.size / 2).map { j -> PdfRect(nums[j * 2], nums[j * 2 + 1], 0f, 0f) }.takeIf { it.isNotEmpty() }
         }
     }
 
@@ -407,9 +443,10 @@ object PdfTools {
             is PDAnnotationText -> a.rectangle?.let { r ->
                 PdfMark(PdfMark.Kind.NOTE, listOf(PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)), rgb ?: 0xFFD54F, a.contents, index)
             }
-            else -> null
+            // Pen strokes (Matita's and other apps'): one mark per stroke, same annotation index so erasing removes the whole drawing.
+            else -> if (a.subtype == SUBTYPE_INK) inkStrokes(a).map { pts -> PdfMark(PdfMark.Kind.HIGHLIGHT, pts, rgb ?: 0x1565C0, a.contents, index, MarkStyle.INK) } else null
         }
-    }
+    }.flatMap { if (it is List<*>) it.filterIsInstance<PdfMark>() else listOf(it as PdfMark) }
 
     /** Links of a page: web addresses and jumps to other pages (internal destinations). */
     fun links(d: PDDocument, page: PDPage): List<PdfLink> = runCatching { page.annotations }.getOrDefault(emptyList())

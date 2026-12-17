@@ -802,4 +802,6 @@
         <item quantity="one">%1$d page selected</item>
         <item quantity="other">%1$d pages selected</item>
     </plurals>
+    <string name="mark_pen">Pen</string>
+    <string name="mode_pen_hint">Draw with one finger. Tap a stroke to erase it. Two fingers move and zoom. Then tap Save.</string>
 </resources>

@@ -801,4 +801,6 @@
         <item quantity="one">%1$d página seleccionada</item>
         <item quantity="other">%1$d páginas seleccionadas</item>
     </plurals>
+    <string name="mark_pen">Lápiz</string>
+    <string name="mode_pen_hint">Dibuja con un dedo. Toca un trazo para borrarlo. Con dos dedos te mueves y haces zoom. Luego pulsa Guardar.</string>
 </resources>

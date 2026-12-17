@@ -186,6 +186,9 @@ private object LastPage {
 }
 
 /** Marker colours (light, so the text stays readable), with their names for TalkBack. */
+/** Pen colours: ink that reads on paper (the marker colours are too pale for writing). */
+private val PENS = listOf(0x1A237E to R.string.color_blue, 0x000000 to R.string.color_black, 0xC62828 to R.string.color_red, 0x2E7D32 to R.string.color_green)
+
 private val MARKERS = listOf(0xFFE066 to R.string.color_yellow, 0x8EF0A0 to R.string.color_green, 0x8FD3FF to R.string.color_blue,
     0xFF9ECF to R.string.color_pink, 0xFFB766 to R.string.color_orange)
 
@@ -249,6 +252,8 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     var openLink by remember { mutableStateOf<String?>(null) }
     var showNote by remember { mutableStateOf<String?>(null) }
     var markStyle by rememberSaveable { mutableStateOf(io.matita.pdf.MarkStyle.HIGHLIGHT) }
+    var pen by rememberSaveable { mutableIntStateOf(PENS[0].first) }
+    val pencil = markStyle == io.matita.pdf.MarkStyle.INK
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     var revision by remember { mutableIntStateOf(0) } // bumped when the open copy is changed in place
@@ -293,7 +298,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
 
     /** Erases the highlight under a tap: one not saved yet first, otherwise a saved one. */
     fun eraseAt(d: PdfDoc, page: Int, u: Float, v: Float) {
-        fun hit(rects: List<PdfRect>) = rects.any { r -> d.displayBox(page, r).let { f -> u in f.left - 0.01f..f.right + 0.01f && v in f.top - 0.01f..f.bottom + 0.01f } }
+        fun hit(rects: List<PdfRect>) = rects.any { r -> d.displayBox(page, r).let { f -> u in f.left - 0.015f..f.right + 0.015f && v in f.top - 0.015f..f.bottom + 0.015f } }
         val k = drafts.indexOfLast { it.page == page && hit(it.rects) }
         if (k >= 0) { val dr = drafts.removeAt(k); history.add(Step.ErasedDraft(dr, k)); return }
         val m = d.highlights(page).lastOrNull { (page to it.index) !in erased && hit(it.rects) } ?: return
@@ -402,7 +407,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                         TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(sel.text)); vm.say(ctx.getString(R.string.copied)); textSel = null }) {
                             Icon(Icons.Outlined.ContentCopy, null); Spacer(Modifier.size(6.dp)); Text(stringResource(R.string.copy)) }
                         TextButton(onClick = {
-                            Draft(sel.page, sel.rects, marker, markStyle).let { drafts.add(it); history.add(Step.Added(it)) }
+                            Draft(sel.page, sel.rects, marker, if (pencil) io.matita.pdf.MarkStyle.HIGHLIGHT else markStyle).let { drafts.add(it); history.add(Step.Added(it)) }
                             textSel = null; saveHighlights()
                         }) { Icon(Icons.Outlined.BorderColor, null); Spacer(Modifier.size(6.dp)); Text(stringResource(R.string.highlight)) }
                         TextButton(onClick = {
@@ -443,12 +448,12 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                 val annotatedSuffix = stringResource(R.string.suffix_annotated)
                 var savesHere by remember(ref) { mutableStateOf(false) }
                 LaunchedEffect(ref, password, revision) { savesHere = isCopyFor(vm, ref, annotatedSuffix, password) }
-                val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (savesHere) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint })
+                val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (pencil) R.string.mode_pen_hint else if (savesHere) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint })
                 @Composable fun colors() {
-                    // The marker colour for the next highlights.
-                    for ((rgb, name) in MARKERS) {
-                        val selected = rgb == marker
-                        Box(Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClickLabel = stringResource(name)) { marker = rgb }
+                    // The marker colour for the next highlights (or the pen's ink).
+                    for ((rgb, name) in if (pencil) PENS else MARKERS) {
+                        val selected = rgb == (if (pencil) pen else marker)
+                        Box(Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClickLabel = stringResource(name)) { if (pencil) pen = rgb else marker = rgb }
                             .semantics { contentDescription = ctx.getString(name); this.selected = selected },
                             contentAlignment = Alignment.Center) {
                             Box(Modifier.size(if (selected) 30.dp else 24.dp).background(Color(0xFF000000.toInt() or rgb), androidx.compose.foundation.shape.CircleShape)
@@ -458,8 +463,11 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                 }
                 @Composable fun styles() {
                     // Marker, underline or strike-through (all of them real annotations other readers show).
-                    for ((st, label) in listOf(io.matita.pdf.MarkStyle.HIGHLIGHT to R.string.mark_highlight, io.matita.pdf.MarkStyle.UNDERLINE to R.string.mark_underline, io.matita.pdf.MarkStyle.STRIKE to R.string.mark_strike)) {
-                        androidx.compose.material3.FilterChip(markStyle == st, { markStyle = st }, { Text(stringResource(label)) }, modifier = Modifier.padding(end = 6.dp))
+                    for ((st, label) in listOf(io.matita.pdf.MarkStyle.HIGHLIGHT to R.string.mark_highlight, io.matita.pdf.MarkStyle.UNDERLINE to R.string.mark_underline, io.matita.pdf.MarkStyle.STRIKE to R.string.mark_strike, io.matita.pdf.MarkStyle.INK to R.string.mark_pen)) {
+                        androidx.compose.material3.FilterChip(markStyle == st, { markStyle = st }, { Text(stringResource(label)) }, modifier = Modifier.padding(end = 6.dp),
+                            // The bar is already the chip's default selected colour: make the chosen tool stand out.
+                            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary))
                     }
                 }
                 @Composable fun actions() {
@@ -473,6 +481,13 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                         Row(Modifier.padding(start = 12.dp, top = 6.dp).horizontalScroll(rememberScrollState())) { styles() }
                         Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             colors(); Spacer(Modifier.weight(1f)); actions()
+                        }
+                    } else if (mode == Mode.HIGHLIGHT && maxWidth < 1200.dp) Column {
+                        // Phone in landscape: the hint on one wide line, the tools on the next (a tall bar would hide the page).
+                        Text(hint, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { styles(); colors() }
+                            actions()
                         }
                     } else Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(hint, Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
@@ -580,7 +595,8 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                                 },
                                 placing = placing, onMovePlacing = { du, dv -> placing = placing?.let { it.copy(u = (it.u + du).coerceIn(0f, 0.98f), v = (it.v + dv).coerceIn(0.02f, 1f)) } },
                                 onSelection = { rects, text -> textSel = if (rects.isEmpty() || text.isBlank()) null else TextSel(i, rects, text) },
-                                onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) Draft(i, rects, marker, markStyle).let { drafts.add(it); history.add(Step.Added(it)) } })
+                                pencil = pencil, penColor = pen,
+                                onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) Draft(i, rects, if (pencil) pen else marker, markStyle).let { drafts.add(it); history.add(Step.Added(it)) } })
                             Spacer(Modifier.size(with(density) { 8.toDp() }))
                         }
                     }
@@ -730,6 +746,7 @@ private fun PdfPage(
     d: PdfDoc, i: Int, widthPx: Int, mode: Mode, saved: List<io.matita.pdf.PdfMark>, drafts: List<Triple<List<PdfRect>, Int, io.matita.pdf.MarkStyle>>, marker: Int,
     selected: List<PdfRect>?, search: SearchState?,
     placing: TextDraft? = null, onMovePlacing: (Float, Float) -> Unit = { _, _ -> },
+    pencil: Boolean = false, penColor: Int = 0,
     onTap: (Float, Float) -> Unit, onDoubleTap: (Float, Float) -> Unit, onSelection: (List<PdfRect>, String) -> Unit, onHighlight: (List<PdfRect>) -> Unit,
 ) {
     // Keep showing the previous picture while a sharper one is rendered after zooming.
@@ -742,6 +759,7 @@ private fun PdfPage(
     var dragStart by remember { mutableStateOf<Offset?>(null) }
     var dragNow by remember { mutableStateOf<Offset?>(null) }
     var selecting by remember { mutableStateOf(false) }
+    var inkNow by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     // Text under the finger (null = no text there: plain rectangle, e.g. a scan).
     val selection = remember(dragStart, dragNow, boxSize, textReady) {
@@ -802,7 +820,29 @@ private fun PdfPage(
             }
         }
         .pointerInput(mode) {
-            if (mode == Mode.HIGHLIGHT) awaitEachGesture {
+            if (mode == Mode.HIGHLIGHT && pencil) awaitEachGesture {
+                // Pen: the line follows the finger from where it lands; a tap (no movement) erases instead.
+                val down = awaitFirstDown()
+                val pts = mutableListOf(down.position)
+                var moved = false
+                while (true) {
+                    val e = awaitPointerEvent()
+                    if (e.changes.count { it.pressed } >= 2) { inkNow = emptyList(); return@awaitEachGesture }
+                    val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!c.pressed) break
+                    if (!moved && (c.position - down.position).getDistance() < viewConfiguration.touchSlop / 2) continue
+                    moved = true
+                    pts += c.position; c.consume(); inkNow = pts.toList()
+                }
+                inkNow = emptyList()
+                if (!moved) onTap(down.position.x / size.width, down.position.y / size.height)
+                else {
+                    val w = size.width.toFloat(); val h = size.height.toFloat()
+                    // Fewer points for the file: drop those closer than ~1 px to the previous one.
+                    val kept = pts.fold(mutableListOf<Offset>()) { acc, p -> if (acc.isEmpty() || (p - acc.last()).getDistance() > 1.5f) acc += p; acc }
+                    onHighlight(kept.map { p -> val (x, y) = d.toPdf(i, p.x / w, p.y / h); PdfRect(x, y, 0f, 0f) })
+                }
+            } else if (mode == Mode.HIGHLIGHT) awaitEachGesture {
                 val down = awaitFirstDown()
                 var started = false
                 var ended = false
@@ -868,10 +908,24 @@ private fun PdfPage(
                     io.matita.pdf.MarkStyle.HIGHLIGHT -> drawRect(color, Offset(l, t), androidx.compose.ui.geometry.Size(w, h), blendMode = BlendMode.Multiply)
                     io.matita.pdf.MarkStyle.UNDERLINE -> drawLine(color.copy(alpha = 1f).darker(), Offset(l, t + h * 0.95f), Offset(l + w, t + h * 0.95f), (h * 0.08f).coerceAtLeast(2f))
                     io.matita.pdf.MarkStyle.STRIKE -> drawLine(color.copy(alpha = 1f).darker(), Offset(l, t + h * 0.55f), Offset(l + w, t + h * 0.55f), (h * 0.08f).coerceAtLeast(2f))
+                    io.matita.pdf.MarkStyle.INK -> {}
                 }
             }
-            for (m in saved) for (r in m.rects) mark(r, Color(0xFF000000.toInt() or m.rgb), m.style)
-            for ((rects, rgb, style) in drafts) for (r in rects) mark(r, Color(0xFF000000.toInt() or rgb), style)
+            fun stroke(pts: List<PdfRect>, color: Color) {
+                val o = pts.map { p -> d.displayBox(i, p).let { f -> Offset(f.left * size.width, f.top * size.height) } }
+                val w = io.matita.pdf.INK_WIDTH_PT * size.width / pageWidthPt(d, i)
+                if (o.size == 1) drawCircle(color, w / 2, o[0])
+                else drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(o[0].x, o[0].y); o.drop(1).forEach { lineTo(it.x, it.y) } }, color,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            for (m in saved) if (m.style == io.matita.pdf.MarkStyle.INK) stroke(m.rects, Color(0xFF000000.toInt() or m.rgb)) else for (r in m.rects) mark(r, Color(0xFF000000.toInt() or m.rgb), m.style)
+            for ((rects, rgb, style) in drafts) if (style == io.matita.pdf.MarkStyle.INK) stroke(rects, Color(0xFF000000.toInt() or rgb)) else for (r in rects) mark(r, Color(0xFF000000.toInt() or rgb), style)
+        }
+        // The pen line being drawn right now.
+        if (inkNow.size > 1) Canvas(Modifier.fillMaxSize()) {
+            val w = io.matita.pdf.INK_WIDTH_PT * size.width / pageWidthPt(d, i)
+            drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(inkNow[0].x, inkNow[0].y); inkNow.drop(1).forEach { lineTo(it.x, it.y) } }, Color(0xFF000000.toInt() or penColor),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
         }
         // Search results on this page: all of them in yellow, the current one in orange.
         if (matches.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
@@ -904,6 +958,9 @@ private fun PdfPage(
 }
 
 private fun Color.darker() = Color(red * 0.7f, green * 0.7f, blue * 0.7f, 1f)
+
+/** Width of a page as displayed, in points (rotation applied). */
+private fun pageWidthPt(d: PdfDoc, i: Int): Float = d.geometry.getOrNull(i)?.let { if (((it.rotation % 360) + 360) % 360 % 180 == 0) it.w else it.h } ?: 595f
 
 /** A small picture of a page for the overview grid; the current page is outlined. */
 @Composable

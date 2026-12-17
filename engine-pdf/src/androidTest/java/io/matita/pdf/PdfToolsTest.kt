@@ -108,6 +108,25 @@ class PdfToolsTest {
         }
     }
 
+    @Test fun penStrokes() {
+        val pdf = textPdf("Hola")
+        val stroke = listOf(PdfRect(100f, 500f, 0f, 0f), PdfRect(150f, 520f, 0f, 0f), PdfRect(200f, 490f, 0f, 0f))
+        val inked = PdfTools.toBytes { PdfTools.highlights(s(pdf), null, listOf(PdfHighlight(0, stroke, 0x1A237E, MarkStyle.INK)), emptyList(), null, it) }
+        val idx = PdfTools.load(s(inked)).use { d ->
+            val a = d.getPage(0).annotations.single()
+            assertEquals("Ink", a.subtype)
+            assertTrue("has an appearance other readers draw", a.appearance?.normalAppearance != null)
+            val m = PdfTools.marks(d.getPage(0)).single()
+            assertEquals(MarkStyle.INK, m.style)
+            assertEquals(0x1A237E, m.rgb)
+            assertEquals(stroke, m.rects)
+            m.index
+        }
+        // Erasing a stroke removes the annotation.
+        val erased = PdfTools.toBytes { PdfTools.highlights(s(inked), null, emptyList(), listOf(0 to idx), null, it) }
+        PdfTools.load(s(erased)).use { assertEquals(0, it.getPage(0).annotations.size) }
+    }
+
     @Test fun imagesSignatureAnnotations() {
         val bmp = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val png = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()

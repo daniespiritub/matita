@@ -86,6 +86,18 @@ class PdfDoc private constructor(
         val p = android.graphics.Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY) }
         for (m in highlights(i)) {
             p.color = 0xFF000000.toInt() or m.rgb
+            if (m.style == io.matita.pdf.MarkStyle.INK) {
+                val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF000000.toInt() or m.rgb; style = android.graphics.Paint.Style.STROKE
+                    strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+                    val g = geometry.getOrNull(i); val wPt = g?.let { if (((it.rotation % 360) + 360) % 360 % 180 == 0) it.w else it.h } ?: 595f
+                    strokeWidth = io.matita.pdf.INK_WIDTH_PT * out.width / wPt
+                }
+                val path = android.graphics.Path()
+                m.rects.forEachIndexed { k, r -> val f = displayBox(i, r); if (k == 0) path.moveTo(f.left * out.width, f.top * out.height) else path.lineTo(f.left * out.width, f.top * out.height) }
+                c.drawPath(path, pen)
+                continue
+            }
             for (r in m.rects) {
                 val f = displayBox(i, r)
                 val rect = android.graphics.RectF(f.left * out.width, f.top * out.height, f.right * out.width, f.bottom * out.height)
@@ -93,6 +105,7 @@ class PdfDoc private constructor(
                     io.matita.pdf.MarkStyle.HIGHLIGHT -> c.drawRect(rect, p)
                     io.matita.pdf.MarkStyle.UNDERLINE -> c.drawRect(rect.left, rect.bottom - rect.height() * 0.1f, rect.right, rect.bottom, p)
                     io.matita.pdf.MarkStyle.STRIKE -> c.drawRect(rect.left, rect.centerY() - rect.height() * 0.05f, rect.right, rect.centerY() + rect.height() * 0.05f, p)
+                    io.matita.pdf.MarkStyle.INK -> {}
                 }
             }
         }

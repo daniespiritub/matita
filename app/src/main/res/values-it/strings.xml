@@ -801,4 +801,6 @@
         <item quantity="one">%1$d pagina selezionata</item>
         <item quantity="other">%1$d pagine selezionate</item>
     </plurals>
+    <string name="mark_pen">Penna</string>
+    <string name="mode_pen_hint">Disegna con un dito. Tocca un tratto per cancellarlo. Con due dita ti sposti e ingrandisci. Poi tocca Salva.</string>
 </resources>
