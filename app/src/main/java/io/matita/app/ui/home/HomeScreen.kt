@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -125,6 +126,16 @@ private fun SimpleHome(vm: AppViewModel, runner: ToolRunner) {
                     onClick = { vm.openDocument(DocRef(last.uri, last.name, last.mime)) },
                 )
             }
+            // Search in simple mode too: one big, clear entry that opens My documents with the search ready.
+            item {
+                androidx.compose.material3.Surface(onClick = { vm.go(Screen.Library(focusSearch = true)) }, shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+                    Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Search, null); Spacer(Modifier.size(12.dp))
+                        Text(stringResource(R.string.search_docs), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             item {
                 io.matita.app.ui.common.ActionGroup(rows = main.map { t ->
                     @Composable { io.matita.app.ui.common.BigActionRow(t.icon, stringResource(t.simpleTitle), if (hints) stringResource(t.hint) else null, t.color, { runner.run(t) }) }
@@ -164,34 +175,34 @@ private fun RichHome(vm: AppViewModel, runner: ToolRunner, advanced: Boolean) {
     val pinnedTools = pinned.mapNotNull { id -> Tool.entries.firstOrNull { it.name == id } }
 
     Scaffold(topBar = { HomeBar(vm, greeting(profile.alias)) }) { pad ->
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
-            // On wide windows (landscape, tablets) the content keeps a comfortable measure.
-            modifier = Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 840.dp),
-        ) {
-            item {
-                androidx.compose.material3.TextField(
-                    value = query, onValueChange = { query = it },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.clear)) } },
-                    placeholder = { Text(stringResource(R.string.search_docs)) }, singleLine = true,
-                    shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    colors = androidx.compose.material3.TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                )
-            }
-            if (query.isNotBlank()) {
-                val q = LibraryRepository.fold(query)
-                val recentHits = recents.filter { LibraryRepository.fold(it.name).contains(q) }
-                val all = recentHits.map { DocRef(it.uri, it.name, it.mime) } +
-                    libraryHits.filter { h -> recentHits.none { it.uri == h.uri } }.map { DocRef(it.uri, it.name) }
-                item { SectionTitle(stringResource(R.string.search_results, all.size)) }
-                if (all.isEmpty()) item { Text(stringResource(R.string.search_none), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                items(all, key = { "s" + it.uri }) { ref -> DocRow(vm, RecentDoc(ref.uri, ref.name, ref.mime, 0, false)) }
-                return@LazyColumn
-            }
+        val contentPad = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp)
+        val recentList = recents.filter { it.lastOpened > 0 }.take(if (advanced) 12 else 6)
+        // Favourites already listed in Recent are not repeated.
+        val favs = recents.filter { it.favorite && recentList.none { r -> r.uri == it.uri } }
+
+        fun LazyListScope.searchField() = item {
+            androidx.compose.material3.TextField(
+                value = query, onValueChange = { query = it },
+                leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.clear)) } },
+                placeholder = { Text(stringResource(R.string.search_docs)) }, singleLine = true,
+                shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+        }
+        fun LazyListScope.searchResults() {
+            val q = LibraryRepository.fold(query)
+            val recentHits = recents.filter { LibraryRepository.fold(it.name).contains(q) }
+            val all = recentHits.map { DocRef(it.uri, it.name, it.mime) } +
+                libraryHits.filter { h -> recentHits.none { it.uri == h.uri } }.map { DocRef(it.uri, it.name) }
+            item { SectionTitle(androidx.compose.ui.res.pluralStringResource(R.plurals.search_results, all.size, all.size)) }
+            if (all.isEmpty()) item { Text(stringResource(R.string.search_none), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(all, key = { "s" + it.uri }) { ref -> DocRow(vm, RecentDoc(ref.uri, ref.name, ref.mime, 0, false)) }
+        }
+        fun LazyListScope.createAndQuick() {
             item { SectionTitle(stringResource(R.string.cat_create)) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -202,17 +213,14 @@ private fun RichHome(vm: AppViewModel, runner: ToolRunner, advanced: Boolean) {
             }
             if (pinnedTools.isNotEmpty() || frequent.isNotEmpty()) {
                 item { SectionTitle(stringResource(if (pinnedTools.isNotEmpty()) R.string.pinned else R.string.frequent)) }
-                item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 4) {
-                        (pinnedTools.ifEmpty { frequent }).forEach { t -> ToolTile(t.icon, stringResource(t.title), t.color, { runner.run(t) }, Modifier.weight(1f)) }
-                    }
-                }
+                item { ToolGrid(pinnedTools.ifEmpty { frequent }, runner) }
             }
             if (!advanced) {
                 item { SectionTitle(stringResource(R.string.quick_tools)) }
                 item { ToolGrid(quick, runner) }
             }
-            val recentList = recents.filter { it.lastOpened > 0 }.take(if (advanced) 12 else 6)
+        }
+        fun LazyListScope.documents() {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle(stringResource(R.string.recent), Modifier.weight(1f))
@@ -221,12 +229,12 @@ private fun RichHome(vm: AppViewModel, runner: ToolRunner, advanced: Boolean) {
             }
             if (recentList.isEmpty()) item { Text(stringResource(R.string.recent_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp)) }
             items(recentList, key = { "r" + it.uri }) { DocRow(vm, it) }
-            // Favourites already listed in Recent are not repeated.
-            val favs = recents.filter { it.favorite && recentList.none { r -> r.uri == it.uri } }
             if (favs.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.tool_favorites)) }
                 items(favs, key = { "f" + it.uri }) { DocRow(vm, it) }
             }
+        }
+        fun LazyListScope.catalogue() {
             if (advanced) {
                 item { Text(stringResource(R.string.pin_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp)) }
                 ToolCategory.entries.filter { it != ToolCategory.CREATE }.forEach { cat ->
@@ -243,20 +251,39 @@ private fun RichHome(vm: AppViewModel, runner: ToolRunner, advanced: Boolean) {
                 }
             }
         }
+
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Landscape and tablets: tools on the left, your documents on the right, both visible at once.
+            if (maxWidth >= 700.dp && query.isBlank()) Row(Modifier.fillMaxSize()) {
+                LazyColumn(contentPadding = contentPad, modifier = Modifier.weight(1f).fillMaxSize()) { searchField(); createAndQuick(); catalogue() }
+                LazyColumn(contentPadding = contentPad, modifier = Modifier.weight(1f).fillMaxSize()) { documents() }
+            } else LazyColumn(
+                contentPadding = contentPad,
+                // On wide windows the content keeps a comfortable measure.
+                modifier = Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 840.dp),
+            ) {
+                searchField()
+                if (query.isNotBlank()) searchResults()
+                else { createAndQuick(); documents(); catalogue() }
+            }
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ToolGrid(tools: List<Tool>, runner: ToolRunner, pinnable: Boolean = false, pinned: List<String> = emptyList(), onPin: (Tool) -> Unit = {}) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 4) {
+private fun ToolGrid(tools: List<Tool>, runner: ToolRunner, pinnable: Boolean = false, pinned: List<String> = emptyList(), onPin: (Tool) -> Unit = {}) =
+    androidx.compose.foundation.layout.BoxWithConstraints {
+    // As many columns as fit comfortably (4 on a phone, more on wide screens), never cramped.
+    val cols = (maxWidth / 104.dp).toInt().coerceIn(3, 8)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = cols) {
         tools.forEach { t ->
             // Advanced mode: long-press pins a tool to the top of the start screen.
             ToolTile(t.icon, stringResource(t.title), t.color, { runner.run(t) }, Modifier.weight(1f),
                 onLongClick = if (pinnable) ({ onPin(t) }) else null, pinned = pinnable && t.name in pinned)
         }
         // Keep the last row aligned to the grid.
-        repeat((4 - tools.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
+        repeat((cols - tools.size % cols) % cols) { Spacer(Modifier.weight(1f)) }
     }
 }
 

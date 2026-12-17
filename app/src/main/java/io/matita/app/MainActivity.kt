@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -71,7 +73,10 @@ class MainActivity : AppCompatActivity() {
             override fun onStart(owner: LifecycleOwner) {
                 val s = vm.settings.value ?: return
                 // Re-lock after 30 s in the background.
-                if (s.appLock && SystemClock.elapsedRealtime() - vm.lastBackground > 30_000) vm.locked.value = true
+                val away = SystemClock.elapsedRealtime() - vm.lastBackground > 30_000
+                if (s.appLock && away) vm.locked.value = true
+                // Protected documents on screen: after a while away, unlocking is needed again to see them.
+                else if (away && vm.stack.any { isProtected(it) } && deviceSecure()) vm.locked.value = true
             }
         })
 
@@ -100,6 +105,13 @@ class MainActivity : AppCompatActivity() {
     /** Files opened or shared from other apps (WhatsApp, Gmail, file managers...). */
     private fun handleIntent(intent: Intent?) {
         intent ?: return
+        // Text shared from another app (a note, a message, a web page): a new document with it.
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true && !intent.hasExtra(Intent.EXTRA_STREAM)) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+            val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+            lifecycleScope.launch { runCatching { newDocumentFromText(text, subject) }.onFailure { vm.say(io.matita.app.ui.common.friendlyError(this@MainActivity, it)) } }
+            return
+        }
         val uris: List<Uri> = when (intent.action) {
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(
@@ -112,13 +124,54 @@ class MainActivity : AppCompatActivity() {
             else -> emptyList()
         }
         if (uris.isEmpty()) return
-        val refs = uris.map { vm.io.refFor(it) }
+        lifecycleScope.launch {
+            var copied = false
+            val refs = uris.map { u ->
+                vm.io.persist(u, write = true)
+                val r0 = vm.io.refFor(u)
+                // Photos only pass through (they become a PDF); documents are kept so they reopen later.
+                if (vm.io.hasLastingAccess(u) || r0.format.family == io.matita.engine.format.DocFamily.IMAGE) r0
+                else runCatching { vm.io.keepReceived(u, getString(R.string.received_folder)).also { copied = true } }.getOrElse { vm.io.refFor(u) }
+            }
+            if (copied) vm.say(getString(R.string.received_copied))
+            openShared(refs)
+        }
+    }
+
+    private fun openShared(refs: List<io.matita.app.data.DocRef>) {
         val images = refs.filter { it.format.family == io.matita.engine.format.DocFamily.IMAGE }
         when {
             images.size == refs.size -> vm.go(Screen.PdfTool(PdfToolKind.IMAGES_TO_PDF, refs))
             refs.size > 1 && refs.all { it.format == io.matita.engine.format.DocFormat.PDF } -> vm.go(Screen.PdfTool(PdfToolKind.MERGE, refs))
             else -> vm.openDocument(refs.first())
         }
+    }
+
+    private suspend fun newDocumentFromText(text: String, subject: String?) {
+        val first = (subject?.takeIf { it.isNotBlank() } ?: text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()).trim().take(40)
+        val name = (first.ifBlank { getString(R.string.default_doc_name) }) + ".docx"
+        val e = vm.library.createFile("", name) { out ->
+            io.matita.engine.word.WordSession.createNew().use { s ->
+                val c = s.read()
+                val paras = text.replace("\r\n", "\n").split('\n').map { io.matita.engine.word.WordParagraph(-1, listOf(io.matita.engine.word.TextRun(it))) }
+                s.apply(c.copy(blocks = c.blocks.map { b -> if (b is io.matita.engine.word.WordBlock.Text) io.matita.engine.word.WordBlock.Text(paras) else b }))
+                s.save(out)
+            }
+        }
+        vm.openDocument(io.matita.app.data.DocRef(e.uri, e.name))
+    }
+
+    private fun isProtected(sc: Screen) = when (sc) {
+        is Screen.Library -> sc.privateDocs
+        is Screen.Trash -> sc.privateDocs
+        is Screen.Editor -> sc.ref.isPrivate
+        else -> false
+    }
+
+    /** Protected documents never appear in the recent-apps preview or in screenshots. */
+    fun updateSecureFlag() {
+        if (vm.stack.any { isProtected(it) }) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     /** True when the phone has a PIN, pattern, password or fingerprint lock. */
@@ -153,6 +206,8 @@ class MainActivity : AppCompatActivity() {
 
 @Composable
 private fun AppContent(vm: AppViewModel) {
+    val activity = androidx.compose.ui.platform.LocalContext.current as MainActivity
+    LaunchedEffect(vm.stack.toList()) { activity.updateSecureFlag() }
     BackHandler(enabled = vm.stack.size > 1) { vm.back() }
     val snack = remember { SnackbarHostState() }
     val msg = vm.message.value
@@ -160,12 +215,19 @@ private fun AppContent(vm: AppViewModel) {
         if (msg != null) { snack.showSnackbar(msg); vm.message.value = null }
     }
     val reduce = LocalReduceMotion.current
+    // Each screen in the back stack keeps its own state (search, filter, scroll position), so going
+    // back returns you exactly where you were; a screen that is closed forgets it.
+    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val keys = vm.stack.mapIndexed { i, sc -> "$i:$sc" }
+    val known = remember { mutableSetOf<String>() }
+    LaunchedEffect(keys) { (known - keys.toSet()).forEach { holder.removeState(it) }; known.retainAll(keys.toSet()); known.addAll(keys) }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         AnimatedContent(
             targetState = vm.current,
             transitionSpec = { if (reduce) fadeIn(androidx.compose.animation.core.snap()) togetherWith fadeOut(androidx.compose.animation.core.snap()) else fadeIn() togetherWith fadeOut() },
             label = "screen",
         ) { screen ->
+          holder.SaveableStateProvider("${vm.stack.lastIndexOf(screen).coerceAtLeast(0)}:$screen") {
             when (screen) {
                 Screen.Home -> HomeScreen(vm)
                 is Screen.Library -> LibraryScreen(vm, screen)
@@ -180,6 +242,7 @@ private fun AppContent(vm: AppViewModel) {
                 Screen.Guides -> io.matita.app.ui.guide.GuideListScreen(vm)
                 is Screen.Guide -> GuideScreen(vm, screen.kind)
             }
+          }
         }
         // Above the navigation bar and the keyboard, never under them.
         if (vm.needScreenLock.value) io.matita.app.ui.common.ScreenLockNeededDialog { vm.needScreenLock.value = false }

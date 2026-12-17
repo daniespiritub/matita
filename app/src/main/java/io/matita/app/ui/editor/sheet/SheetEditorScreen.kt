@@ -162,6 +162,9 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var dialog by remember { mutableStateOf<String?>(null) }
     var formulaError by remember { mutableStateOf<String?>(null) }
 
+    val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
+    var askRevert by remember { mutableStateOf(false) }
     suspend fun load(from: java.io.File?) {
         session = withContext(Dispatchers.IO) {
             val open = { from?.inputStream() ?: vm.io.open(initialRef) }
@@ -169,6 +172,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             if (format == DocFormat.CSV) open().use { SheetSession.openCsv(it) } else open().use { SheetSession.open(it) }
         }
         state = if (from != null) SaveState.DIRTY else SaveState.SAVED
+        original.keep(ref, fresh = from == null)
     }
     LaunchedEffect(initialRef) {
         try { Recovery.find(ctx, initialRef.uri, ext)?.let { askRecovery = it } ?: load(null) } catch (t: Throwable) { error = t }
@@ -222,6 +226,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }
             // Edits made while the file was being written are not in it: keep them marked as unsaved.
             state = if (version == startedAt) SaveState.SAVED else SaveState.DIRTY
+            if (silent) original.autosaved = true else { original.autosaved = false; original.keep(ref) }
             if (!silent) vm.say(ctx.getString(if (format == DocFormat.CSV && ss.sheetNames.size > 1) R.string.csv_first_sheet_only else R.string.saved))
             version++
             true
@@ -288,6 +293,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 menu = false
                                 scope.launch { if (state == SaveState.DIRTY && !save(true)) return@launch; ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(ref)), ctx.getString(R.string.share_with))) }
                             })
+                            if (original.canRestore) DropdownMenuItem(text = { Text(stringResource(R.string.revert_opened)) }, onClick = { menu = false; askRevert = true })
                         }
                     }
                 },
@@ -394,13 +400,16 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             confirmButton = { Button(onClick = { askRecovery = null; scope.launch { runCatching { load(f) }.onFailure { error = it } } }) { Text(stringResource(R.string.recover)) } },
             dismissButton = { TextButton(onClick = { askRecovery = null; Recovery.clear(ctx, initialRef.uri, ext); scope.launch { runCatching { load(null) }.onFailure { error = it } } }) { Text(stringResource(R.string.discard)) } })
     }
+    if (askRevert) io.matita.app.ui.common.ConfirmDialog(stringResource(R.string.revert_opened_q), stringResource(R.string.revert_opened_body), stringResource(R.string.revert_opened),
+        onConfirm = { scope.launch { val r = ref; if (r != null && original.restore(r)) { original.clear(); vm.say(ctx.getString(R.string.reverted)); vm.replace(io.matita.app.ui.nav.Screen.Editor(r)) } } },
+        onDismiss = { askRevert = false })
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },
-        title = { Text(stringResource(R.string.unsaved_title)) }, text = { Text(stringResource(R.string.unsaved_body)) },
+        title = { Text(stringResource(R.string.unsaved_title)) }, text = { Text(stringResource(if (original.canRestore) R.string.unsaved_body_autosaved else R.string.unsaved_body)) },
         confirmButton = { Button(onClick = { confirmLeave = false; scope.launch { if (save(false)) vm.back() } }) { Text(stringResource(R.string.save)) } },
         dismissButton = { Row {
             TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.cancel)) }
-            TextButton(onClick = { confirmLeave = false; Recovery.clear(ctx, initialRef.uri, ext); vm.back() }) { Text(stringResource(R.string.discard_changes)) }
+            TextButton(onClick = { confirmLeave = false; Recovery.clear(ctx, initialRef.uri, ext); scope.launch { if (original.canRestore) original.restore(ref); vm.back() } }) { Text(stringResource(R.string.discard_changes)) }
         } },
     )
 }

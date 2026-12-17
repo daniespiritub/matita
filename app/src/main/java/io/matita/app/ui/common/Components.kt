@@ -136,9 +136,10 @@ fun BigAction(icon: ImageVector, title: String, hint: String?, tint0: Color, onC
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun ToolTile(icon: ImageVector, title: String, tint0: Color, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, pinned: Boolean = false) {
+    val pinnedLabel = stringResource(R.string.pinned_state)
     Column(
         modifier.clip(RoundedCornerShape(18.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = 104.dp)
-            .semantics(mergeDescendants = true) { role = Role.Button; if (pinned) stateDescription = "📌" }.padding(vertical = 10.dp, horizontal = 4.dp),
+            .semantics(mergeDescendants = true) { role = Role.Button; if (pinned) stateDescription = pinnedLabel }.padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconSquare(icon, tint0, 56.dp, selected = pinned)

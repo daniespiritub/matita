@@ -125,7 +125,6 @@
     <string name="exported">Copia guardada</string>
     <string name="exported_to_library">Guardado en Mis documentos: %1$s</string>
     <string name="extract_images_hint">Las imágenes del PDF se guardarán en una carpeta nueva de Mis documentos.</string>
-    <string name="extract_selected">Extraer %1$d seleccionadas</string>
     <string name="favorite">Añadir a favoritos</string>
     <string name="favorites_empty">Toca la estrella junto a un documento para verlo aquí.</string>
     <string name="fill_color">Color de celda</string>
@@ -211,7 +210,6 @@
     <string name="images">imágenes</string>
     <string name="images_saved">Se guardaron %1$d imágenes en «%2$s».</string>
     <string name="import_files">Añadir archivos</string>
-    <string name="imported_n">%1$d archivos añadidos</string>
     <string name="indexing">Preparando la búsqueda…</string>
     <string name="ink_black">Tinta negra</string>
     <string name="ink_blue">Tinta azul</string>
@@ -312,7 +310,7 @@
     <string name="picture_inserted">Imagen insertada</string>
     <string name="picture_unreadable">No se ha podido abrir esta imagen</string>
     <string name="pin_hint">Mantén pulsada una herramienta para fijarla arriba.</string>
-    <string name="pinned">Fijadas</string>
+    <string name="pinned">Herramientas fijadas</string>
     <string name="present">Presentar</string>
     <string name="previous">Anterior</string>
     <string name="previous_page">Página anterior</string>
@@ -360,7 +358,6 @@
     <string name="replace">Reemplazar</string>
     <string name="replace_all">Reemplazar todo</string>
     <string name="replace_with">Reemplazar por</string>
-    <string name="replaced_n">%1$d reemplazados</string>
     <string name="restore">Recuperar</string>
     <string name="retake">Repetir</string>
     <string name="rotate">Girar</string>
@@ -381,7 +378,6 @@
     <string name="scan_adjust_corners">Mueve las esquinas hasta los bordes del papel</string>
     <string name="scan_hold_still">Papel encontrado. No te muevas…</string>
     <string name="scan_name">Escaneo</string>
-    <string name="scan_pages_n">%1$d páginas</string>
     <string name="scan_point_camera">Apunta la cámara al papel</string>
     <string name="scan_recognise">Reconocer el texto</string>
     <string name="scan_recognise_desc">El PDF tendrá texto seleccionable y buscable (en este teléfono, sin internet)</string>
@@ -389,7 +385,6 @@
     <string name="scanned_page">Página escaneada</string>
     <string name="search_docs">Buscar documentos</string>
     <string name="search_none">No se encontró nada. Prueba con otra palabra.</string>
-    <string name="search_results">%1$d resultados</string>
     <string name="select_range">Seleccionar rango</string>
     <string name="send_other">Enviar de otra forma</string>
     <string name="send_whatsapp">Enviar por WhatsApp</string>
@@ -687,4 +682,56 @@
         <item quantity="one">Tienes %1$d página escaneada. Si la descartas, se pierde.</item>
         <item quantity="other">Tienes %1$d páginas escaneadas. Si las descartas, se pierden.</item>
     </plurals>
+    <string name="unsaved_body_autosaved">Algunos cambios ya se guardaron solos mientras trabajabas. «No guardar» devuelve el documento a como estaba al abrirlo.</string>
+    <string name="revert_opened">Deshacer todos los cambios</string>
+    <string name="revert_opened_q">¿Deshacer todos los cambios?</string>
+    <string name="revert_opened_body">El documento vuelve a como estaba al abrirlo (o en tu último «Guardar»). No se puede deshacer.</string>
+    <string name="reverted">Documento devuelto a como estaba</string>
+    <string name="sort_by">Ordenar</string>
+    <string name="sort_date">Más recientes primero</string>
+    <string name="sort_name">Nombre (A–Z)</string>
+    <string name="sort_size">Tamaño (mayor primero)</string>
+    <string name="sort_type">Tipo</string>
+    <string name="select_all">Seleccionar todo</string>
+    <string name="select">Seleccionar</string>
+    <plurals name="n_selected">
+        <item quantity="one">%1$d seleccionado</item>
+        <item quantity="other">%1$d seleccionados</item>
+    </plurals>
+    <plurals name="delete_many_q">
+        <item quantity="one">¿Mover %1$d elemento a la papelera?</item>
+        <item quantity="other">¿Mover %1$d elementos a la papelera?</item>
+    </plurals>
+    <plurals name="moved_many_to_trash">
+        <item quantity="one">%1$d elemento movido a la papelera</item>
+        <item quantity="other">%1$d elementos movidos a la papelera</item>
+    </plurals>
+    <string name="received_folder">Recibidos</string>
+    <string name="received_copied">Se guardó una copia en Mis documentos › Recibidos para que puedas volver a abrirlo.</string>
+    <plurals name="imported_n">
+        <item quantity="one">%1$d archivo añadido</item>
+        <item quantity="other">%1$d archivos añadidos</item>
+    </plurals>
+    <plurals name="replaced_n">
+        <item quantity="one">%1$d reemplazo</item>
+        <item quantity="other">%1$d reemplazos</item>
+    </plurals>
+    <plurals name="scan_pages_n">
+        <item quantity="one">%1$d página</item>
+        <item quantity="other">%1$d páginas</item>
+    </plurals>
+    <plurals name="search_results">
+        <item quantity="one">%1$d resultado</item>
+        <item quantity="other">%1$d resultados</item>
+    </plurals>
+    <plurals name="extract_selected">
+        <item quantity="one">Extraer %1$d seleccionada</item>
+        <item quantity="other">Extraer %1$d seleccionadas</item>
+    </plurals>
+    <string name="pinned_state">Fijada</string>
+    <string name="clear_recents">Borrar documentos recientes</string>
+    <string name="recents_cleared">Lista de recientes borrada (los favoritos se mantienen)</string>
+    <string name="report_problem">Informar de un problema</string>
+    <string name="profile_local_note_here">Solo se guarda en este teléfono. Puedes cambiarlo o borrarlo aquí cuando quieras.</string>
+    <string name="text_size_short">Tamaño del texto</string>
 </resources>

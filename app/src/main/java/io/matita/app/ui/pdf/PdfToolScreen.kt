@@ -432,7 +432,7 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = selected.isNotEmpty(), onClick = { onSave(selected.map { PagePlan(it.source, it.rotation) }, false) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
-                Text(stringResource(R.string.extract_selected, selected.size))
+                Text(androidx.compose.ui.res.pluralStringResource(R.plurals.extract_selected, selected.size, selected.size))
             }
             OutlinedButton(enabled = kept.size > 1, onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, true) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.split_pages))

@@ -101,9 +101,27 @@ class DocumentIO(private val context: Context, private val library: LibraryRepos
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "documento"
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: context.getString(io.matita.app.R.string.default_doc_name)
 
     fun refFor(uri: Uri): DocRef = DocRef(uri.toString(), displayName(uri), resolver.getType(uri))
+
+    /** Whether Android keeps our access to [uri] after a restart (a picked file, not a one-off share). */
+    fun hasLastingAccess(uri: Uri): Boolean = resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+
+    /**
+     * A file shared once by WhatsApp, Gmail… can only be read while that app allows it.
+     * A copy goes into My documents › [folder] (an identical earlier copy is reused), so it
+     * opens again from Recents tomorrow and changes are never lost.
+     */
+    suspend fun keepReceived(uri: Uri, folder: String): DocRef = withContext(Dispatchers.IO) {
+        val name = LibraryRepository.sanitize(displayName(uri))
+        val size = runCatching { resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L } }.getOrNull() ?: -1L
+        val dir = library.resolve(folder)
+        val same = File(dir, name).takeIf { it.isFile && size >= 0 && it.length() == size }
+        val e = if (same != null) library.list(folder).first { it.file == same }
+        else library.import(folder, name, resolver.openInputStream(uri) ?: error("Unreadable"))
+        DocRef(e.uri, e.name, resolver.getType(uri))
+    }
 
     /** Keeps access to a picked file across restarts (for the recents list). */
     fun persist(uri: Uri, write: Boolean) {

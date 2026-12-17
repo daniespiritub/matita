@@ -28,28 +28,28 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | ✅ | B | Los documentos se borraban al desinstalar o cambiar de móvil, sin aviso ni copia. Ahora: **copia de seguridad** en un ZIP que guardas donde quieras y **restaurar** sin duplicar (Ajustes); aviso en Mis documentos si nunca has hecho copia; Android pregunta si conservar los datos al desinstalar; al pasar a un móvil nuevo por cable o Wi-Fi (Smart Switch, «copiar apps y datos») los documentos viajan, nunca a la nube. Probado en el S21: copia de 11 documentos, restaurar devuelve solo el que faltaba. |
 | ✅ | B | Documentos protegidos sin acceso en Sencillo y Equilibrado. Ahora hay un botón «Protegidos» en Mis documentos, en todos los modos. |
 | ✅ | B | Recientes y favoritos se perdían al tocar algo en la zona protegida. Cada zona tiene ya su propia lista (test). |
-| | A | Con guardado automático, «No guardar» engaña: el original ya se sobrescribió cada 15 s. Comprobado en el S21. Hace falta una copia del original al abrir y la opción «Volver a como estaba». |
+| ✅ | A | Con guardado automático, «No guardar» engañaba. Ahora al abrir se guarda una copia del original: «No guardar» lo devuelve a como estaba al abrirlo (o al último «Guardar»), el aviso lo explica y el menú ofrece «Deshacer todos los cambios». Probado en el S21 comprobando el archivo. Antes: el original ya se sobrescribió cada 15 s. Comprobado en el S21. Hace falta una copia del original al abrir y la opción «Volver a como estaba». |
 | ✅ | A | Sin bloqueo de pantalla, proteger no hacía nada. Ahora explica que hace falta un PIN/patrón/huella y abre los ajustes del teléfono; quien ya tenía documentos protegidos nunca se queda fuera. |
-| | A | Renombrar con un punto («Carta a la Sra. López») quita la extensión del archivo. |
+| ✅ | A | Renombrar con un punto («Carta a la Sra. López») quita la extensión del archivo. |
 | ✅ | A | Papelera de documentos protegidos invisible. Ahora tiene su propia papelera. |
-| | A | Mis documentos: no se puede ordenar, no hay selección múltiple ni cuadrícula con miniaturas. En horizontal la cabecera ocupa media pantalla. |
-| | A | Compartir texto hacia Matita no hace nada; faltan tipos en «Abrir con» (octet-stream, ODF, RTF, xlsm, ppt). |
-| | A | Los recientes abiertos desde WhatsApp o Gmail dejan de abrirse al reiniciar. |
-| | A | Al volver atrás se pierden búsqueda, filtro y posición. |
-| | A | El diálogo de actualización salta encima de cualquier pantalla, incluso escribiendo. |
-| | A | Actualizador: posible rechazo de todas las actualizaciones en Android 9–12 (por verificar). |
-| | M | Iconos de la barra de estado invisibles con tema forzado; destello al arrancar. |
-| | M | Tamaño de letra sin tope (×4,5 posible), se pierde el escalado de Android 14. |
+| ✅ | A | ✅ Ordenar (fecha, nombre, tamaño, tipo; se recuerda) y selección múltiple (compartir, mover, eliminar con deshacer). Pendiente: cuadrícula con miniaturas. Antes: no se podía ordenar, no hay selección múltiple ni cuadrícula con miniaturas. En horizontal la cabecera ocupa media pantalla. |
+| ✅ | A | Compartir texto hacia Matita crea un documento nuevo; «Abrir con» acepta ODF, RTF, xlsm, ppt y archivos sin tipo. Antes: compartir texto no hacía nada; faltan tipos en «Abrir con» (octet-stream, ODF, RTF, xlsm, ppt). |
+| ✅ | A | Los recientes abiertos desde WhatsApp o Gmail dejaban de abrirse al reiniciar. Ahora se guarda una copia en Mis documentos › Recibidos (sin duplicar) y se avisa. | |
+| ✅ | A | Al volver atrás se perdían búsqueda, filtro y posición. Cada pantalla conserva su estado mientras está en la pila. | |
+| ✅ | A | El diálogo de actualización saltaba encima de cualquier pantalla. Ahora espera a Inicio o Ajustes. | |
+| ✅ | A | Actualizador en Android 9–12: si Android no da la firma del APK descargado se lee por la vía antigua; si sigue sin darla decide el instalador del sistema (rechaza firmas distintas). | |
+| ✅ | M | Iconos de la barra de estado invisibles con tema forzado; destello al arrancar. Ahora siguen el tema de la app y el fondo de la ventana también. | |
+| ✅ | M | Tope ×2 y, al 100 %, se respeta el escalado no lineal de Android 14. Antes: tamaño de letra sin tope (×4,5 posible), se pierde el escalado de Android 14. |
 | ✅ | M | El snackbar quedaba bajo la barra de navegación. |
-| | M | Operaciones de la biblioteca sin captura de errores (duplicar, carpeta, papelera). |
-| | M | Renombrar o mover carpetas rompe recientes; renombrar sin cambios crea «(2)». |
-| | M | La edad en el onboarding empieza en 30 (42 toques para 72); el onboarding no tiene atrás ni tamaño de letra. |
-| | M | Inicio: herramientas enterradas bajo recientes en horizontal; «Fijadas» y «Favoritos» se confunden; mismo candado en Proteger y Quitar contraseña; icono de recortar en «Extraer imágenes»; 4 columnas fijas. |
-| | M | Zona protegida abierta al volver a la app; sin FLAG_SECURE en multitarea. |
-| | M | Sencillo sin buscador; Ajustes sin borrar recientes, espacio ocupado, copia ni «Informar de un problema». |
-| | M | En Play, el enlace a Ko-fi puede chocar con la política de pagos; las licencias son markdown en bruto. |
+| ✅ | M | Operaciones de la biblioteca sin captura de errores (duplicar, carpeta, papelera). |
+| ✅ | M | Renombrar o mover carpetas rompía recientes; renombrar sin cambios creaba «(2)». Test. Antes: renombrar sin cambios crea «(2)». |
+| ✅ | M | La edad se puede escribir y los botones −/+ repiten al mantener; atrás y tamaño de letra en la bienvenida. Antes: la edad en el onboarding empieza en 30 (42 toques para 72); el onboarding no tiene atrás ni tamaño de letra. |
+| ✅ | M | Inicio en horizontal: herramientas a la izquierda y documentos a la derecha; columnas según el ancho; «Herramientas fijadas»; icono propio para «Extraer imágenes». Antes: herramientas enterradas bajo recientes en horizontal; «Fijadas» y «Favoritos» se confunden; mismo candado en Proteger y Quitar contraseña; icono de recortar en «Extraer imágenes»; 4 columnas fijas. |
+| ✅ | M | La zona protegida pide desbloquear al volver tras 30 s y se oculta en multitarea y capturas (FLAG_SECURE). Antes: zona protegida abierta al volver a la app; sin FLAG_SECURE en multitarea. |
+| ✅ | M | Buscador en modo sencillo; Ajustes con borrar recientes, espacio ocupado, copia e «Informar de un problema». Antes: sencillo sin buscador; Ajustes sin borrar recientes, espacio ocupado, copia ni «Informar de un problema». |
+| ✅ | M | Ko-fi solo en la versión de GitHub; licencias mostradas como lista legible. Antes: en Play, el enlace a Ko-fi puede chocar con la política de pagos; las licencias son markdown en bruto. |
 | ✅ | D | Con un filtro o una búsqueda sin resultados, Mis documentos decía «Todavía no hay documentos». Ahora: «No hay documentos de este tipo», «No se encontró nada» o «Esta carpeta está vacía». |
-| | D | Sin plurales («1 archivos»); «documento» fijo en español; «Puedes cambiarlo en Ajustes» dicho dentro de Ajustes; accesibilidad del 📌; vista previa del tamaño de letra. |
+| ✅ | D | Plurales, nombre por defecto según idioma, texto del perfil correcto en Ajustes, accesibilidad de «fijada», recientes de archivos borrados se limpian. Antes: sin plurales («1 archivos»); «documento» fijo en español; «Puedes cambiarlo en Ajustes» dicho dentro de Ajustes; accesibilidad del 📌; vista previa del tamaño de letra. |
 
 ## 1 · Editor de textos
 

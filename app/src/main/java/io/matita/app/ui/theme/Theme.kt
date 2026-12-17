@@ -4,6 +4,7 @@ package io.matita.app.ui.theme
 
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -125,7 +126,19 @@ fun MatitaTheme(settings: AppSettings, content: @Composable () -> Unit) {
     // Simple mode starts a little larger; the user's own scale multiplies on top of the system's.
     val modeBoost = if (settings.mode == UiMode.SIMPLE) 1.12f else 1f
     val base = LocalDensity.current
-    val density = Density(base.density, base.fontScale * settings.textScale * modeBoost)
+    // At 100 % Android's own (non-linear, Android 14+) text scaling is kept as is. Matita's extra
+    // size multiplies it, but never beyond twice the normal size: layouts stay usable.
+    val extra = settings.textScale * modeBoost
+    val density = if (extra == 1f) base else Density(base.density, (base.fontScale * extra).coerceAtMost(2.0f))
+    // Status and navigation bar icons readable on the app's own background, also when the theme is forced.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+            // The window behind the first frame matches the theme: no flash of the wrong colour.
+            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(scheme.background.toArgb()))
+        }
+    }
 
     CompositionLocalProvider(
         LocalDensity provides density,

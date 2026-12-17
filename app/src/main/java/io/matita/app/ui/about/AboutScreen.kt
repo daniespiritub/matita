@@ -61,7 +61,7 @@ fun AboutScreen(vm: AppViewModel) {
             }
             if (showLicences) {
                 val text = remember { runCatching { ctx.assets.open("THIRD_PARTY_NOTICES.md").bufferedReader().readText() }.getOrDefault("") }
-                Text(text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Notices(text)
             }
         }
     }
@@ -74,5 +74,33 @@ private fun StatusRow(text: String, done: Boolean) {
             tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
         Spacer(Modifier.size(10.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/**
+ * The notices file is Markdown (headings, paragraphs and one table): shown as readable
+ * entries, one per component, instead of raw symbols.
+ */
+@Composable
+private fun Notices(md: String) {
+    val clean = { t: String -> t.replace("**", "").replace("`", "").replace(Regex("""\[([^\]]+)]\([^)]+\)"""), "$1").trim() }
+    Column {
+        md.lines().forEach { line ->
+            val l = line.trim()
+            when {
+                l.isEmpty() || l.startsWith("|---") || l.startsWith("| Component") -> {}
+                l.startsWith("#") -> Text(clean(l.trimStart('#')), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                l.startsWith("|") -> {
+                    val cells = l.trim('|').split("|").map { clean(it) }
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Text(cells.getOrElse(0) { "" }, style = MaterialTheme.typography.titleSmall)
+                        Text(listOf(cells.getOrElse(1) { "" }, cells.getOrElse(2) { "" }).filter { it.isNotBlank() && it != "see build" }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        cells.getOrNull(3)?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+                else -> Text(clean(l.removePrefix("- ")), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp))
+            }
+        }
     }
 }

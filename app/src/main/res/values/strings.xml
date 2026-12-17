@@ -126,7 +126,6 @@
     <string name="exported">Copy saved</string>
     <string name="exported_to_library">Saved in My documents: %1$s</string>
     <string name="extract_images_hint">The pictures inside the PDF will be saved in a new folder in My documents.</string>
-    <string name="extract_selected">Extract %1$d selected</string>
     <string name="favorite">Add to favourites</string>
     <string name="favorites_empty">Tap the star next to a document to see it here.</string>
     <string name="fill_color">Cell colour</string>
@@ -212,7 +211,6 @@
     <string name="images">images</string>
     <string name="images_saved">%1$d images saved in \"%2$s\".</string>
     <string name="import_files">Add files</string>
-    <string name="imported_n">%1$d files added</string>
     <string name="indexing">Preparing search…</string>
     <string name="ink_black">Black ink</string>
     <string name="ink_blue">Blue ink</string>
@@ -313,7 +311,7 @@
     <string name="picture_inserted">Picture inserted</string>
     <string name="picture_unreadable">This picture could not be opened</string>
     <string name="pin_hint">Long-press a tool to pin it to the top.</string>
-    <string name="pinned">Pinned</string>
+    <string name="pinned">Pinned tools</string>
     <string name="present">Present</string>
     <string name="previous">Previous</string>
     <string name="previous_page">Previous page</string>
@@ -332,7 +330,7 @@
     <string name="profile_delete_q">Delete your profile?</string>
     <string name="profile_gender">Gender</string>
     <string name="profile_gender_note">Optional. It does not change anything in the app.</string>
-    <string name="profile_local_note">Only saved on this phone. You can change or delete it at any time in Settings.</string>
+    <string name="profile_local_note">Kept only on this phone. You can change or delete it whenever you like in Settings.</string>
     <string name="profile_mode_unchanged">Changing your age does not change the interface mode. You choose that in Settings.</string>
     <string name="profile_none">No profile</string>
     <string name="profile_title">A little about you</string>
@@ -361,7 +359,6 @@
     <string name="replace">Replace</string>
     <string name="replace_all">Replace all</string>
     <string name="replace_with">Replace with</string>
-    <string name="replaced_n">%1$d replaced</string>
     <string name="restore">Restore</string>
     <string name="retake">Repeat</string>
     <string name="rotate">Rotate</string>
@@ -382,7 +379,6 @@
     <string name="scan_adjust_corners">Move the corners to the edges of the paper</string>
     <string name="scan_hold_still">Paper found. Hold still…</string>
     <string name="scan_name">Scan</string>
-    <string name="scan_pages_n">%1$d pages</string>
     <string name="scan_point_camera">Point the camera at the paper</string>
     <string name="scan_recognise">Recognise the text</string>
     <string name="scan_recognise_desc">The PDF will have selectable, searchable text (on this phone, without internet)</string>
@@ -390,7 +386,6 @@
     <string name="scanned_page">Scanned page</string>
     <string name="search_docs">Search documents</string>
     <string name="search_none">Nothing found. Try another word.</string>
-    <string name="search_results">%1$d results</string>
     <string name="select_range">Select range</string>
     <string name="send_other">Send another way</string>
     <string name="send_whatsapp">Send by WhatsApp</string>
@@ -688,4 +683,56 @@
         <item quantity="one">You have %1$d scanned page. If you discard it, it is lost.</item>
         <item quantity="other">You have %1$d scanned pages. If you discard them, they are lost.</item>
     </plurals>
+    <string name="unsaved_body_autosaved">Some changes were already saved automatically while you worked. “Don\'t save” puts the document back as it was when you opened it.</string>
+    <string name="revert_opened">Undo all changes</string>
+    <string name="revert_opened_q">Undo all changes?</string>
+    <string name="revert_opened_body">The document goes back to how it was when you opened it (or at your last Save). This cannot be undone.</string>
+    <string name="reverted">Document restored as it was</string>
+    <string name="sort_by">Sort</string>
+    <string name="sort_date">Newest first</string>
+    <string name="sort_name">Name (A–Z)</string>
+    <string name="sort_size">Size (largest first)</string>
+    <string name="sort_type">Type</string>
+    <string name="select_all">Select all</string>
+    <string name="select">Select</string>
+    <plurals name="n_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="delete_many_q">
+        <item quantity="one">Move %1$d item to the bin?</item>
+        <item quantity="other">Move %1$d items to the bin?</item>
+    </plurals>
+    <plurals name="moved_many_to_trash">
+        <item quantity="one">%1$d item moved to the bin</item>
+        <item quantity="other">%1$d items moved to the bin</item>
+    </plurals>
+    <string name="received_folder">Received</string>
+    <string name="received_copied">A copy was kept in My documents › Received, so it opens again later.</string>
+    <plurals name="imported_n">
+        <item quantity="one">%1$d file added</item>
+        <item quantity="other">%1$d files added</item>
+    </plurals>
+    <plurals name="replaced_n">
+        <item quantity="one">%1$d replaced</item>
+        <item quantity="other">%1$d replaced</item>
+    </plurals>
+    <plurals name="scan_pages_n">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <plurals name="search_results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <plurals name="extract_selected">
+        <item quantity="one">Extract %1$d selected</item>
+        <item quantity="other">Extract %1$d selected</item>
+    </plurals>
+    <string name="pinned_state">Pinned</string>
+    <string name="clear_recents">Clear recent documents</string>
+    <string name="recents_cleared">Recent list cleared (favourites kept)</string>
+    <string name="report_problem">Report a problem</string>
+    <string name="profile_local_note_here">Kept only on this phone. You can change or delete it here whenever you like.</string>
+    <string name="text_size_short">Text size</string>
 </resources>

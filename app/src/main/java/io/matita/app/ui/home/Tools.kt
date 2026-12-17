@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.CropFree
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Transform
+import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,7 +88,7 @@ enum class Tool(val title: Int, val simpleTitle: Int, val hint: Int, val icon: I
     PDF_TO_IMAGES(R.string.tool_pdf_to_images, R.string.tool_pdf_to_images_simple, R.string.hint_pdf_to_images, Icons.Outlined.Image, Brand.Neutral, ToolCategory.CONVERT),
     OCR(R.string.tool_ocr, R.string.tool_ocr_simple, R.string.hint_ocr, Icons.Outlined.ImageSearch, Brand.Neutral, ToolCategory.CONVERT),
     EXTRACT_TEXT(R.string.tool_extract_text, R.string.tool_extract_text_simple, R.string.hint_extract_text, Icons.AutoMirrored.Outlined.TextSnippet, Brand.Neutral, ToolCategory.CONVERT),
-    EXTRACT_IMAGES(R.string.tool_extract_images, R.string.tool_extract_images, R.string.hint_extract_images, Icons.Outlined.Transform, Brand.Neutral, ToolCategory.CONVERT),
+    EXTRACT_IMAGES(R.string.tool_extract_images, R.string.tool_extract_images, R.string.hint_extract_images, Icons.Outlined.Collections, Brand.Neutral, ToolCategory.CONVERT),
     PRINT(R.string.tool_print, R.string.tool_print_simple, R.string.hint_print, Icons.Outlined.Print, Brand.Neutral, ToolCategory.FILES),
     FAVORITES(R.string.tool_favorites, R.string.tool_favorites, R.string.hint_favorites, Icons.Outlined.Star, Brand.Neutral, ToolCategory.FILES),
     PRIVATE(R.string.tool_private, R.string.tool_private, R.string.hint_private, Icons.Outlined.Shield, Brand.Neutral, ToolCategory.FILES),

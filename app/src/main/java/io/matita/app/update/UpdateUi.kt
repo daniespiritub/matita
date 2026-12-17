@@ -64,7 +64,9 @@ fun AutoUpdateCheck(vm: AppViewModel) {
             if (info != null && info.versionCode != s.skippedVersion) UpdateState.available = info
         }
     }
-    UpdateState.available?.let { info -> UpdateDialog(vm, info) { UpdateState.available = null } }
+    // Never on top of a document being written: the offer waits for the start screen or Settings.
+    val calm = vm.current == io.matita.app.ui.nav.Screen.Home || vm.current == io.matita.app.ui.nav.Screen.Settings
+    UpdateState.available?.takeIf { calm }?.let { info -> UpdateDialog(vm, info) { UpdateState.available = null } }
 }
 
 private enum class Phase { ASK, NEED_PERMISSION, DOWNLOADING, INSTALLING }

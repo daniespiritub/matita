@@ -4,6 +4,7 @@ package io.matita.app
 
 import android.app.Application
 import io.matita.app.data.DocumentIO
+import io.matita.app.ui.editor.cleanOriginals
 import io.matita.core.files.LibraryRepository
 import io.matita.core.settings.SettingsRepository
 import io.matita.pdf.PdfTools
@@ -34,8 +35,10 @@ class MatitaApp : Application() {
         PdfTools.init(this)
         appScope.launch(Dispatchers.IO) {
             library.purgeOlderThan()
+            library.pruneMissing()
             privateLibrary.purgeOlderThan()
             cleanTemp()
+            cleanOriginals(this@MatitaApp)
         }
     }
 

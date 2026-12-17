@@ -124,8 +124,14 @@ class LibraryRepository(filesDir: File, private val rootName: String = "document
     suspend fun rename(path: String, newName: String): LibEntry = withContext(Dispatchers.IO) {
         val f = resolve(path)
         val parent = pathOf(f.parentFile!!)
-        val target = File(f.parentFile, uniqueName(parent, newName))
-        check(f.renameTo(target)) { "Rename failed" }
+        val clean = sanitize(newName)
+        if (clean == f.name) return@withContext entry(f) // nothing changed: no "(2)"
+        // Only the capitals change ("carta" → "Carta"): same file, rename through a temporary name.
+        val target = if (clean.equals(f.name, ignoreCase = true)) File(f.parentFile, clean) else File(f.parentFile, uniqueName(parent, newName))
+        if (clean.equals(f.name, ignoreCase = true)) {
+            val tmp = File(f.parentFile, ".rename.${System.nanoTime()}")
+            check(f.renameTo(tmp) && tmp.renameTo(target)) { "Rename failed" }
+        } else check(f.renameTo(target)) { "Rename failed" }
         renameRecent("lib:$path", "lib:${pathOf(target)}", target.name)
         changed(); entry(target)
     }
@@ -227,10 +233,22 @@ class LibraryRepository(filesDir: File, private val rootName: String = "document
 
     fun removeRecent(uri: String) = updateRecents { list -> list.filter { it.uri != uri } }
 
+    /** Drops recents of library files that no longer exist (deleted outside the app, or long gone). */
+    fun pruneMissing() = updateRecents { list ->
+        list.filter { r -> !r.uri.startsWith("lib:") || runCatching { resolve(r.uri.removePrefix("lib:")).exists() }.getOrDefault(false) }
+    }
+
     fun clearRecents(keepFavorites: Boolean = true) = updateRecents { list -> if (keepFavorites) list.filter { it.favorite }.map { it.copy(lastOpened = 0) } else emptyList() }
 
+    /** A renamed or moved file keeps its place in recents; so do the files inside a renamed or moved folder. */
     private fun renameRecent(old: String, new: String, name: String) = updateRecents { list ->
-        list.map { if (it.uri == old) it.copy(uri = new, name = name) else it }
+        list.map {
+            when {
+                it.uri == old -> it.copy(uri = new, name = name)
+                it.uri.startsWith("$old/") -> it.copy(uri = new + it.uri.removePrefix(old))
+                else -> it
+            }
+        }
     }
 
     private fun updateRecents(f: (List<RecentDoc>) -> List<RecentDoc>) = synchronized(lock) {
@@ -290,7 +308,7 @@ class LibraryRepository(filesDir: File, private val rootName: String = "document
 
         fun sanitize(name: String): String {
             val n = name.replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_").trim().trimStart('.')
-            return n.ifEmpty { "documento" }.take(120)
+            return n.ifEmpty { "file" }.take(120)
         }
 
         /** Accent- and case-insensitive key ("Canción" matches "cancion"). */

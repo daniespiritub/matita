@@ -243,7 +243,7 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean) {
                 Stage.DONE -> {
                     val r = result
                     if (r == null) Column(Modifier.fillMaxSize().padding(16.dp)) {
-                        Text(stringResource(R.string.scan_pages_n, pages.size), style = MaterialTheme.typography.titleLarge)
+                        Text(pluralStringResource(R.plurals.scan_pages_n, pages.size, pages.size), style = MaterialTheme.typography.titleLarge)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 12.dp)) {
                             itemsIndexed(pages, key = { _, p -> p.file.name }) { i, p ->
                                 Box {

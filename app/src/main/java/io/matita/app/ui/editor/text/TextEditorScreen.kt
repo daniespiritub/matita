@@ -152,6 +152,9 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val labels = TextEditorController.Labels(stringResource(R.string.header_hint), stringResource(R.string.footer_hint), stringResource(R.string.opaque_block), stringResource(R.string.doc_body),
         stringResource(R.string.add_row), stringResource(R.string.remove_row))
     var reveal by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
+    var askRevert by remember { mutableStateOf(false) }
 
     suspend fun load(fromRecovery: java.io.File?) {
         loaded = withContext(Dispatchers.IO) {
@@ -166,6 +169,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }
         }
         state = if (fromRecovery != null) SaveState.DIRTY else SaveState.SAVED
+        ref?.let { original.keep(it, fresh = fromRecovery == null) }
     }
 
     LaunchedEffect(initialRef) {
@@ -245,6 +249,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }
             // Typing that happened while the file was being written stays marked as unsaved.
             c.markSaved(at); state = if (c.dirty.value) SaveState.DIRTY else SaveState.SAVED
+            // An explicit Save is the new point to go back to; an automatic one is not.
+            if (silent) original.autosaved = true else { original.autosaved = false; ref?.let { original.keep(it) } }
             if (warnings.isNotEmpty()) vm.say(warningText(warnings)) else if (!silent) vm.say(ctx.getString(R.string.saved))
             true
         } catch (t: Throwable) {
@@ -343,6 +349,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                             DropdownMenu(menu, { menu = false }) {
                                 @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
                                 item(R.string.find_replace) { findOpen = true }
+                                if (original.canRestore) item(R.string.revert_opened) { askRevert = true }
                                 item(R.string.word_count) { showCounts = true }
                                 item(if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                                     if (tts.speaking) tts.stop() else {
@@ -405,15 +412,18 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             dismissButton = { TextButton(onClick = { askRecovery = null; Recovery.clear(ctx, initialRef.uri, ext); scope.launch { runCatching { load(null) }.onFailure { error = it } } }) { Text(stringResource(R.string.discard)) } },
         )
     }
+    if (askRevert) io.matita.app.ui.common.ConfirmDialog(stringResource(R.string.revert_opened_q), stringResource(R.string.revert_opened_body), stringResource(R.string.revert_opened),
+        onConfirm = { scope.launch { val r = ref; if (r != null && original.restore(r)) { original.clear(); vm.say(ctx.getString(R.string.reverted)); vm.replace(io.matita.app.ui.nav.Screen.Editor(r)) } } },
+        onDismiss = { askRevert = false })
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },
         title = { Text(stringResource(R.string.unsaved_title)) },
-        text = { Text(stringResource(R.string.unsaved_body)) },
+        text = { Text(stringResource(if (original.canRestore) R.string.unsaved_body_autosaved else R.string.unsaved_body)) },
         confirmButton = { Button(onClick = { confirmLeave = false; scope.launch { if (save(false)) vm.back() } }) { Text(stringResource(R.string.save)) } },
         dismissButton = {
             Row {
                 TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.cancel)) }
-                TextButton(onClick = { confirmLeave = false; Recovery.clear(ctx, initialRef.uri, ext); vm.back() }) { Text(stringResource(R.string.discard_changes)) }
+                TextButton(onClick = { confirmLeave = false; Recovery.clear(ctx, initialRef.uri, ext); scope.launch { if (original.canRestore) ref?.let { original.restore(it) }; vm.back() } }) { Text(stringResource(R.string.discard_changes)) }
             }
         },
     )
@@ -550,7 +560,7 @@ private fun FindBar(c: TextEditorController, onClose: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(r, { r = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(stringResource(R.string.replace_with)) })
                     TextButton(onClick = { matches.getOrNull(idx)?.let { c.replace(it, r); version++ } }, enabled = matches.isNotEmpty()) { Text(stringResource(R.string.replace)) }
-                    TextButton(onClick = { val n = c.replaceAll(q, r, matchCase); version++; android.widget.Toast.makeText(ctx, ctx.getString(R.string.replaced_n, n), android.widget.Toast.LENGTH_SHORT).show() }, enabled = matches.isNotEmpty()) { Text(stringResource(R.string.replace_all)) }
+                    TextButton(onClick = { val n = c.replaceAll(q, r, matchCase); version++; android.widget.Toast.makeText(ctx, ctx.resources.getQuantityString(R.plurals.replaced_n, n, n), android.widget.Toast.LENGTH_SHORT).show() }, enabled = matches.isNotEmpty()) { Text(stringResource(R.string.replace_all)) }
                 }
                 Row(Modifier.heightIn(min = 48.dp).toggleable(matchCase, role = androidx.compose.ui.semantics.Role.Checkbox) { matchCase = it }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(matchCase, null); Text(stringResource(R.string.match_case))

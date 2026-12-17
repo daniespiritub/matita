@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -104,7 +105,7 @@ fun SettingsScreen(vm: AppViewModel) {
                         else listOfNotNull(profile.alias.ifBlank { null }, profile.age?.let { stringResource(R.string.profile_years, it) }).joinToString(" · "),
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    Text(stringResource(R.string.profile_local_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.profile_local_note_here), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
                         FilledTonalButton(onClick = { editProfile = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.edit)) }
                         if (!profile.isEmpty) TextButton(onClick = { confirmDeleteProfile = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.profile_delete)) }
@@ -193,6 +194,7 @@ fun SettingsScreen(vm: AppViewModel) {
             SectionTitle(stringResource(R.string.set_data))
             Group(listOf(
                 { LinkRow(Icons.Outlined.History, stringResource(R.string.clear_usage)) { scope.launch { repo.clearUsage(); vm.say(ctx.getString(R.string.usage_cleared)) } } },
+                { LinkRow(Icons.Outlined.History, stringResource(R.string.clear_recents)) { vm.library.clearRecents(keepFavorites = true); vm.say(ctx.getString(R.string.recents_cleared)) } },
                 { LinkRow(Icons.Outlined.DeleteForever, stringResource(R.string.wipe_all), danger = true) { confirmWipe = true } },
             ))
             Note(stringResource(R.string.privacy_summary))
@@ -227,10 +229,21 @@ fun SettingsScreen(vm: AppViewModel) {
 
             // ---- Support (links open in the browser; nothing inside the app changes)
             SectionTitle(stringResource(R.string.support))
-            val supportRows = mutableListOf<@Composable () -> Unit>(
-                { LinkRow(Icons.Outlined.LocalCafe, stringResource(R.string.support_kofi), external = true) { io.matita.app.update.openLink(ctx, io.matita.app.BuildConfig.KOFI_URL) } },
+            val supportRows = mutableListOf<@Composable () -> Unit>()
+            // Donations stay out of the Play version (Play's payment rules); the GitHub version keeps the link.
+            if (io.matita.app.BuildConfig.FLAVOR != "play") supportRows += {
+                LinkRow(Icons.Outlined.LocalCafe, stringResource(R.string.support_kofi), external = true) { io.matita.app.update.openLink(ctx, io.matita.app.BuildConfig.KOFI_URL) }
+            }
+            supportRows.addAll(listOf(
                 { LinkRow(Icons.Outlined.PhotoCamera, stringResource(R.string.support_instagram), external = true) { io.matita.app.update.openLink(ctx, io.matita.app.BuildConfig.INSTAGRAM_URL) } },
-            )
+            ))
+            // Report a problem: opens a new issue with the version and phone model filled in (nothing personal).
+            if (io.matita.app.BuildConfig.GITHUB_REPO.isNotEmpty()) supportRows += {
+                LinkRow(Icons.Outlined.BugReport, stringResource(R.string.report_problem), external = true) {
+                    val body = "\n\n---\nMatita ${io.matita.app.BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+                    io.matita.app.update.openLink(ctx, "https://github.com/" + io.matita.app.BuildConfig.GITHUB_REPO + "/issues/new?body=" + android.net.Uri.encode(body))
+                }
+            }
             if (io.matita.app.BuildConfig.GITHUB_REPO.isNotEmpty()) supportRows += {
                 LinkRow(Icons.Outlined.StarOutline, stringResource(R.string.support_star), external = true) { io.matita.app.update.openLink(ctx, "https://github.com/" + io.matita.app.BuildConfig.GITHUB_REPO) }
             }

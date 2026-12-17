@@ -138,7 +138,16 @@ object Updater {
         val installed = pm.getPackageInfo(ctx.packageName, flags)
         if (archive.packageName != ctx.packageName) { apk.delete(); throw UpdateException(UpdateException.Reason.NOT_SAME_APP) }
         if (versionCode(archive) <= versionCode(installed)) { apk.delete(); throw UpdateException(UpdateException.Reason.NOT_NEWER) }
-        if (signers(archive) != signers(installed)) { apk.delete(); throw UpdateException(UpdateException.Reason.NOT_SAME_APP) }
+        // Android 9–12 often return no signing info for a downloaded APK; then read the old field,
+        // and if it is still empty let Android decide: it refuses an update signed by someone else anyway.
+        var fromApk = signers(archive)
+        if (fromApk.isEmpty() && Build.VERSION.SDK_INT in 28..32) {
+            @Suppress("DEPRECATION")
+            fromApk = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNATURES)?.signatures?.map { sig ->
+                MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }.orEmpty().toSet()
+        }
+        if (fromApk.isNotEmpty() && fromApk != signers(installed)) { apk.delete(); throw UpdateException(UpdateException.Reason.NOT_SAME_APP) }
     }
 
     private fun versionCode(p: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else @Suppress("DEPRECATION") p.versionCode.toLong()

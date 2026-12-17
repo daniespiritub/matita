@@ -55,4 +55,16 @@ class LibraryRepositoryTest {
         val r2 = LibraryRepository(tmp.root)
         assertTrue(r2.recents.value.single().favorite)
     }
+
+    @Test fun renameEdgeCases() = runBlocking {
+        val repo = LibraryRepository(tmp.root)
+        val a = repo.createFile("", "carta.docx") { it.write(1) }
+        assertEquals("carta.docx", repo.rename(a.path, "carta.docx").name) // unchanged: no "(2)"
+        assertEquals("Carta.docx", repo.rename("carta.docx", "Carta.docx").name) // only capitals
+        repo.createFolder("", "Clase")
+        val f = repo.createFile("Clase", "apuntes.docx") { it.write(1) }
+        repo.recordOpened(f.uri, f.name, null)
+        repo.rename("Clase", "Curso")
+        assertEquals("lib:Curso/apuntes.docx", repo.recents.value.first().uri) // files inside a renamed folder stay in recents
+    }
 }

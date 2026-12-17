@@ -7,6 +7,15 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,12 +112,23 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
     val version by repo.version.collectAsState()
     val recents by vm.library.recents.collectAsState()
     val settings by vm.settings.collectAsState()
-    var family by remember { mutableStateOf(screen.family) }
-    var query by remember { mutableStateOf("") }
+    var family by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(screen.family) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var entries by remember { mutableStateOf(emptyList<LibEntry>()) }
     var dialog by remember { mutableStateOf<LibDialog?>(null) }
 
     fun refOf(e: LibEntry) = DocRef(prefix + e.path, e.name)
+    val sortBy = settings?.librarySort ?: "DATE"
+    val shown = remember(entries, sortBy) { sortEntries(entries, sortBy) }
+    var sortMenu by remember { mutableStateOf(false) }
+    // Selection mode: a long press starts it, taps add or remove, back leaves it.
+    val picked = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val selecting = picked.isNotEmpty()
+    androidx.activity.compose.BackHandler(enabled = selecting) { picked.clear() }
+    LaunchedEffect(shown) { picked.retainAll(shown.map { it.path }.toSet()) }
+    fun pickedEntries() = shown.filter { it.path in picked }
+    /** Library changes report failures in plain words instead of failing silently. */
+    fun guarded(block: suspend () -> Unit) = scope.launch { runCatching { block() }.onFailure { snack.showSnackbar(friendlyError(ctx, it)) } }
     val backup = io.matita.app.ui.settings.rememberBackup(vm)
     var totalFiles by remember { mutableStateOf(0) }
     LaunchedEffect(version) { if (!screen.privateDocs) totalFiles = repo.allFiles().size }
@@ -124,7 +144,7 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         scope.launch {
             runCatching { uris.forEach { u -> repo.import(screen.folder, vm.io.displayName(u), ctx.contentResolver.openInputStream(u)!!) } }
-                .onSuccess { if (uris.isNotEmpty()) snack.showSnackbar(ctx.getString(R.string.imported_n, uris.size)) }
+                .onSuccess { if (uris.isNotEmpty()) snack.showSnackbar(ctx.resources.getQuantityString(R.plurals.imported_n, uris.size, uris.size)) }
                 .onFailure { snack.showSnackbar(friendlyError(ctx, it)) }
         }
     }
@@ -148,10 +168,30 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
     }
 
     Scaffold(
-        topBar = { MatitaTopBar(title, onBack = { vm.back() }) },
+        topBar = {
+            if (selecting) MatitaTopBar(pluralStringResource(R.plurals.n_selected, picked.size, picked.size), onBack = { picked.clear() }) {
+                val chosen = pickedEntries()
+                IconButton(onClick = { picked.clear(); picked.addAll(shown.map { it.path }) }) { Icon(Icons.Outlined.SelectAll, stringResource(R.string.select_all)) }
+                if (chosen.none { it.isFolder }) IconButton(onClick = {
+                    ctx.startActivity(Intent.createChooser(vm.io.shareIntent(chosen.map { refOf(it) }), ctx.getString(R.string.share_with)))
+                }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+                IconButton(onClick = { dialog = LibDialog.MoveMany(chosen) }) { Icon(Icons.Outlined.DriveFileMove, stringResource(R.string.move_to)) }
+                IconButton(onClick = { dialog = LibDialog.DeleteMany(chosen) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
+            } else MatitaTopBar(title, onBack = { vm.back() }) {
+                Box {
+                    IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Outlined.Sort, stringResource(R.string.sort_by)) }
+                    DropdownMenu(sortMenu, { sortMenu = false }) {
+                        listOf("DATE" to R.string.sort_date, "NAME" to R.string.sort_name, "SIZE" to R.string.sort_size, "TYPE" to R.string.sort_type).forEach { (k, l) ->
+                            DropdownMenuItem(text = { Text(stringResource(l)) }, onClick = { sortMenu = false; scope.launch { vm.settingsRepo.setLibrarySort(k) } },
+                                trailingIcon = { if (sortBy == k) Icon(Icons.Outlined.Check, null) })
+                        }
+                    }
+                }
+            }
+        },
         snackbarHost = { SnackbarHost(snack) },
         floatingActionButton = {
-            if (!screen.favorites) ExtendedFloatingActionButton(
+            if (!screen.favorites && !selecting) ExtendedFloatingActionButton(
                 onClick = { importer.launch(arrayOf("*/*")) },
                 icon = { Icon(Icons.Outlined.Upload, null) },
                 text = { Text(stringResource(R.string.import_files)) },
@@ -170,12 +210,14 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
         LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = 96.dp),
             modifier = Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 840.dp)) {
             item {
+                val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { if (screen.focusSearch) runCatching { searchFocus.requestFocus() } }
                 androidx.compose.material3.TextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     placeholder = { Text(stringResource(R.string.search_docs)) },
                     shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(searchFocus),
                     colors = androidx.compose.material3.TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -223,16 +265,21 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
                     else -> R.string.library_empty
                 }))
             }
-            items(entries, key = { it.path }) { e ->
+            items(shown, key = { it.path }) { e ->
                 EntryRow(e,
+                    selected = e.path in picked, selecting = selecting,
+                    onLongPress = { if (e.path in picked) picked.remove(e.path) else picked.add(e.path) },
                     onOpen = {
-                        if (e.isFolder) vm.go(screen.copy(folder = e.path, family = null))
-                        else vm.openDocument(refOf(e))
+                        when {
+                            selecting -> if (e.path in picked) picked.remove(e.path) else picked.add(e.path)
+                            e.isFolder -> vm.go(screen.copy(folder = e.path, family = null))
+                            else -> vm.openDocument(refOf(e))
+                        }
                     },
                     onAction = { action ->
                         when (action) {
                             EntryAction.RENAME -> dialog = LibDialog.Rename(e)
-                            EntryAction.DUPLICATE -> scope.launch { repo.duplicate(e.path) }
+                            EntryAction.DUPLICATE -> guarded { repo.duplicate(e.path) }
                             EntryAction.MOVE -> dialog = LibDialog.Move(e)
                             EntryAction.SHARE -> ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(refOf(e))), ctx.getString(R.string.share_with)))
                             EntryAction.EXPORT -> { exporting = e; exporter.launch(e.name) }
@@ -256,18 +303,31 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
     when (val d = dialog) {
         null -> {}
         LibDialog.NewFolder -> TextInputDialog(stringResource(R.string.new_folder), "", stringResource(R.string.name), stringResource(R.string.create),
-            onConfirm = { n -> scope.launch { repo.createFolder(screen.folder, n) } }, onDismiss = { dialog = null })
-        is LibDialog.Rename -> TextInputDialog(stringResource(R.string.rename), d.e.name, stringResource(R.string.name), stringResource(R.string.rename),
+            onConfirm = { n -> guarded { repo.createFolder(screen.folder, n) } }, onDismiss = { dialog = null })
+        is LibDialog.Rename -> TextInputDialog(stringResource(R.string.rename),
+            // Only the name is edited; the extension stays (as in Android's Files app).
+            if (d.e.isFolder) d.e.name else d.e.name.substringBeforeLast('.', d.e.name), stringResource(R.string.name), stringResource(R.string.rename),
             onConfirm = { n ->
-                // Keep the extension unless the user typed one: renaming must not break the file type.
+                // "Carta a la Sra. López" keeps ".docx": a dot inside the name is not an extension.
                 val ext = d.e.name.substringAfterLast('.', "")
-                val name = if (!d.e.isFolder && ext.isNotEmpty() && !n.contains('.')) "$n.$ext" else n
+                val name = if (!d.e.isFolder && ext.isNotEmpty() && !n.trim().endsWith(".$ext", ignoreCase = true)) "${n.trim()}.$ext" else n.trim()
                 scope.launch { runCatching { repo.rename(d.e.path, name) }.onFailure { snack.showSnackbar(friendlyError(ctx, it)) } }
             }, onDismiss = { dialog = null })
         is LibDialog.Delete -> ConfirmDialog(
             stringResource(R.string.delete_q, d.e.name), stringResource(R.string.delete_to_trash_body, LibraryRepository.TRASH_DAYS),
             stringResource(R.string.move_to_trash), onConfirm = { scope.launch { deleteWithUndo(repo, d.e, snack, ctx) } }, onDismiss = { dialog = null })
-        is LibDialog.Move -> MoveDialog(repo, d.e, onMove = { to -> scope.launch { runCatching { repo.move(d.e.path, to) }.onFailure { snack.showSnackbar(friendlyError(ctx, it)) } } }, onDismiss = { dialog = null })
+        is LibDialog.Move -> MoveDialog(repo, listOf(d.e), onMove = { to -> guarded { repo.move(d.e.path, to) } }, onDismiss = { dialog = null })
+        is LibDialog.MoveMany -> MoveDialog(repo, d.list, onMove = { to -> guarded { d.list.forEach { repo.move(it.path, to) }; picked.clear() } }, onDismiss = { dialog = null })
+        is LibDialog.DeleteMany -> ConfirmDialog(
+            pluralStringResource(R.plurals.delete_many_q, d.list.size, d.list.size), stringResource(R.string.delete_to_trash_body, LibraryRepository.TRASH_DAYS),
+            stringResource(R.string.move_to_trash), onConfirm = {
+                picked.clear()
+                scope.launch {
+                    runCatching { d.list.forEach { repo.delete(it.path) } }.onFailure { snack.showSnackbar(friendlyError(ctx, it)); return@launch }
+                    val r = snack.showSnackbar(ctx.resources.getQuantityString(R.plurals.moved_many_to_trash, d.list.size, d.list.size), ctx.getString(R.string.undo), duration = SnackbarDuration.Long)
+                    if (r == SnackbarResult.ActionPerformed) d.list.forEach { e -> repo.trash().firstOrNull { it.originalPath == e.path }?.let { repo.restore(it.id) } }
+                }
+            }, onDismiss = { dialog = null })
     }
 }
 
@@ -282,26 +342,48 @@ private sealed interface LibDialog {
     data class Rename(val e: LibEntry) : LibDialog
     data class Delete(val e: LibEntry) : LibDialog
     data class Move(val e: LibEntry) : LibDialog
+    data class MoveMany(val list: List<LibEntry>) : LibDialog
+    data class DeleteMany(val list: List<LibEntry>) : LibDialog
+}
+
+/** Folders first, then the chosen order; names compared like a person would (accents, numbers). */
+private fun sortEntries(list: List<LibEntry>, by: String): List<LibEntry> {
+    val collator = java.text.Collator.getInstance().apply { strength = java.text.Collator.SECONDARY }
+    val byName = Comparator<LibEntry> { a, b -> collator.compare(a.name, b.name) }
+    val order: Comparator<LibEntry> = when (by) {
+        "NAME" -> byName
+        "SIZE" -> compareByDescending<LibEntry> { it.size }.then(byName)
+        "TYPE" -> compareBy<LibEntry> { it.name.substringAfterLast('.', "").lowercase() }.then(byName)
+        else -> compareByDescending<LibEntry> { it.modified }
+    }
+    return list.sortedWith(compareByDescending<LibEntry> { it.isFolder }.then(order))
 }
 
 enum class EntryAction { RENAME, DUPLICATE, MOVE, SHARE, EXPORT, FAVORITE, PROTECT, DELETE }
 
 @Composable
-private fun EntryRow(e: LibEntry, onOpen: () -> Unit, onAction: (EntryAction) -> Unit, privateArea: Boolean) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun EntryRow(e: LibEntry, onOpen: () -> Unit, onAction: (EntryAction) -> Unit, privateArea: Boolean,
+                     selected: Boolean = false, selecting: Boolean = false, onLongPress: () -> Unit = {}) {
     var menu by remember { mutableStateOf(false) }
     ListItem(
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpen).heightIn(min = 64.dp),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onClick = onOpen, onLongClick = onLongPress, onLongClickLabel = stringResource(R.string.select))
+            .heightIn(min = 64.dp),
+        colors = ListItemDefaults.colors(containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
         leadingContent = {
-            if (e.isFolder) Icon(Icons.Outlined.Folder, null, tint = Brand.Files, modifier = Modifier.size(44.dp))
-            else FormatBadge(DocFormat.fromName(e.name))
+            when {
+                selected -> Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp))
+                e.isFolder -> Icon(Icons.Outlined.Folder, null, tint = Brand.Files, modifier = Modifier.size(44.dp))
+                else -> FormatBadge(DocFormat.fromName(e.name))
+            }
         },
         headlineContent = { Text(e.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Text(listOfNotNull(if (e.isFolder) null else humanSize(e.size), io.matita.app.ui.common.relativeTime(e.modified)).joinToString(" · "))
         },
         trailingContent = {
-            Box {
+            if (!selecting) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                 DropdownMenu(menu, { menu = false }) {
                     val items = buildList {
@@ -324,9 +406,10 @@ private fun EntryRow(e: LibEntry, onOpen: () -> Unit, onAction: (EntryAction) ->
 }
 
 @Composable
-private fun MoveDialog(repo: LibraryRepository, e: LibEntry, onMove: (String) -> Unit, onDismiss: () -> Unit) {
+private fun MoveDialog(repo: LibraryRepository, moving: List<LibEntry>, onMove: (String) -> Unit, onDismiss: () -> Unit) {
     var folders by remember { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(Unit) { folders = repo.folders().filter { it != e.path && !it.startsWith(e.path + "/") } }
+    // A folder cannot go inside itself.
+    LaunchedEffect(Unit) { folders = repo.folders().filter { f -> moving.none { e -> e.isFolder && (f == e.path || f.startsWith(e.path + "/")) } } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.move_to)) },

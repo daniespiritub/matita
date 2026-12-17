@@ -136,10 +136,14 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
     var presenting by remember { mutableStateOf(false) }
     val hint = stringResource(R.string.tap_to_add_text)
 
+    val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
+    var askRevert by remember { mutableStateOf(false) }
     suspend fun load(from: java.io.File?) {
         session = withContext(Dispatchers.IO) { (from?.inputStream() ?: vm.io.open(initialRef)).use { SlidesSession.open(it) } }
         state = if (from != null) SaveState.DIRTY else SaveState.SAVED
         cleanDepth = if (from != null) -1 else 0
+        original.keep(ref, fresh = from == null)
     }
     LaunchedEffect(initialRef) { try { Recovery.find(ctx, initialRef.uri, "pptx")?.let { askRecovery = it } ?: load(null) } catch (t: Throwable) { error = t } }
     val s = session
@@ -199,6 +203,7 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                 if (target != ref) withContext(Dispatchers.Main) { ref = target; vm.library.recordOpened(target.uri, target.name, null); vm.say(ctx.getString(R.string.saved_as_copy, target.name)) }
             }
             state = if (edits == startedAt) SaveState.SAVED.also { cleanDepth = undoStack.size } else SaveState.DIRTY
+            if (silent) original.autosaved = true else { original.autosaved = false; original.keep(ref) }
             if (!silent) vm.say(ctx.getString(R.string.saved))
             true
         } catch (t: Throwable) { state = SaveState.DIRTY; vm.say(friendlyError(ctx, t)); false }
@@ -288,6 +293,7 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.notes)) }, onClick = { menu = false; dialog = "notes" })
+                            if (original.canRestore) DropdownMenuItem(text = { Text(stringResource(R.string.revert_opened)) }, onClick = { menu = false; askRevert = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_pdf)) }, onClick = { menu = false; exportPdf { f -> scope.launch { val e = vm.library.import("", f.name, f.inputStream()); vm.say(ctx.getString(R.string.exported_to_library, e.name)) } } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, onClick = { menu = false; exportPdf { f -> Printing.printFile(ctx, f, initialRef.name) } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, onClick = {
@@ -412,13 +418,16 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
             confirmButton = { Button(onClick = { askRecovery = null; scope.launch { runCatching { load(f) }.onFailure { error = it } } }) { Text(stringResource(R.string.recover)) } },
             dismissButton = { TextButton(onClick = { askRecovery = null; Recovery.clear(ctx, initialRef.uri, "pptx"); scope.launch { runCatching { load(null) }.onFailure { error = it } } }) { Text(stringResource(R.string.discard)) } })
     }
+    if (askRevert) io.matita.app.ui.common.ConfirmDialog(stringResource(R.string.revert_opened_q), stringResource(R.string.revert_opened_body), stringResource(R.string.revert_opened),
+        onConfirm = { scope.launch { val r = ref; if (r != null && original.restore(r)) { original.clear(); vm.say(ctx.getString(R.string.reverted)); vm.replace(io.matita.app.ui.nav.Screen.Editor(r)) } } },
+        onDismiss = { askRevert = false })
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },
-        title = { Text(stringResource(R.string.unsaved_title)) }, text = { Text(stringResource(R.string.unsaved_body)) },
+        title = { Text(stringResource(R.string.unsaved_title)) }, text = { Text(stringResource(if (original.canRestore) R.string.unsaved_body_autosaved else R.string.unsaved_body)) },
         confirmButton = { Button(onClick = { confirmLeave = false; scope.launch { if (save(false)) vm.back() } }) { Text(stringResource(R.string.save)) } },
         dismissButton = { Row {
             TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.cancel)) }
-            TextButton(onClick = { confirmLeave = false; Recovery.clear(ctx, initialRef.uri, "pptx"); vm.back() }) { Text(stringResource(R.string.discard_changes)) }
+            TextButton(onClick = { confirmLeave = false; Recovery.clear(ctx, initialRef.uri, "pptx"); scope.launch { if (original.canRestore) original.restore(ref); vm.back() } }) { Text(stringResource(R.string.discard_changes)) }
         } },
     )
 }

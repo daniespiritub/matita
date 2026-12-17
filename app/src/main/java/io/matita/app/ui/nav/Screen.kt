@@ -12,7 +12,7 @@ enum class GuideKind { SIGN_AND_SEND, SCAN_AND_SEND, MERGE_PDFS, PHOTOS_TO_PDF, 
 /** Every destination. Kept as plain data so the back stack is trivial to reason about. */
 sealed interface Screen {
     data object Home : Screen
-    data class Library(val privateDocs: Boolean = false, val family: DocFamily? = null, val favorites: Boolean = false, val folder: String = "") : Screen
+    data class Library(val privateDocs: Boolean = false, val family: DocFamily? = null, val favorites: Boolean = false, val folder: String = "", val focusSearch: Boolean = false) : Screen
     data class Trash(val privateDocs: Boolean = false) : Screen
     data object Settings : Screen
     data object About : Screen

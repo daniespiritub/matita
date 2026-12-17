@@ -44,6 +44,8 @@ data class AppSettings(
     val lastBackup: Long = 0,
     /** When the user last answered "Not now" to the backup reminder. */
     val backupNudgeDismissed: Long = 0,
+    /** Order of My documents: DATE, NAME, SIZE or TYPE (folders always first). */
+    val librarySort: String = "DATE",
 )
 
 private val Context.store: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -75,6 +77,7 @@ class SettingsRepository(context: Context) {
         val age = intPreferencesKey("profile_age")
         val gender = stringPreferencesKey("profile_gender")
         val pinned = stringPreferencesKey("pinned_tools")
+        val librarySort = stringPreferencesKey("library_sort")
         const val USE_PREFIX = "use_"
     }
 
@@ -95,6 +98,7 @@ class SettingsRepository(context: Context) {
             skippedVersion = p[K.skipped] ?: 0,
             lastBackup = p[K.lastBackup] ?: 0,
             backupNudgeDismissed = p[K.nudge] ?: 0,
+            librarySort = p[K.librarySort] ?: "DATE",
         )
     }
 
@@ -154,6 +158,7 @@ class SettingsRepository(context: Context) {
     suspend fun skipVersion(code: Int) = ds.edit { it[K.skipped] = code }
     suspend fun markBackup(time: Long = System.currentTimeMillis()) = ds.edit { it[K.lastBackup] = time }
     suspend fun dismissBackupNudge(time: Long = System.currentTimeMillis()) = ds.edit { it[K.nudge] = time }
+    suspend fun setLibrarySort(v: String) = ds.edit { it[K.librarySort] = v }
     suspend fun setPinned(ids: List<String>) = ds.edit { it[K.pinned] = ids.joinToString(",") }
 
     suspend fun recordUse(toolId: String) = ds.edit { p ->

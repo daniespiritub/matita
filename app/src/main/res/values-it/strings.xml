@@ -125,7 +125,6 @@
     <string name="exported">Copia salvata</string>
     <string name="exported_to_library">Salvato in I miei documenti: %1$s</string>
     <string name="extract_images_hint">Le immagini del PDF verranno salvate in una nuova cartella di I miei documenti.</string>
-    <string name="extract_selected">Estrai %1$d selezionate</string>
     <string name="favorite">Aggiungi ai preferiti</string>
     <string name="favorites_empty">Tocca la stella accanto a un documento per vederlo qui.</string>
     <string name="fill_color">Colore cella</string>
@@ -211,7 +210,6 @@
     <string name="images">immagini</string>
     <string name="images_saved">%1$d immagini salvate in «%2$s».</string>
     <string name="import_files">Aggiungi file</string>
-    <string name="imported_n">%1$d file aggiunti</string>
     <string name="indexing">Preparazione della ricerca…</string>
     <string name="ink_black">Inchiostro nero</string>
     <string name="ink_blue">Inchiostro blu</string>
@@ -312,7 +310,7 @@
     <string name="picture_inserted">Immagine inserita</string>
     <string name="picture_unreadable">Non è stato possibile aprire questa immagine</string>
     <string name="pin_hint">Tieni premuto uno strumento per fissarlo in alto.</string>
-    <string name="pinned">Fissati</string>
+    <string name="pinned">Strumenti fissati</string>
     <string name="present">Presenta</string>
     <string name="previous">Precedente</string>
     <string name="previous_page">Pagina precedente</string>
@@ -331,7 +329,7 @@
     <string name="profile_delete_q">Eliminare il profilo?</string>
     <string name="profile_gender">Genere</string>
     <string name="profile_gender_note">Facoltativo. Non cambia nulla nell\'app.</string>
-    <string name="profile_local_note">Viene salvato solo su questo telefono. Puoi modificarlo o eliminarlo quando vuoi nelle Impostazioni.</string>
+    <string name="profile_local_note">Resta solo su questo telefono. Puoi cambiarlo o cancellarlo quando vuoi in Impostazioni.</string>
     <string name="profile_mode_unchanged">Cambiare l\'età non cambia la modalità dell\'interfaccia. La scegli tu nelle Impostazioni.</string>
     <string name="profile_none">Nessun profilo</string>
     <string name="profile_title">Qualcosa su di te</string>
@@ -360,7 +358,6 @@
     <string name="replace">Sostituisci</string>
     <string name="replace_all">Sostituisci tutto</string>
     <string name="replace_with">Sostituisci con</string>
-    <string name="replaced_n">%1$d sostituiti</string>
     <string name="restore">Ripristina</string>
     <string name="retake">Ripeti</string>
     <string name="rotate">Ruota</string>
@@ -381,7 +378,6 @@
     <string name="scan_adjust_corners">Sposta gli angoli sui bordi del foglio</string>
     <string name="scan_hold_still">Foglio trovato. Resta fermo…</string>
     <string name="scan_name">Scansione</string>
-    <string name="scan_pages_n">%1$d pagine</string>
     <string name="scan_point_camera">Inquadra il foglio</string>
     <string name="scan_recognise">Riconosci il testo</string>
     <string name="scan_recognise_desc">Il PDF avrà testo selezionabile e ricercabile (su questo telefono, senza internet)</string>
@@ -389,7 +385,6 @@
     <string name="scanned_page">Pagina scansionata</string>
     <string name="search_docs">Cerca documenti</string>
     <string name="search_none">Nessun risultato. Prova con un\'altra parola.</string>
-    <string name="search_results">%1$d risultati</string>
     <string name="select_range">Seleziona intervallo</string>
     <string name="send_other">Invia in un altro modo</string>
     <string name="send_whatsapp">Invia con WhatsApp</string>
@@ -687,4 +682,56 @@
         <item quantity="one">Hai %1$d pagina scansionata. Se la scarti, va persa.</item>
         <item quantity="other">Hai %1$d pagine scansionate. Se le scarti, vanno perse.</item>
     </plurals>
+    <string name="unsaved_body_autosaved">Alcune modifiche sono già state salvate automaticamente mentre lavoravi. «Non salvare» riporta il documento com\'era quando l\'hai aperto.</string>
+    <string name="revert_opened">Annulla tutte le modifiche</string>
+    <string name="revert_opened_q">Annullare tutte le modifiche?</string>
+    <string name="revert_opened_body">Il documento torna com\'era quando l\'hai aperto (o all\'ultimo «Salva»). Non si può annullare.</string>
+    <string name="reverted">Documento riportato com\'era</string>
+    <string name="sort_by">Ordina</string>
+    <string name="sort_date">Più recenti prima</string>
+    <string name="sort_name">Nome (A–Z)</string>
+    <string name="sort_size">Dimensione (più grandi prima)</string>
+    <string name="sort_type">Tipo</string>
+    <string name="select_all">Seleziona tutto</string>
+    <string name="select">Seleziona</string>
+    <plurals name="n_selected">
+        <item quantity="one">%1$d selezionato</item>
+        <item quantity="other">%1$d selezionati</item>
+    </plurals>
+    <plurals name="delete_many_q">
+        <item quantity="one">Spostare %1$d elemento nel cestino?</item>
+        <item quantity="other">Spostare %1$d elementi nel cestino?</item>
+    </plurals>
+    <plurals name="moved_many_to_trash">
+        <item quantity="one">%1$d elemento spostato nel cestino</item>
+        <item quantity="other">%1$d elementi spostati nel cestino</item>
+    </plurals>
+    <string name="received_folder">Ricevuti</string>
+    <string name="received_copied">Una copia è stata salvata in I miei documenti › Ricevuti, così potrai riaprirlo.</string>
+    <plurals name="imported_n">
+        <item quantity="one">%1$d file aggiunto</item>
+        <item quantity="other">%1$d file aggiunti</item>
+    </plurals>
+    <plurals name="replaced_n">
+        <item quantity="one">%1$d sostituzione</item>
+        <item quantity="other">%1$d sostituzioni</item>
+    </plurals>
+    <plurals name="scan_pages_n">
+        <item quantity="one">%1$d pagina</item>
+        <item quantity="other">%1$d pagine</item>
+    </plurals>
+    <plurals name="search_results">
+        <item quantity="one">%1$d risultato</item>
+        <item quantity="other">%1$d risultati</item>
+    </plurals>
+    <plurals name="extract_selected">
+        <item quantity="one">Estrai %1$d selezionata</item>
+        <item quantity="other">Estrai %1$d selezionate</item>
+    </plurals>
+    <string name="pinned_state">Fissato</string>
+    <string name="clear_recents">Cancella documenti recenti</string>
+    <string name="recents_cleared">Elenco dei recenti cancellato (i preferiti restano)</string>
+    <string name="report_problem">Segnala un problema</string>
+    <string name="profile_local_note_here">Resta solo su questo telefono. Puoi cambiarlo o cancellarlo qui quando vuoi.</string>
+    <string name="text_size_short">Dimensione del testo</string>
 </resources>

@@ -21,6 +21,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.matita.app.R
+import io.matita.app.data.DocRef
+import io.matita.app.data.DocumentIO
+import io.matita.core.files.LibraryRepository
 import java.io.File
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -122,3 +125,40 @@ enum class SaveState { SAVED, DIRTY, SAVING, READ_ONLY }
 
 /** "Informe.doc" → "Informe.docx" (for formats saved in another format). */
 fun withExtension(name: String, ext: String) = name.substringBeforeLast('.', name) + "." + ext
+
+/**
+ * The document as it was when it was opened. With autosave on, the file itself changes
+ * while you work, so "Discard changes" would be a lie without this copy: it puts the
+ * document back exactly as it was (or as it was at the last explicit Save).
+ */
+class OriginalCopy(private val ctx: Context, private val docs: DocumentIO, uri: String) {
+    /** True once an automatic save has written over the original during this session. */
+    var autosaved by mutableStateOf(false)
+    private val file = File(File(ctx.filesDir, "originals").apply { mkdirs() },
+        MessageDigest.getInstance("SHA-256").digest(uri.toByteArray()).joinToString("") { "%02x".format(it) }.take(32))
+
+    /** Takes the copy (again). [fresh] false keeps an existing one (reopening after a crash). */
+    suspend fun keep(ref: DocRef, fresh: Boolean = true) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!fresh && file.exists()) return@withContext
+        runCatching {
+            LibraryRepository.writeAtomically(file) { out -> docs.open(ref).use { it.copyTo(out) } }
+            if (file.length() > 150L * 1024 * 1024) file.delete() // huge files: not worth the space
+        }.onFailure { file.delete() }
+    }
+
+    val canRestore get() = autosaved && file.exists()
+
+    /** Writes the original back over the document. */
+    suspend fun restore(ref: DocRef): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!file.exists()) return@withContext false
+        runCatching { docs.save(ref) { out -> file.inputStream().use { it.copyTo(out) } } }.isSuccess
+    }
+
+    fun clear() { file.delete() }
+}
+
+/** Removes copies left by sessions that ended abruptly (older than a week). */
+fun cleanOriginals(ctx: Context) {
+    val limit = System.currentTimeMillis() - 7 * 86_400_000L
+    File(ctx.filesDir, "originals").listFiles()?.filter { it.lastModified() < limit }?.forEach { it.delete() }
+}

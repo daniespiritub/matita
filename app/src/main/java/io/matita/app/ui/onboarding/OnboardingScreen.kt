@@ -37,6 +37,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -72,6 +81,8 @@ fun OnboardingScreen(vm: AppViewModel) {
     var gender by rememberSaveable { mutableStateOf(Gender.UNSPECIFIED) }
 
     val finish: (Profile?) -> Unit = { p -> scope.launch { vm.settingsRepo.completeOnboarding(p) } }
+    androidx.activity.compose.BackHandler(enabled = step == 1) { step = 0 }
+    val textScale = vm.settings.collectAsState().value?.textScale ?: 1f
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -79,7 +90,19 @@ fun OnboardingScreen(vm: AppViewModel) {
     ) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
             if (step == 0) {
-                Spacer(Modifier.size(48.dp))
+                // Text size first: someone who cannot read the screen comfortably should not have to find Settings.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.text_size_short), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.size(8.dp))
+                    FilledTonalIconButton(onClick = { scope.launch { vm.settingsRepo.setTextScale(textScale - 0.15f) } }, enabled = textScale > 0.9f, modifier = Modifier.size(52.dp)) {
+                        Text("A−", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(Modifier.size(8.dp))
+                    FilledTonalIconButton(onClick = { scope.launch { vm.settingsRepo.setTextScale(textScale + 0.15f) } }, enabled = textScale < 1.9f, modifier = Modifier.size(52.dp)) {
+                        Text("A+", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+                Spacer(Modifier.size(24.dp))
                 Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.displaySmall)
                 Spacer(Modifier.size(16.dp))
                 Text(stringResource(R.string.welcome_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -98,6 +121,9 @@ fun OnboardingScreen(vm: AppViewModel) {
                     Text(stringResource(R.string.welcome_skip))
                 }
             } else {
+                TextButton(onClick = { step = 0 }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, null); Spacer(Modifier.size(8.dp)); Text(stringResource(R.string.back))
+                }
                 Text(stringResource(R.string.profile_title), style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.size(8.dp))
                 Text(stringResource(R.string.profile_local_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -159,16 +185,22 @@ fun AgePicker(age: Int, onAge: (Int) -> Unit) {
     val min = ModePolicy.MIN_AGE; val max = ModePolicy.MAX_AGE
     val yearsLabel = stringResource(R.string.profile_years, age)
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        FilledTonalIconButton(onClick = { onAge((age - 1).coerceAtLeast(min)) }, modifier = Modifier.size(64.dp)) {
+        RepeatButton(onStep = { onAge((age - 1).coerceAtLeast(min)) }) {
             Icon(Icons.Outlined.Remove, stringResource(R.string.profile_age_less), Modifier.size(32.dp))
         }
-        Text(
-            age.toString(),
-            fontSize = 64.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.widthIn(min = 140.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = yearsLabel },
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        // The number itself can be typed: "72" is two taps, not 42.
+        var text by remember(age) { mutableStateOf(age.toString()) }
+        androidx.compose.foundation.text.BasicTextField(
+            value = text,
+            onValueChange = { v -> val d = v.filter { it.isDigit() }.take(3); text = d; d.toIntOrNull()?.takeIf { it in min..max }?.let(onAge) },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 64.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = ImeAction.Done),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier.width(150.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = yearsLabel },
         )
-        FilledTonalIconButton(onClick = { onAge((age + 1).coerceAtMost(max)) }, modifier = Modifier.size(64.dp)) {
+        RepeatButton(onStep = { onAge((age + 1).coerceAtMost(max)) }) {
             Icon(Icons.Outlined.Add, stringResource(R.string.profile_age_more), Modifier.size(32.dp))
         }
     }
@@ -177,4 +209,28 @@ fun AgePicker(age: Int, onAge: (Int) -> Unit) {
         valueRange = min.toFloat()..max.toFloat(),
         modifier = Modifier.fillMaxWidth().semantics { stateDescription = yearsLabel },
     )
+}
+
+
+/** A − / + button that keeps counting while held down, faster the longer it is held. */
+@Composable
+private fun RepeatButton(onStep: () -> Unit, content: @Composable () -> Unit) {
+    val step by androidx.compose.runtime.rememberUpdatedState(onStep)
+    val scope = rememberCoroutineScope()
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.size(64.dp).semantics { role = androidx.compose.ui.semantics.Role.Button }.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown()
+                step()
+                val job = scope.launch {
+                    kotlinx.coroutines.delay(450)
+                    var wait = 120L
+                    while (true) { step(); kotlinx.coroutines.delay(wait); wait = (wait - 8).coerceAtLeast(40) }
+                }
+                waitForUpOrCancellation()
+                job.cancel()
+            }
+        },
+    ) { Box(contentAlignment = Alignment.Center) { content() } }
 }
