@@ -61,6 +61,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalConfiguration
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -133,11 +136,20 @@ fun SignScreen(vm: AppViewModel, ref: DocRef, guided: Boolean) {
                 error != null -> ErrorBox(friendlyError(error!!)) { vm.back() }
                 step == 0 -> DrawStep(sigDir, onDone = { signature = it; step = 1 })
                 step == 1 -> doc?.let { d ->
-                    PlaceStep(d, signature!!) { page, rect ->
+                    PlaceStep(d, signature!!) { placements ->
                         busy = true
                         scope.launch {
                             val png = ByteArrayOutputStream().also { signature!!.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-                            runCatching { pdfCopy(vm, ref, ctx.getString(R.string.suffix_signed)) { input, out -> PdfTools.stampImage(input, password, page, rect, png, out) } }
+                            runCatching {
+                                pdfCopy(vm, ref, ctx.getString(R.string.suffix_signed)) { input, out ->
+                                    // Every place chosen (one per page, initials on each sheet…) in the same signed copy.
+                                    var bytes = input.readBytes()
+                                    placements.forEachIndexed { k, (page, rect) ->
+                                        if (k == placements.lastIndex) PdfTools.stampImage(bytes.inputStream(), password, page, rect, png, out)
+                                        else bytes = ByteArrayOutputStream().also { PdfTools.stampImage(bytes.inputStream(), password, page, rect, png, it) }.toByteArray()
+                                    }
+                                }
+                            }
                                 .onSuccess { result = it; vm.library.recordOpened(it.uri, it.name, it.mime); step = 2 }
                                 .onFailure { vm.say(friendlyError(ctx, it)) }
                             busy = false
@@ -153,12 +165,14 @@ fun SignScreen(vm: AppViewModel, ref: DocRef, guided: Boolean) {
 }
 
 @Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun DrawStep(dir: File, onDone: (Bitmap) -> Unit) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     var current by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var color by remember { mutableStateOf(Color(0xFF0B1F5C)) }
     var saved by remember { mutableStateOf(dir.listFiles()?.filter { it.extension == "png" }?.sortedByDescending { it.lastModified() }.orEmpty()) }
     var size by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
+    var remember by remember { mutableStateOf(true) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Text(stringResource(R.string.sign_draw_instruction), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.sign_visual_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -167,10 +181,10 @@ private fun DrawStep(dir: File, onDone: (Bitmap) -> Unit) {
             Text(stringResource(R.string.saved_signatures), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(saved, key = { it.name }) { f ->
-                    val bmp = remember(f) { BitmapFactory.decodeFile(f.path) }
+                    val bmp = remember(f) { BitmapFactory.decodeFile(f.path) } ?: return@items
                     Surface(shape = RoundedCornerShape(12.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Image(bmp.asImageBitmap(), stringResource(R.string.saved_signature), Modifier.width(140.dp).height(70.dp).clickable { onDone(bmp) }.padding(6.dp))
+                            Image(bmp.asImageBitmap(), stringResource(R.string.saved_signature), Modifier.width(140.dp).height(70.dp).clickable { f.setLastModified(System.currentTimeMillis()); onDone(bmp) }.padding(6.dp))
                             IconButton(onClick = { f.delete(); saved = saved - f }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
                         }
                     }
@@ -182,18 +196,30 @@ private fun DrawStep(dir: File, onDone: (Bitmap) -> Unit) {
         val padHeight = (LocalConfiguration.current.screenHeightDp * 0.38f).coerceIn(140f, 240f).dp
         Box(Modifier.fillMaxWidth().height(padHeight).clipToBounds().background(Color.White, RoundedCornerShape(12.dp)).border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))) {
             Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { current = listOf(it) },
-                    onDrag = { c, _ -> c.consume(); current = current + c.position },
-                    onDragEnd = { strokes.add(current); current = emptyList() },
-                )
+                // The line starts exactly where the finger lands (no lost first millimetres), and a tap leaves a dot (the i, the full stop).
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    current = listOf(down.position)
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        c.historical.forEach { h -> current = current + h.position }
+                        current = current + c.position
+                        c.consume()
+                    }
+                    strokes.add(current); current = emptyList()
+                }
             }) {
                 size = this.size
+                val w = inkWidth(this.size.width)
                 clipRect {
-                (strokes + listOf(current)).forEach { pts ->
-                    if (pts.size > 1) drawPath(Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }, color, style = Stroke(6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-                drawLine(Color(0x33000000), Offset(24f, this.size.height * 0.75f), Offset(this.size.width - 24f, this.size.height * 0.75f), 2f)
+                    (strokes + listOf(current)).forEach { pts ->
+                        if (pts.size == 1) drawCircle(color, w / 2, pts[0])
+                        else if (pts.size > 1) drawPath(smoothPath(pts) { Path() }, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                    drawLine(Color(0x33000000), Offset(24f, this.size.height * 0.75f), Offset(this.size.width - 24f, this.size.height * 0.75f), 2f)
                 }
             }
         }
@@ -202,12 +228,23 @@ private fun DrawStep(dir: File, onDone: (Bitmap) -> Unit) {
             Spacer(Modifier.size(8.dp))
             FilterChip(color == Color.Black, { color = Color.Black }, { Text(stringResource(R.string.ink_black)) })
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { strokes.clear() }) { Text(stringResource(R.string.clear_drawing)) }
+            TextButton(onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }, enabled = strokes.isNotEmpty()) { Text(stringResource(R.string.undo)) }
+            TextButton(onClick = { strokes.clear() }, enabled = strokes.isNotEmpty()) { Text(stringResource(R.string.clear_drawing)) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { remember = !remember }) {
+            androidx.compose.material3.Checkbox(remember, { remember = it })
+            Text(stringResource(R.string.remember_signature), style = MaterialTheme.typography.bodyLarge)
         }
         Button(onClick = {
             val bmp = toBitmap(strokes, size, color)
             if (bmp != null) {
-                File(dir, "firma-${System.currentTimeMillis()}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                if (remember) {
+                    // Named after its content: the same signature is never stored twice; only the last few are kept.
+                    val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                    val hash = java.security.MessageDigest.getInstance("SHA-1").digest(bytes).take(8).joinToString("") { "%02x".format(it) }
+                    File(dir, "firma-$hash.png").writeBytes(bytes)
+                    dir.listFiles()?.filter { it.extension == "png" }?.sortedByDescending { it.lastModified() }?.drop(MAX_SAVED_SIGNATURES)?.forEach { it.delete() }
+                }
                 onDone(bmp)
             }
         }, enabled = strokes.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.use_this_signature)) }
@@ -215,35 +252,64 @@ private fun DrawStep(dir: File, onDone: (Bitmap) -> Unit) {
     }
 }
 
+private const val MAX_SAVED_SIGNATURES = 6
+
+/** Ink about as thick as a pen on paper, whatever the size of the screen. */
+private fun inkWidth(padWidth: Float) = (padWidth / 140f).coerceIn(4f, 12f)
+
+/** A smooth line through the points (curves between midpoints) instead of a chain of straight segments. */
+private fun <P> smoothPath(pts: List<Offset>, make: () -> P): P where P : Any {
+    val p = make()
+    fun move(x: Float, y: Float) = when (p) { is Path -> p.moveTo(x, y); is android.graphics.Path -> p.moveTo(x, y); else -> Unit }
+    fun quad(x1: Float, y1: Float, x2: Float, y2: Float) = when (p) { is Path -> p.quadraticTo(x1, y1, x2, y2); is android.graphics.Path -> p.quadTo(x1, y1, x2, y2); else -> Unit }
+    fun line(x: Float, y: Float) = when (p) { is Path -> p.lineTo(x, y); is android.graphics.Path -> p.lineTo(x, y); else -> Unit }
+    move(pts[0].x, pts[0].y)
+    for (k in 1 until pts.size - 1) {
+        val a = pts[k]; val b = pts[k + 1]
+        quad(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2)
+    }
+    line(pts.last().x, pts.last().y)
+    return p
+}
+
 /** Transparent PNG cropped to the drawn strokes. */
 private fun toBitmap(strokes: List<List<Offset>>, size: androidx.compose.ui.geometry.Size, color: Color): Bitmap? {
     val pts = strokes.flatten()
     if (pts.isEmpty() || size.width <= 0) return null
-    val pad = 8f
+    val ink = inkWidth(size.width)
+    val pad = ink + 4f
     val minX = (pts.minOf { it.x } - pad).coerceAtLeast(0f); val minY = (pts.minOf { it.y } - pad).coerceAtLeast(0f)
     val maxX = (pts.maxOf { it.x } + pad).coerceAtMost(size.width); val maxY = (pts.maxOf { it.y } + pad).coerceAtMost(size.height)
     val w = (maxX - minX).roundToInt().coerceAtLeast(2); val h = (maxY - minY).roundToInt().coerceAtLeast(2)
     val scale = 2f // render at 2x for print quality
     val bmp = Bitmap.createBitmap((w * scale).toInt(), (h * scale).toInt(), Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(bmp)
+    val argb = android.graphics.Color.argb(255, (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt())
     val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        style = android.graphics.Paint.Style.STROKE; strokeWidth = 6f * scale; strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
-        this.color = android.graphics.Color.argb(255, (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt())
+        style = android.graphics.Paint.Style.STROKE; strokeWidth = ink * scale; strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+        this.color = argb
     }
+    val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = argb }
     strokes.forEach { s ->
-        if (s.size < 2) return@forEach
-        val path = android.graphics.Path().apply { moveTo((s[0].x - minX) * scale, (s[0].y - minY) * scale); s.drop(1).forEach { lineTo((it.x - minX) * scale, (it.y - minY) * scale) } }
-        c.drawPath(path, p)
+        val moved = s.map { Offset((it.x - minX) * scale, (it.y - minY) * scale) }
+        if (moved.size == 1) c.drawCircle(moved[0].x, moved[0].y, ink * scale / 2, dot)
+        else if (moved.size > 1) c.drawPath(smoothPath(moved) { android.graphics.Path() }, p)
     }
     return bmp
 }
 
 @Composable
-private fun PlaceStep(d: PdfDoc, sig: Bitmap, onPlace: (Int, PdfRect) -> Unit) {
+private fun PlaceStep(d: PdfDoc, sig: Bitmap, onPlace: (List<Pair<Int, PdfRect>>) -> Unit) {
     var page by remember { mutableIntStateOf(d.pageCount - 1) } // signatures usually go on the last page
     var pos by remember { mutableStateOf(Offset(0.55f, 0.78f)) } // fraction of page
     var widthFrac by remember { mutableFloatStateOf(0.32f) }
     val density = LocalDensity.current
+    // Places already chosen (page, centre, width), shown on the page; all are stamped together.
+    val placed = remember { mutableStateListOf<Triple<Int, Offset, Float>>() }
+    fun rectOf(p: Int, c: Offset, wf: Float): PdfRect {
+        val hFrac = wf * sig.height / sig.width / d.ratio(p)
+        return d.toPdfRect(p, c.x - wf / 2, c.y - hFrac / 2, c.x + wf / 2, c.y + hFrac / 2)
+    }
 
     val preview: @Composable (Modifier) -> Unit = { mod ->
         BoxWithConstraints(mod, contentAlignment = Alignment.Center) {
@@ -255,6 +321,11 @@ private fun PlaceStep(d: PdfDoc, sig: Bitmap, onPlace: (Int, PdfRect) -> Unit) {
                 var bmp by remember(page) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(page, wPx) { bmp = withContext(Dispatchers.IO) { d.render(page, wPx.toInt()) } }
                 bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, page + 1), Modifier.fillMaxSize()) }
+                placed.filter { it.first == page }.forEach { (_, c, wf) ->
+                    val pw = wPx * wf; val ph = pw * sig.height / sig.width
+                    Image(sig.asImageBitmap(), null, Modifier.offset { IntOffset((c.x * wPx - pw / 2).roundToInt(), (c.y * hPx - ph / 2).roundToInt()) }
+                        .size(with(density) { pw.toDp() }, with(density) { ph.toDp() }))
+                }
                 val sw = wPx * widthFrac; val sh = sw * sig.height / sig.width
                 Image(sig.asImageBitmap(), stringResource(R.string.your_signature),
                     Modifier.offset { IntOffset((pos.x * wPx - sw / 2).roundToInt(), (pos.y * hPx - sh / 2).roundToInt()) }
@@ -274,12 +345,21 @@ private fun PlaceStep(d: PdfDoc, sig: Bitmap, onPlace: (Int, PdfRect) -> Unit) {
             IconButton(onClick = { if (page < d.pageCount - 1) page++ }, enabled = page < d.pageCount - 1) { Icon(Icons.AutoMirrored.Outlined.NavigateNext, stringResource(R.string.next_page)) }
         }
         Text(stringResource(R.string.signature_size), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-        Slider(widthFrac, { widthFrac = it }, valueRange = 0.12f..0.7f)
+        Slider(widthFrac, { widthFrac = it }, valueRange = 0.08f..0.7f)
+        if (placed.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(pluralStringResource(R.plurals.signatures_placed, placed.size, placed.size), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { placed.removeAt(placed.lastIndex) }) { Text(stringResource(R.string.undo)) }
+        }
         Button(onClick = {
-            val ratio = d.ratio(page)
-            val hFrac = widthFrac * sig.height / sig.width / ratio
-            onPlace(page, d.toPdfRect(page, pos.x - widthFrac / 2, pos.y - hFrac / 2, pos.x + widthFrac / 2, pos.y + hFrac / 2))
-        }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.put_signature_here)) }
+            onPlace(placed.map { (p, c, wf) -> p to rectOf(p, c, wf) } + (page to rectOf(page, pos, widthFrac)))
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Text(stringResource(if (placed.isEmpty()) R.string.put_signature_here else R.string.put_here_and_save))
+        }
+        // Contracts often want a signature or initials on every page: place this one and keep going.
+        OutlinedButton(onClick = {
+            placed.add(Triple(page, pos, widthFrac))
+            if (page < d.pageCount - 1) page++ else if (page > 0) page--
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 8.dp)) { Text(stringResource(R.string.place_and_add_another)) }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth > maxHeight) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -153,20 +153,20 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | ✅ | B | Unir con un PDF cifrado: bucle sin salida. Ahora pide la contraseña de ese archivo, por su nombre, y lo une. Test `mergeWithPasswords`. |
 | ✅ | B | Comprimir podía agrandar el archivo y emborronar logotipos. Ahora los logotipos y dibujos se dejan intactos, y si no se gana espacio no se crea copia y se explica. Test `compressKeepsLogos`; probado en el S21. |
 | ✅ | B | El guardado en la misma copia se decidía por el nombre y podía sobrescribir un archivo ajeno. Ahora la copia lleva una marca interna de Matita y solo se edita en el sitio si la tiene. Test `copyTags`. |
-| | A | Cancelar no cancela; sin progreso en trabajos largos. |
-| | A | Abrir un PDF grande es lento: se analiza entero varias veces. |
-| | A | Tras el primer guardado se vuelve a la página 1. |
-| | A | Sin ir a página, barra rápida, miniaturas, índice ni recordar la última página. |
-| | A | Sin pantalla completa al tocar; en horizontal la página queda pequeña. |
-| | A | Sin doble toque para ampliar. |
-| | A | Sin seleccionar y copiar texto; los enlaces no responden. |
-| | A | Búsqueda pobre (sin ▲▼, sin marcar, sin ignorar acentos). |
-| | A | Texto añadido fijo (12 pt, negro, sin mover ni editar). |
-| | A | Firma y texto salen girados en páginas rotadas. |
+| ✅ | A | Cancelar no cancelaba. Ahora para entre páginas y borra lo que el trabajo ya había escrito (archivos y carpeta nueva; nunca el original); se ve «Página i de n» o «N imágenes encontradas…». |
+| ✅ | A | Abrir un PDF grande era lento. Se lee una sola vez para geometría, marcas, enlaces e índice; el texto de cada página se carga solo cuando hace falta. |
+| ✅ | A | Tras guardar se volvía a la página 1. La copia se abre en la misma página. |
+| ✅ | A | Ir a página, barra de desplazamiento rápido, miniaturas, índice del documento y última página recordada por archivo. Probado en el S21. |
+| ✅ | A | Un toque oculta las barras (lectura a pantalla completa); en horizontal la página ocupa todo el ancho. |
+| ✅ | A | Doble toque amplía en ese punto; otro doble toque vuelve a la página entera. |
+| ✅ | A | Mantener pulsado y arrastrar selecciona texto (copiar, resaltar, compartir). Los enlaces web piden confirmación y los internos llevan a su página. Probado en el S21. |
+| ✅ | A | Búsqueda con ▲▼, contador, coincidencias marcadas e independiente de mayúsculas y acentos («cancion» encuentra «canción»). |
+| ✅ | A | Texto añadido: tamaño y color a elegir; queda como borrador sobre la página, se arrastra a su sitio y se puede editar antes de escribirlo. En el PDF cae exactamente donde se vio. Probado en el S21. |
+| ✅ | A | Firma y texto salen derechos en páginas giradas. |
 | | A | Sin lápiz, subrayado, tachado ni lista de comentarios; el texto de las notas no se lee. |
-| | A | Formularios con nombres internos e incompletos. |
-| | A | Herramientas: «a imágenes» cifrado da error genérico, «Extraer imágenes» en memoria, exportar pierde anotaciones, Organizar inútil en documentos largos, sin rangos de páginas, Firmar limitado, «Proteger» no protege los permisos. |
-| | M | Trazo de firma, firmas duplicadas, cierre y render que se pisan, resaltar antes de cargar el texto, borradores perdidos si Android cierra la app, leer en voz alta desde la página 1, contraseña pedida en cada herramienta, imprimir en el hilo principal. |
+| ✅ | A | Formularios: cada campo con su etiqueta legible; listas, casillas y botones de opción. |
+| ✅ | A | Herramientas: un PDF cifrado pide la contraseña (y la del visor ya no se vuelve a pedir); «Extraer imágenes» escribe cada imagen al disco según la encuentra y no crea carpetas vacías; «a imágenes» incluye resaltados y notas; Organizar acepta rangos («1-3, 7, 298-»), seleccionar todo/nada, y gira, elimina o **mueve a una posición** lo seleccionado de una vez; Firmar admite varias firmas (una por página) en la misma copia; «Proteger» aplica los permisos con contraseña de propietario. Test `PageRangeTest`; probado en el S21 con 300 páginas en vertical y horizontal. |
+| ✅ | M | Firma: el trazo empieza donde cae el dedo, los puntos cuentan, líneas suavizadas, «Deshacer» y grosor según la pantalla; no se guardan firmas repetidas (máx. 6, «Recordar esta firma» opcional). Cerrar el documento ya no choca con una página dibujándose. Resaltar antes de cargar el texto espera al texto. Los resaltados sin guardar sobreviven a que Android cierre la app (se recuperan al reabrir el PDF; «No guardar» los borra). Leer en voz alta empieza en la página actual. Imprimir copia el archivo fuera del hilo principal. Probado en el S21. |
 | | D | Textos y pulido varios (ver informe). |
 
 ## 5 · Escáner y OCR

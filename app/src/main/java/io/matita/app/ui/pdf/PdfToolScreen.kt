@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +55,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.ensureActive
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -120,7 +123,9 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
     var info by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
-    var password by remember { mutableStateOf<String?>(null) }
+    // The password typed in the viewer comes along: it is not asked again for every tool.
+    var password by remember { mutableStateOf(screen.password) }
+    var progress by remember { mutableStateOf<String?>(null) }
     var askPassword by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val multi = kind == PdfToolKind.MERGE || kind == PdfToolKind.IMAGES_TO_PDF
@@ -146,20 +151,31 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
      */
     fun run(onWrongPassword: (() -> Unit)? = null, block: suspend () -> List<DocRef>) {
         job = scope.launch {
-            busy = true
+            busy = true; progress = null
+            val started = System.currentTimeMillis() - 1000
             try {
                 results = withContext(Dispatchers.IO) { block() }
-                results.forEach { vm.library.recordOpened(it.uri, it.name, it.mime) }
+                results.filterNot { r -> r.uri.startsWith("lib:") && vm.library.resolve(r.uri.removePrefix("lib:")).isDirectory }.forEach { vm.library.recordOpened(it.uri, it.name, it.mime) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancelled: whatever the job had already written is removed, nothing half-done is left behind.
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    runCatching {
+                        vm.library.allFiles().filter { e -> e.modified >= started && screen.refs.none { r -> r.uri == "lib:${e.path}" } }.forEach { vm.library.deleteNow(it.path) }
+                        vm.library.folders().filter { it.isNotEmpty() && vm.library.resolve(it).let { f -> f.lastModified() >= started && f.list()?.isEmpty() == true } }
+                            .forEach { vm.library.deleteNow(it) }
+                    }
+                }
+                throw e
+            } catch (e: NeedsPasswordException) {
+                askPassword = { run(onWrongPassword, block) }
             } catch (e: WrongPasswordException) {
                 if (onWrongPassword != null) onWrongPassword() else askPassword = { run(onWrongPassword, block) }
             } catch (e: io.matita.pdf.PasswordNeededException) {
                 mergeWrong = inputs.getOrNull(e.index)?.uri in mergePasswords
                 askMerge = e.index to { run(onWrongPassword, block) }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
             } catch (t: Throwable) {
-                vm.say(friendlyError(ctx, t))
-            } finally { busy = false }
+                vm.say(if (t is OutOfMemoryError) ctx.getString(R.string.err_too_big) else friendlyError(ctx, t))
+            } finally { busy = false; progress = null }
         }
     }
 
@@ -312,19 +328,32 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                             if (kind == PdfToolKind.PDF_TO_IMAGES) {
                                 PdfDoc.open(vm.io, src, password).use { d ->
                                     for (i in 0 until d.pageCount) {
-                                        val bmp = d.render(i, 1240) // ~150 dpi on A4
+                                        kotlin.coroutines.coroutineContext.ensureActive() // «Cancelar» stops between pages
+                                        progress = ctx.getString(R.string.page_x_of_y, i + 1, d.pageCount)
+                                        // Highlights and notes are part of the picture, as the reader saw them.
+                                        val bmp = d.renderWithMarks(i, 1240) // ~150 dpi on A4
                                         vm.library.createFile(folder, "$base ${i + 1}.jpg") { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                                        bmp.recycle()
                                         count++
                                     }
                                 }
                             } else {
-                                val bitmaps = mutableListOf<Pair<Int, Bitmap>>()
-                                PdfTools.extractImages(vm.io.open(src), password) { page, _, b -> bitmaps += page to b }
-                                bitmaps.forEachIndexed { i, (page, b) -> vm.library.createFile(folder, "$base p${page + 1}-${i + 1}.png") { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; b.recycle(); count++ }
+                                // Each picture goes straight to a file: a PDF full of photos never fills the memory.
+                                val dir = vm.library.resolve(folder)
+                                PdfTools.extractImages(vm.io.open(src), password) { page, _, b ->
+                                    count++
+                                    progress = ctx.resources.getQuantityString(R.plurals.images_found, count, count)
+                                    val f = java.io.File(dir, vm.library.uniqueName(folder, "$base p${page + 1}-$count.png"))
+                                    io.matita.core.files.LibraryRepository.writeAtomically(f) { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                                    b.recycle()
+                                }
+                                vm.library.notifyChanged()
                             }
                             info = ctx.getString(R.string.images_saved, count, folder)
-                            if (count == 0) emptyList<DocRef>().also { withContext(Dispatchers.Main) { vm.say(ctx.getString(R.string.no_images_found)) } }
-                            else listOf(DocRef("lib:$folder", folder))
+                            if (count == 0) emptyList<DocRef>().also {
+                                vm.library.deleteNow(folder)
+                                withContext(Dispatchers.Main) { vm.say(ctx.getString(R.string.no_images_found)) }
+                            } else listOf(DocRef("lib:$folder", folder))
                         }
                     }) { Text(stringResource(R.string.start)) }
                 }
@@ -349,7 +378,7 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
     askPassword?.let { retry ->
         PasswordDialog(wrong = password != null, onOk = { password = it; askPassword = null; retry() }, onCancel = { askPassword = null })
     }
-    if (busy) BusyOverlay(stringResource(R.string.working), onCancel = { job?.cancel(); busy = false })
+    if (busy) BusyOverlay(progress ?: stringResource(R.string.working), onCancel = { job?.cancel(); busy = false })
 }
 
 @Composable
@@ -400,7 +429,61 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
     }
     val d = doc ?: return
     Column {
-        Text(stringResource(R.string.organize_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+        val conf = androidx.compose.ui.platform.LocalConfiguration.current
+        val wide = conf.screenWidthDp > conf.screenHeightDp && conf.screenWidthDp >= 600
+        // Short landscape screen: the hint gives its line to the pages.
+        if (!wide) Text(stringResource(R.string.organize_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+        // Long documents: choose pages by number instead of tapping each one.
+        var rangeText by remember { mutableStateOf("") }
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        fun applyRange() {
+            val wanted = parseRanges(rangeText, pages.size)
+            for (k in pages.indices) pages[k] = pages[k].copy(selected = pages[k].source in wanted)
+        }
+        // One line when there is room (landscape), wrapping on a narrow phone: the pages keep the space.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth()) {
+            OutlinedTextField(rangeText, { rangeText = it }, Modifier.widthIn(min = 220.dp, max = 420.dp).weight(1f), singleLine = true,
+                label = { Text(stringResource(R.string.pages_range)) }, placeholder = { Text("1-3, 7") },
+                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { applyRange(); keyboard?.hide() }))
+            TextButton(modifier = Modifier.align(Alignment.CenterVertically), onClick = { applyRange(); focus.clearFocus() }, enabled = rangeText.isNotBlank()) { Text(stringResource(R.string.select)) }
+            TextButton(modifier = Modifier.align(Alignment.CenterVertically), onClick = { for (k in pages.indices) pages[k] = pages[k].copy(selected = true) }) { Text(stringResource(R.string.select_all)) }
+            TextButton(modifier = Modifier.align(Alignment.CenterVertically), onClick = { for (k in pages.indices) pages[k] = pages[k].copy(selected = false) }) { Text(stringResource(R.string.select_none)) }
+        }
+        // What is selected can be turned, removed or moved in one go (page 300 to the front: one step, not 299 taps).
+        val chosen = pages.count { it.selected }
+        var moveTo by remember { mutableStateOf<String?>(null) }
+        if (chosen > 0) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Text(androidx.compose.ui.res.pluralStringResource(R.plurals.pages_selected, chosen, chosen), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
+            TextButton(onClick = { for (k in pages.indices) if (pages[k].selected) pages[k] = pages[k].copy(rotation = (pages[k].rotation + 90) % 360) }) { Text(stringResource(R.string.rotate)) }
+            TextButton(onClick = {
+                val allGone = pages.filter { it.selected }.all { it.deleted }
+                for (k in pages.indices) if (pages[k].selected) pages[k] = pages[k].copy(deleted = !allGone)
+            }) { Text(stringResource(R.string.delete)) }
+            TextButton(onClick = { moveTo = "" }) { Text(stringResource(R.string.move_to)) }
+        }
+        moveTo?.let { typed ->
+            androidx.compose.material3.AlertDialog(onDismissRequest = { moveTo = null },
+                title = { Text(stringResource(R.string.move_to)) },
+                text = {
+                    OutlinedTextField(typed, { moveTo = it.filter(Char::isDigit) }, singleLine = true, label = { Text(stringResource(R.string.move_before_page, pages.size + 1)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                },
+                confirmButton = {
+                    TextButton(enabled = typed.toIntOrNull()?.let { it in 1..pages.size + 1 } == true, onClick = {
+                        val target = typed.toInt() - 1
+                        val moving = pages.filter { it.selected }
+                        // Position counted among the pages that stay where they are.
+                        val before = pages.take(target).count { !it.selected }
+                        val rest = pages.filterNot { it.selected }
+                        pages.clear(); pages.addAll(rest.take(before) + moving + rest.drop(before))
+                        moveTo = null
+                    }) { Text(stringResource(R.string.move)) }
+                },
+                dismissButton = { TextButton(onClick = { moveTo = null }) { Text(stringResource(R.string.cancel)) } })
+        }
         LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(pages, key = { i, p -> "${p.source}-$i" }) { i, p ->
                 var bmp by remember(p.source) { mutableStateOf<Bitmap?>(null) }
@@ -414,12 +497,12 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
                         }
                         Text(stringResource(R.string.page_n, p.source + 1), style = MaterialTheme.typography.labelMedium)
                         Row {
-                            IconButton(onClick = { if (i > 0) { val x = pages.removeAt(i); pages.add(i - 1, x) } }, Modifier.size(36.dp)) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.move_up)) }
-                            IconButton(onClick = { pages[i] = p.copy(rotation = (p.rotation + 90) % 360) }, Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Outlined.RotateRight, stringResource(R.string.rotate)) }
-                            IconButton(onClick = { pages[i] = p.copy(deleted = !p.deleted) }, Modifier.size(36.dp)) {
+                            IconButton(onClick = { if (i > 0) { val x = pages.removeAt(i); pages.add(i - 1, x) } }, Modifier.weight(1f).heightIn(min = 40.dp)) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.move_up)) }
+                            IconButton(onClick = { pages[i] = p.copy(rotation = (p.rotation + 90) % 360) }, Modifier.weight(1f).heightIn(min = 40.dp)) { Icon(Icons.AutoMirrored.Outlined.RotateRight, stringResource(R.string.rotate)) }
+                            IconButton(onClick = { pages[i] = p.copy(deleted = !p.deleted) }, Modifier.weight(1f).heightIn(min = 40.dp)) {
                                 Icon(if (p.deleted) Icons.Outlined.RestoreFromTrash else Icons.Outlined.Delete, stringResource(if (p.deleted) R.string.restore else R.string.delete))
                             }
-                            IconButton(onClick = { if (i < pages.size - 1) { val x = pages.removeAt(i); pages.add(i + 1, x) } }, Modifier.size(36.dp)) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.move_down)) }
+                            IconButton(onClick = { if (i < pages.size - 1) { val x = pages.removeAt(i); pages.add(i + 1, x) } }, Modifier.weight(1f).heightIn(min = 40.dp)) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.move_down)) }
                         }
                     }
                 }
@@ -427,16 +510,21 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
         }
         val kept = pages.filter { !it.deleted }
         val selected = pages.filter { it.selected && !it.deleted }
-        Button(enabled = kept.isNotEmpty(), onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, false) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 8.dp)) {
+        @Composable fun saveButton(m: Modifier) = Button(enabled = kept.isNotEmpty(), onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, false) }, modifier = m.heightIn(min = 56.dp)) {
             Text(stringResource(R.string.save_copy))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = selected.isNotEmpty(), onClick = { onSave(selected.map { PagePlan(it.source, it.rotation) }, false) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
-                Text(androidx.compose.ui.res.pluralStringResource(R.plurals.extract_selected, selected.size, selected.size))
-            }
-            OutlinedButton(enabled = kept.size > 1, onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, true) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
-                Text(stringResource(R.string.split_pages))
-            }
+        @Composable fun extractButton(m: Modifier) = OutlinedButton(enabled = selected.isNotEmpty(), onClick = { onSave(selected.map { PagePlan(it.source, it.rotation) }, false) }, modifier = m.heightIn(min = 52.dp)) {
+            Text(androidx.compose.ui.res.pluralStringResource(R.plurals.extract_selected, selected.size, selected.size))
+        }
+        @Composable fun splitButton(m: Modifier) = OutlinedButton(enabled = kept.size > 1, onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, true) }, modifier = m.heightIn(min = 52.dp)) {
+            Text(stringResource(R.string.split_pages))
+        }
+        if (wide) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Landscape: one row of buttons, the pages keep the height.
+            extractButton(Modifier.weight(1f)); splitButton(Modifier.weight(1f)); saveButton(Modifier.weight(1f))
+        } else {
+            saveButton(Modifier.fillMaxWidth().padding(top = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { extractButton(Modifier.weight(1f)); splitButton(Modifier.weight(1f)) }
         }
     }
 }
@@ -549,3 +637,13 @@ private suspend fun convertToPdf(ctx: Context, vm: AppViewModel, src: DocRef): D
     }
     DocRef(e.uri, e.name, DocFormat.PDF.mime)
 }
+
+
+/** "1-3, 7, 10-" → pages 0, 1, 2, 6, 9… (1-based as people count them, open ranges allowed). */
+internal fun parseRanges(text: String, count: Int): Set<Int> = text.replace(Regex("""\s*[-–]\s*"""), "-").split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() && it != "-" }.flatMap { part ->
+    val m = Regex("^(\\d*)\\s*-\\s*(\\d*)$").find(part)
+    if (m != null) {
+        val a = m.groupValues[1].toIntOrNull() ?: 1; val b = m.groupValues[2].toIntOrNull() ?: count
+        (a.coerceAtLeast(1)..b.coerceAtMost(count)).map { it - 1 }
+    } else listOfNotNull(part.toIntOrNull()?.takeIf { it in 1..count }?.minus(1))
+}.toSet()

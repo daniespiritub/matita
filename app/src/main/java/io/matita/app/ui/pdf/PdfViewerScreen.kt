@@ -86,6 +86,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Close
@@ -130,6 +132,45 @@ private enum class Mode { READ, HIGHLIGHT, COMMENT, TEXT }
 /** A highlight made but not saved yet: one rectangle per line, in PDF user space. */
 private class Draft(val page: Int, val rects: List<PdfRect>, val rgb: Int, val style: io.matita.pdf.MarkStyle = io.matita.pdf.MarkStyle.HIGHLIGHT)
 
+/** Text being placed: shown over the page, dragged into place, edited, and only then written into the PDF. */
+private data class TextDraft(val page: Int, val u: Float, val v: Float, val text: String, val sizePt: Float, val rgb: Int)
+
+/** Unsaved marks of a PDF in a small private file, one line per mark: page rgb style x y w h… */
+private object DraftStore {
+    fun file(ctx: android.content.Context, uri: String): java.io.File {
+        val name = java.security.MessageDigest.getInstance("SHA-1").digest(uri.toByteArray()).joinToString("") { "%02x".format(it) }
+        return java.io.File(java.io.File(ctx.filesDir, "pdf-drafts").apply { mkdirs() }, name)
+    }
+    fun write(f: java.io.File, list: List<Draft>) {
+        if (list.isEmpty()) { f.delete(); return }
+        f.writeText(list.joinToString("\n") { d -> (listOf(d.page, d.rgb, d.style.ordinal) + d.rects.flatMap { listOf(it.x, it.y, it.w, it.h) }).joinToString(" ") })
+    }
+    fun read(f: java.io.File): List<Draft> = runCatching {
+        if (!f.exists()) emptyList() else f.readLines().filter { it.isNotBlank() }.map { line ->
+            val p = line.split(' ')
+            val n = p.drop(3).map { it.toFloat() }
+            Draft(p[0].toInt(), (n.indices step 4).map { k -> PdfRect(n[k], n[k + 1], n[k + 2], n[k + 3]) }, p[1].toInt(), io.matita.pdf.MarkStyle.entries[p[2].toInt()])
+        }
+    }.getOrDefault(emptyList())
+}
+
+/** Drafts as plain arrays (what a saved state can hold): [page, rgb, style] + the rectangles' numbers. */
+private val DraftsSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateList<Draft>, ArrayList<Any>>(
+    save = { list -> ArrayList<Any>().apply { list.forEach { d -> add(intArrayOf(d.page, d.rgb, d.style.ordinal)); add(d.rects.flatMap { listOf(it.x, it.y, it.w, it.h) }.toFloatArray()) } } },
+    restore = { saved ->
+        mutableStateListOf<Draft>().apply {
+            saved.chunked(2).forEach { (meta, nums) ->
+                val m = meta as IntArray; val f = nums as FloatArray
+                add(Draft(m[0], (f.indices step 4).map { k -> PdfRect(f[k], f[k + 1], f[k + 2], f[k + 3]) }, m[1], io.matita.pdf.MarkStyle.entries[m[2]]))
+            }
+        }
+    },
+)
+private val ErasedSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateList<Pair<Int, Int>>, IntArray>(
+    save = { list -> list.flatMap { listOf(it.first, it.second) }.toIntArray() },
+    restore = { a -> mutableStateListOf<Pair<Int, Int>>().apply { for (k in a.indices step 2) add(a[k] to a[k + 1]) } },
+)
+
 /** Text selected while reading (press and hold, then drag). */
 private class TextSel(val page: Int, val rects: List<PdfRect>, val text: String)
 
@@ -169,16 +210,27 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     var busy by remember { mutableStateOf<String?>(null) }
     var mode by remember { mutableStateOf(Mode.READ) }
     var pending by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) } // page, u, v for comment/text
+    var placing by remember { mutableStateOf<TextDraft?>(null) }
     var menu by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var forms by remember { mutableStateOf<List<FormField>?>(null) }
     // Highlights made, and saved highlights erased, not saved yet: applied together with «Guardar».
-    val drafts = remember { mutableStateListOf<Draft>() }
+    // Kept in the saved state: if Android closes Matita in the background, the unsaved marks come back.
+    val drafts = rememberSaveable(saver = DraftsSaver) { mutableStateListOf<Draft>() }
     var marker by rememberSaveable { mutableIntStateOf(MARKERS[0].first) }
-    val erased = remember { mutableStateListOf<Pair<Int, Int>>() } // (page, annotation index)
+    val erased = rememberSaveable(saver = ErasedSaver) { mutableStateListOf<Pair<Int, Int>>() } // (page, annotation index)
     val history = remember { mutableStateListOf<Step>() }
     val dirty = drafts.isNotEmpty() || erased.isNotEmpty()
-    fun clearEdits() { drafts.clear(); erased.clear(); history.clear() }
+    val draftFile = remember(ref.uri) { DraftStore.file(ctx, ref.uri) }
+    fun clearEdits() { drafts.clear(); erased.clear(); history.clear(); draftFile.delete() }
+    // Also on disk, per document: marks survive Android closing the app (the screen itself is not reopened then).
+    LaunchedEffect(ref.uri) {
+        if (drafts.isEmpty()) {
+            val back = withContext(Dispatchers.IO) { DraftStore.read(draftFile) }
+            if (back.isNotEmpty()) { back.forEach { drafts.add(it); history.add(Step.Added(it)) }; mode = Mode.HIGHLIGHT; vm.say(ctx.getString(R.string.pdf_marks_restored)) }
+        }
+    }
+    LaunchedEffect(drafts.toList()) { withContext(Dispatchers.IO) { DraftStore.write(draftFile, drafts.toList()) } }
     fun undo() {
         when (val s = history.removeLastOrNull() ?: return) {
             is Step.Added -> drafts.remove(s.draft)
@@ -299,7 +351,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                             @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; leaveHighlight(action) })
                             item(if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                                 if (tts.speaking) tts.stop() else scope.launch {
-                                    val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password) }.getOrDefault("") }
+                                    val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password, page until (doc?.pageCount ?: (page + 1))) }.getOrDefault("") }
                                     if (t.isBlank()) vm.say(ctx.getString(R.string.no_text_layer)) else tts.speak(t)
                                 }
                             }
@@ -313,11 +365,11 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                                     if (forms!!.isEmpty()) { forms = null; vm.say(ctx.getString(R.string.no_form)) }
                                 }
                             }
-                            item(R.string.tool_organize) { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref))) }
-                            item(R.string.tool_extract_text) { vm.go(Screen.PdfTool(PdfToolKind.EXTRACT_TEXT, listOf(ref))) }
-                            item(R.string.tool_protect) { vm.go(Screen.PdfTool(PdfToolKind.PROTECT, listOf(ref))) }
-                            item(R.string.tool_compress) { vm.go(Screen.PdfTool(PdfToolKind.COMPRESS, listOf(ref))) }
-                            item(R.string.tool_pdf_to_images) { vm.go(Screen.PdfTool(PdfToolKind.PDF_TO_IMAGES, listOf(ref))) }
+                            item(R.string.tool_organize) { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref), password)) }
+                            item(R.string.tool_extract_text) { vm.go(Screen.PdfTool(PdfToolKind.EXTRACT_TEXT, listOf(ref), password)) }
+                            item(R.string.tool_protect) { vm.go(Screen.PdfTool(PdfToolKind.PROTECT, listOf(ref), password)) }
+                            item(R.string.tool_compress) { vm.go(Screen.PdfTool(PdfToolKind.COMPRESS, listOf(ref), password)) }
+                            item(R.string.tool_pdf_to_images) { vm.go(Screen.PdfTool(PdfToolKind.PDF_TO_IMAGES, listOf(ref), password)) }
                             item(R.string.print) { doc?.plainFile?.let { Printing.printFile(ctx, it, ref.name) } ?: Printing.printPdf(ctx, ref, vm.io) }
                             item(R.string.share) { ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(ref)), ctx.getString(R.string.share_with))) }
                         }
@@ -326,6 +378,23 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
             )
         },
         bottomBar = {
+            placing?.let { tp ->
+                // Added text waits here: drag it on the page, change it, or write it in.
+                Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.text_drag_hint), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { placing = null }) { Text(stringResource(R.string.cancel)) }
+                        TextButton(onClick = { pending = Triple(tp.page, tp.u, tp.v) }) { Text(stringResource(R.string.edit)) }
+                        Button(onClick = {
+                            val d = doc ?: return@Button
+                            val (x, y) = d.toPdf(tp.page, tp.u, tp.v)
+                            placing = null
+                            apply(R.string.suffix_edited) { input, out -> PdfTools.addText(input, password, tp.page, x, y, tp.text, tp.sizePt, tp.rgb, out) }
+                        }) { Text(stringResource(R.string.done)) }
+                    }
+                }
+                return@Scaffold
+            }
             textSel?.let { sel ->
                 // Selected text: copy it, mark it, or send it.
                 Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
@@ -358,10 +427,10 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                         forms = withContext(Dispatchers.IO) { runCatching { PdfTools.formFields(vm.io.open(ref), password) }.getOrDefault(emptyList()) }
                         if (forms!!.isEmpty()) { forms = null; vm.say(ctx.getString(R.string.no_form)) }
                     } }
-                    if (!simple) t(Icons.Outlined.ViewQuilt, R.string.pages) { leaveHighlight { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref))) } }
+                    if (!simple) t(Icons.Outlined.ViewQuilt, R.string.pages) { leaveHighlight { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref), password)) } }
                     t(Icons.AutoMirrored.Outlined.VolumeUp, if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                         if (tts.speaking) tts.stop() else scope.launch {
-                            val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password) }.getOrDefault("") }
+                            val t = withContext(Dispatchers.IO) { runCatching { PdfTools.extractText(vm.io.open(ref), password, page until (doc?.pageCount ?: (page + 1))) }.getOrDefault("") }
                             if (t.isBlank()) vm.say(ctx.getString(R.string.no_text_layer)) else tts.speak(t)
                         }
                     }
@@ -509,6 +578,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                                         scope.launch { list.scrollToItem(i, (v * pageH - list.layoutInfo.viewportSize.height / 2f).roundToInt().coerceAtLeast(0)) }
                                     }
                                 },
+                                placing = placing, onMovePlacing = { du, dv -> placing = placing?.let { it.copy(u = (it.u + du).coerceIn(0f, 0.98f), v = (it.v + dv).coerceIn(0.02f, 1f)) } },
                                 onSelection = { rects, text -> textSel = if (rects.isEmpty() || text.isBlank()) null else TextSel(i, rects, text) },
                                 onHighlight = { rects -> if (mode == Mode.HIGHLIGHT && rects.isNotEmpty()) Draft(i, rects, marker, markStyle).let { drafts.add(it); history.add(Step.Added(it)) } })
                             Spacer(Modifier.size(with(density) { 8.toDp() }))
@@ -522,16 +592,17 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     }
 
     pending?.let { (pageIndex, u, v) ->
-        var text by remember { mutableStateOf("") }
-        var sizePt by remember { mutableFloatStateOf(12f) }
-        var ink by remember { mutableIntStateOf(0x000000) }
+        val editing = placing?.takeIf { mode == Mode.TEXT || it.page == pageIndex }
+        var text by remember { mutableStateOf(editing?.text ?: "") }
+        var sizePt by remember { mutableFloatStateOf(editing?.sizePt ?: 12f) }
+        var ink by remember { mutableIntStateOf(editing?.rgb ?: 0x000000) }
         AlertDialog(
             onDismissRequest = { pending = null },
-            title = { Text(stringResource(if (mode == Mode.COMMENT) R.string.comment else R.string.add_text)) },
+            title = { Text(stringResource(if (mode == Mode.COMMENT && editing == null) R.string.comment else R.string.add_text)) },
             text = {
                 Column {
                     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp))
-                    if (mode == Mode.TEXT) {
+                    if (mode == Mode.TEXT || editing != null) {
                         // Size and colour of the added text, like a pen on paper.
                         Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                             for (pt in listOf(10f, 12f, 16f, 22f, 30f)) androidx.compose.material3.FilterChip(sizePt == pt, { sizePt = pt }, { Text(pt.toInt().toString()) }, modifier = Modifier.padding(end = 6.dp))
@@ -551,11 +622,11 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                 Button(enabled = text.isNotBlank(), onClick = {
                     val d = doc ?: return@Button
                     val (x, y) = d.toPdf(pageIndex, u, v)
-                    val isComment = mode == Mode.COMMENT
+                    val isComment = mode == Mode.COMMENT && editing == null
                     val alias = vm.profile.value.alias.ifBlank { null }
                     pending = null; mode = Mode.READ
                     if (isComment) apply(R.string.suffix_annotated) { input, out -> PdfTools.addComment(input, password, pageIndex, x, y, text, alias, out) }
-                    else { val pt = sizePt; val c = ink; apply(R.string.suffix_edited) { input, out -> PdfTools.addText(input, password, pageIndex, x, y, text, pt, c, out) } }
+                    else placing = TextDraft(pageIndex, u, v, text, sizePt, ink)
                 }) { Text(stringResource(R.string.apply)) }
             },
             dismissButton = { TextButton(onClick = { pending = null }) { Text(stringResource(R.string.cancel)) } },
@@ -658,6 +729,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
 private fun PdfPage(
     d: PdfDoc, i: Int, widthPx: Int, mode: Mode, saved: List<io.matita.pdf.PdfMark>, drafts: List<Triple<List<PdfRect>, Int, io.matita.pdf.MarkStyle>>, marker: Int,
     selected: List<PdfRect>?, search: SearchState?,
+    placing: TextDraft? = null, onMovePlacing: (Float, Float) -> Unit = { _, _ -> },
     onTap: (Float, Float) -> Unit, onDoubleTap: (Float, Float) -> Unit, onSelection: (List<PdfRect>, String) -> Unit, onHighlight: (List<PdfRect>) -> Unit,
 ) {
     // Keep showing the previous picture while a sharper one is rendered after zooming.
@@ -718,8 +790,11 @@ private fun PdfPage(
                         selecting = false; dragStart = null; dragNow = null
                         if (a != null && b != null) {
                             val w = size.width.toFloat(); val h = size.height.toFloat()
-                            val rects = d.textSelection(i, a.x / w, a.y / h, b.x / w, b.y / h).orEmpty()
-                            onSelection(rects, d.selectedText(i, a.x / w, a.y / h, b.x / w, b.y / h).orEmpty())
+                            scope.launch {
+                                withContext(Dispatchers.IO) { d.loadText(i) }; textReady = true
+                                val rects = d.textSelection(i, a.x / w, a.y / h, b.x / w, b.y / h).orEmpty()
+                                onSelection(rects, d.selectedText(i, a.x / w, a.y / h, b.x / w, b.y / h).orEmpty())
+                            }
                         }
                     }
                     else -> {}
@@ -751,15 +826,39 @@ private fun PdfPage(
                 dragStart = null; dragNow = null
                 if (ended && a != null && b != null) {
                     val w = size.width.toFloat(); val h = size.height.toFloat()
-                    val rects = d.textSelection(i, a.x / w, a.y / h, b.x / w, b.y / h)
-                        ?: listOf(d.toPdfRect(i, a.x / w, a.y / h, b.x / w, b.y / h))
-                    onHighlight(rects)
+                    // A stroke made before the page's text arrived still snaps to the words: wait for the text.
+                    scope.launch {
+                        withContext(Dispatchers.IO) { d.loadText(i) }; textReady = true
+                        val rects = d.textSelection(i, a.x / w, a.y / h, b.x / w, b.y / h)
+                            ?: listOf(d.toPdfRect(i, a.x / w, a.y / h, b.x / w, b.y / h))
+                        onHighlight(rects)
+                    }
                 }
             }
         },
     ) {
         bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.fillMaxSize()) }
             ?: CircularProgressIndicator(Modifier.align(Alignment.Center))
+        placing?.takeIf { it.page == i }?.let { tp ->
+            // Same size as it will have on paper: points → pixels of this page as displayed.
+            val g = d.geometry.getOrNull(i)
+            val pageWidthPt = g?.let { if (((it.rotation % 360) + 360) % 360 % 180 == 0) it.w else it.h } ?: 595f
+            val pxPerPt = boxSize.width / pageWidthPt
+            val fontPx = tp.sizePt * pxPerPt
+            val density = LocalDensity.current
+            val pad = with(density) { 4.dp.toPx() }
+            Text(tp.text, color = Color(0xFF000000.toInt() or tp.rgb),
+                fontSize = with(density) { fontPx.toSp() }, lineHeight = with(density) { (fontPx * 1.2f).toSp() },
+                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                modifier = Modifier
+                    // The tap point is where the first line sits (its baseline), as in the saved PDF.
+                    .offset { IntOffset((tp.u * boxSize.width - pad).roundToInt(), (tp.v * boxSize.height - fontPx * 0.93f - pad).roundToInt()) }
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+                    .padding(4.dp)
+                    .pointerInput(boxSize) {
+                        detectDragGestures { c, amount -> c.consume(); onMovePlacing(amount.x / boxSize.width, amount.y / boxSize.height) }
+                    })
+        }
         // Saved marks and the ones not saved yet: a marker over the text, or a line under / through it.
         if (saved.isNotEmpty() || drafts.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
             fun mark(r: PdfRect, color: Color, style: io.matita.pdf.MarkStyle) {

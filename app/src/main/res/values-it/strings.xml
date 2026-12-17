@@ -780,4 +780,25 @@
     <string name="mark_strike">Barra</string>
     <string name="color_black">Nero</string>
     <string name="color_red">Rosso</string>
+    <string name="pages_range">Pagine (es. 1-3, 7)</string>
+    <string name="select_none">Deseleziona</string>
+    <plurals name="images_found">
+        <item quantity="one">%1$d immagine trovata…</item>
+        <item quantity="other">%1$d immagini trovate…</item>
+    </plurals>
+    <string name="pdf_marks_restored">Abbiamo recuperato i segni non salvati. Tocca «Salva» per tenerli.</string>
+    <string name="remember_signature">Ricorda questa firma per la prossima volta</string>
+    <string name="put_here_and_save">Mettila anche qui e salva</string>
+    <string name="place_and_add_another">Mettila qui e aggiungine un’altra</string>
+    <plurals name="signatures_placed">
+        <item quantity="one">%1$d firma posizionata</item>
+        <item quantity="other">%1$d firme posizionate</item>
+    </plurals>
+    <string name="text_drag_hint">Trascina il testo dove va</string>
+    <string name="move">Sposta</string>
+    <string name="move_before_page">Prima della pagina (1–%1$d)</string>
+    <plurals name="pages_selected">
+        <item quantity="one">%1$d pagina selezionata</item>
+        <item quantity="other">%1$d pagine selezionate</item>
+    </plurals>
 </resources>

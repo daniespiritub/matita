@@ -781,4 +781,25 @@
     <string name="mark_strike">Strike through</string>
     <string name="color_black">Black</string>
     <string name="color_red">Red</string>
+    <string name="pages_range">Pages (e.g. 1-3, 7)</string>
+    <string name="select_none">Select none</string>
+    <plurals name="images_found">
+        <item quantity="one">%1$d image found…</item>
+        <item quantity="other">%1$d images found…</item>
+    </plurals>
+    <string name="pdf_marks_restored">Your unsaved marks are back. Tap Save to keep them.</string>
+    <string name="remember_signature">Remember this signature for next time</string>
+    <string name="put_here_and_save">Put it here too and save</string>
+    <string name="place_and_add_another">Put it here and add another</string>
+    <plurals name="signatures_placed">
+        <item quantity="one">%1$d signature placed</item>
+        <item quantity="other">%1$d signatures placed</item>
+    </plurals>
+    <string name="text_drag_hint">Drag the text into place</string>
+    <string name="move">Move</string>
+    <string name="move_before_page">Before page (1–%1$d)</string>
+    <plurals name="pages_selected">
+        <item quantity="one">%1$d page selected</item>
+        <item quantity="other">%1$d pages selected</item>
+    </plurals>
 </resources>

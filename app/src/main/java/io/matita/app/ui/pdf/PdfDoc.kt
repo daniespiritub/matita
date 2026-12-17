@@ -51,10 +51,14 @@ class PdfDoc private constructor(
     /** Displayed size ratio (height / width) of a page, rotation applied. */
     fun ratio(i: Int): Float = geometry.getOrNull(i)?.let { g -> if (g.rotation % 180 == 0) g.h / g.w else g.w / g.h } ?: 1.414f
 
+    /** Set once the document is closed: a page still being drawn for a screen that just left must not touch it. */
+    @Volatile private var closed = false
+
     @Synchronized
     fun render(i: Int, widthPx: Int): Bitmap {
         val key = "$i/$widthPx"
         cache.get(key)?.let { if (!it.isRecycled) return it }
+        if (closed) throw kotlinx.coroutines.CancellationException("document closed")
         renderer.openPage(i).use { p ->
             // Never more than ~8 megapixels per page (32 MB): sharp enough at full zoom on a phone,
             // small enough that several pages fit in memory on modest devices.
@@ -72,6 +76,27 @@ class PdfDoc private constructor(
             cache.put(key, bmp)
             return bmp
         }
+    }
+
+    /** A new picture of a page with its highlights painted in, as the reader sees it (for export). */
+    fun renderWithMarks(i: Int, widthPx: Int): Bitmap {
+        val base = render(i, widthPx)
+        val out = base.copy(Bitmap.Config.ARGB_8888, true)
+        val c = android.graphics.Canvas(out)
+        val p = android.graphics.Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY) }
+        for (m in highlights(i)) {
+            p.color = 0xFF000000.toInt() or m.rgb
+            for (r in m.rects) {
+                val f = displayBox(i, r)
+                val rect = android.graphics.RectF(f.left * out.width, f.top * out.height, f.right * out.width, f.bottom * out.height)
+                when (m.style) {
+                    io.matita.pdf.MarkStyle.HIGHLIGHT -> c.drawRect(rect, p)
+                    io.matita.pdf.MarkStyle.UNDERLINE -> c.drawRect(rect.left, rect.bottom - rect.height() * 0.1f, rect.right, rect.bottom, p)
+                    io.matita.pdf.MarkStyle.STRIKE -> c.drawRect(rect.left, rect.centerY() - rect.height() * 0.05f, rect.right, rect.centerY() + rect.height() * 0.05f, p)
+                }
+            }
+        }
+        return out
     }
 
     /** Maps a point given as fractions (0–1) of the displayed page to PDF user space. */
@@ -257,7 +282,10 @@ class PdfDoc private constructor(
         }
     }
 
+    @Synchronized
     override fun close() {
+        if (closed) return
+        closed = true
         runCatching { renderer.close() }
         runCatching { pfd.close() }
         tempPlain?.delete()

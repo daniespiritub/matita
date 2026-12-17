@@ -31,12 +31,25 @@ object Printing {
                 cb.onLayoutFinished(PrintDocumentInfo.Builder(name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), true)
             }
             override fun onWrite(pages: Array<out PageRange>, dest: ParcelFileDescriptor, cancel: CancellationSignal, cb: WriteResultCallback) {
-                try {
-                    open().use { input -> FileOutputStream(dest.fileDescriptor).use { input.copyTo(it) } }
-                    cb.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-                } catch (e: Exception) {
-                    cb.onWriteFailed(e.message)
-                }
+                // Reading a big document (or one from the cloud) must not freeze the screen: copy on a worker thread.
+                val main = android.os.Handler(android.os.Looper.getMainLooper())
+                Thread {
+                    try {
+                        open().use { input ->
+                            FileOutputStream(dest.fileDescriptor).use { out ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    if (cancel.isCanceled) { main.post { cb.onWriteCancelled() }; return@Thread }
+                                    val n = input.read(buf); if (n < 0) break
+                                    out.write(buf, 0, n)
+                                }
+                            }
+                        }
+                        main.post { cb.onWriteFinished(arrayOf(PageRange.ALL_PAGES)) }
+                    } catch (e: Exception) {
+                        main.post { cb.onWriteFailed(e.message) }
+                    }
+                }.start()
             }
         }, null)
     }
