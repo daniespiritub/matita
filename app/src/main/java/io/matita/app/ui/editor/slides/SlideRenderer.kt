@@ -48,6 +48,9 @@ object SlideRenderer {
      * Decoded pictures, keyed by their content and the size they are drawn at, never by
      * shape number (numbers repeat across slides and documents) and bounded by memory.
      */
+    /** Screen density: marks drawn for editing (not the slide itself) keep their size on any phone. */
+    private val DENSITY = android.content.res.Resources.getSystem().displayMetrics.density
+
     private val images = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -92,13 +95,17 @@ object SlideRenderer {
             if (s.id == resizeId && resizeBox != null) r = RectF(resizeBox)
             drawShape(c, s, sx, sy, dark, editing, hint, r)
             if (editing && s.id == selected) {
+                // Sizes in dp (the same on every screen); a light edge under a dark line shows on any background.
+                val d = DENSITY
                 val p = Paint(Paint.ANTI_ALIAS_FLAG)
-                p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = 0xFF14403B.toInt()
+                p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f * d; p.color = Color.WHITE
+                c.drawRect(r, p)
+                p.strokeWidth = 1.75f * d; p.color = 0xFF14403B.toInt()
                 c.drawRect(r, p)
                 // Corner handles: drag them to change the size.
                 for ((x, y) in listOf(r.left to r.top, r.right to r.top, r.left to r.bottom, r.right to r.bottom)) {
-                    p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(x, y, 16f, p)
-                    p.style = Paint.Style.STROKE; p.color = 0xFF14403B.toInt(); p.strokeWidth = 4f; c.drawCircle(x, y, 16f, p)
+                    p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(x, y, 7f * d, p)
+                    p.style = Paint.Style.STROKE; p.color = 0xFF14403B.toInt(); p.strokeWidth = 1.75f * d; c.drawCircle(x, y, 7f * d, p)
                 }
             }
         }
@@ -125,8 +132,8 @@ object SlideRenderer {
             s.table != null -> drawTable(c, s, r, sx, sy, dark)
             s.objectKind != null -> {
                 // A chart or diagram we cannot draw: a visible, labelled box (it stays in the file as it is).
-                p.style = Paint.Style.FILL; p.color = 0x1A607080; c.drawRoundRect(r, 12f, 12f, p)
-                p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = 0x66607080; p.pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f); c.drawRoundRect(r, 12f, 12f, p)
+                p.style = Paint.Style.FILL; p.color = 0x1A607080; c.drawRoundRect(r, 4 * DENSITY, 4 * DENSITY, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = DENSITY; p.color = 0x66607080; p.pathEffect = DashPathEffect(floatArrayOf(4 * DENSITY, 3 * DENSITY), 0f); c.drawRoundRect(r, 4 * DENSITY, 4 * DENSITY, p)
                 val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF505A66.toInt(); textSize = (minOf(r.width(), r.height()) / 8).coerceIn(12f, 40f); textAlign = Paint.Align.CENTER }
                 c.drawText(when (s.objectKind) { "chart" -> chartLabel; "diagram" -> diagramLabel; else -> objectLabel }, r.centerX(), r.centerY() + tp.textSize / 3, tp)
             }
@@ -195,7 +202,7 @@ object SlideRenderer {
         val cols = rows.maxOf { it.size }.coerceAtLeast(1)
         val widths = s.colWidths?.takeIf { it.size == cols }?.map { it * sx } ?: List(cols) { r.width() / cols }
         val heights0 = s.rowHeights?.takeIf { it.size == rows.size }?.map { it * sy } ?: List(rows.size) { r.height() / rows.size }
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = if (dark) 0x99FFFFFF.toInt() else 0x99404040.toInt() }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.75f * DENSITY; color = if (dark) 0x99FFFFFF.toInt() else 0x99404040.toInt() }
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) Color.WHITE else 0xFF1B1D1B.toInt(); textSize = (14 * EMU_PER_PT * sx).coerceAtLeast(6f) }
         var y = r.top
         rows.forEachIndexed { ri, row ->
@@ -222,10 +229,12 @@ object SlideRenderer {
         val empty = s.paragraphs.all { it.isBlank() }
         if (empty && s.kind == ShapeKind.TEXT) {
             if (editing && !s.decor) {
-                val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = 0x66000000; pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f) }
+                // Light marks on a dark slide, dark ones on a light slide; the hint never runs out of its box.
+                val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = DENSITY; color = if (darkBg) 0x99FFFFFF.toInt() else 0x66000000; pathEffect = DashPathEffect(floatArrayOf(4 * DENSITY, 3 * DENSITY), 0f) }
                 c.drawRect(r, dp)
-                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt(); textSize = (r.height() / 4).coerceIn(14f, 36f) }
-                c.drawText(hint, r.left + 12, r.centerY() + tp.textSize / 3, tp)
+                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (darkBg) 0xBBFFFFFF.toInt() else 0x99000000.toInt(); textSize = (r.height() / 4).coerceIn(14f, 36f) }
+                val shown = android.text.TextUtils.ellipsize(hint, tp, (r.width() - 24).coerceAtLeast(0f), android.text.TextUtils.TruncateAt.END)
+                c.drawText(shown, 0, shown.length, r.left + 12, r.centerY() + tp.textSize / 3, tp)
             }
             return
         }

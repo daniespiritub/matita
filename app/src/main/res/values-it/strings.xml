@@ -902,4 +902,10 @@
     <string name="no_text_layer_viewer">Questo PDF non ha testo, solo immagini delle pagine. Per cercarlo o ascoltarlo, riconosci il suo testo in Strumenti › Estrai testo.</string>
     <string name="open_folder">Apri la cartella</string>
     <string name="name_empty">Scrivi un nome</string>
+    <string name="slide_x_of_y">Diapositiva %1$d di %2$d</string>
+    <string name="move_shape_left">Sposta a sinistra</string>
+    <string name="move_shape_right">Sposta a destra</string>
+    <string name="move_shape_up">Sposta in alto</string>
+    <string name="move_shape_down">Sposta in basso</string>
+    <string name="state_selected">Selezionata</string>
 </resources>

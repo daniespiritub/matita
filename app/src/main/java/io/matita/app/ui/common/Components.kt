@@ -380,3 +380,20 @@ fun SharedImagesDialog(count: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit)
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
+
+/**
+ * Whether an accessibility service is on (TalkBack, Voice Access, Switch Access…), updated live.
+ * Screens drawn by hand use it to add one item per element, with actions instead of dragging.
+ */
+@Composable
+fun rememberAccessibilityOn(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val am = remember { ctx.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager }
+    var on by remember { mutableStateOf(am.isEnabled) }
+    androidx.compose.runtime.DisposableEffect(am) {
+        val l = android.view.accessibility.AccessibilityManager.AccessibilityStateChangeListener { on = it }
+        am.addAccessibilityStateChangeListener(l)
+        onDispose { am.removeAccessibilityStateChangeListener(l) }
+    }
+    return on
+}

@@ -330,6 +330,9 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
     }
 
     /** Hidden slides stay in the file but are skipped when presenting. */
+    /** Whether a slide is skipped when presenting, without reading the whole slide. */
+    fun isHidden(index: Int): Boolean = ppt.slides.getOrNull(index)?.xmlObject?.let { it.isSetShow && !it.show } ?: false
+
     fun setHidden(slide: Int, hidden: Boolean) {
         val x = ppt.slides[slide].xmlObject
         if (hidden) x.show = false else if (x.isSetShow) x.unsetShow()

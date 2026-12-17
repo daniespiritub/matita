@@ -5,6 +5,8 @@ plugins {
 }
 
 android {
+    // POI keeps whole documents in memory: big test files (BigDeckGenerator) need room.
+    testOptions { unitTests.all { it.maxHeapSize = "2g" } }
     namespace = "io.matita.engine"
     compileSdk = 36
     defaultConfig {

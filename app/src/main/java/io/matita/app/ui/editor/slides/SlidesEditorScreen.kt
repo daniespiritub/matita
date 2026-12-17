@@ -118,6 +118,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -448,12 +452,16 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
         onDismiss = { askRevert = false })
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },
-        title = { Text(stringResource(R.string.unsaved_title)) }, text = { Text(stringResource(if (original.canRestore) R.string.unsaved_body_autosaved else R.string.unsaved_body)) },
-        confirmButton = { Button(onClick = { confirmLeave = false; scope.launch { if (save(false)) vm.back() } }) { Text(stringResource(R.string.save)) } },
-        dismissButton = { Row {
-            TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.cancel)) }
-            TextButton(onClick = { confirmLeave = false; Recovery.clear(ctx, initialRef.uri, "pptx"); scope.launch { if (original.canRestore) original.restore(ref); vm.back() } }) { Text(stringResource(R.string.discard_changes)) }
-        } },
+        title = { Text(stringResource(R.string.unsaved_title)) },
+        text = { Text(stringResource(if (original.canRestore) R.string.unsaved_body_autosaved else R.string.unsaved_body)) },
+        // One under the other: with large text three buttons in a row do not fit.
+        confirmButton = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                Button(onClick = { confirmLeave = false; scope.launch { if (save(false)) vm.back() } }) { Text(stringResource(R.string.save)) }
+                TextButton(onClick = { confirmLeave = false; Recovery.clear(ctx, initialRef.uri, "pptx"); scope.launch { if (original.canRestore) original.restore(ref); vm.back() } }) { Text(stringResource(R.string.discard_changes)) }
+                TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        },
     )
 }
 
@@ -493,9 +501,11 @@ private fun SlideArea(
         BoxWithConstraints(Modifier.width(fitW).aspectRatio(sw / sh.toFloat()).graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }) {
             val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
             val sx = wPx / sw.toFloat(); val sy = hPx / sh.toFloat()
+            val a11y = io.matita.app.ui.common.rememberAccessibilityOn()
+            val slideLabel = stringResource(R.string.slide_x_of_y, current + 1, s.slideCount)
             Canvas(
                 Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    .semantics { contentDescription = view.shapes.flatMap { it.paragraphs }.joinToString(". ") }
+                    .semantics { contentDescription = if (a11y) slideLabel else view.shapes.flatMap { it.paragraphs }.joinToString(". ") }
                     .pointerInput(view, selected, editText) {
                         detectTapGestures(
                             onTap = { o ->
@@ -559,6 +569,43 @@ private fun SlideArea(
             ) {
                 SlideRenderer.draw(drawContext.canvas.nativeCanvas, view, sw, sh, size.width.toInt(), size.height.toInt(), selected, editing = true, hint = hint,
                     key = key, dragId = selected, dragDx = drag.x, dragDy = drag.y, resizeId = if (resize != null) selected else null, resizeBox = resize)
+            }
+            // TalkBack: each element is its own item ("Title: Hello, selected") with actions that
+            // replace dragging (move a little, bigger, smaller, edit its text).
+            if (a11y && editText == null) {
+                val dens = LocalDensity.current
+                val lblPicture = stringResource(R.string.add_image); val lblShape = stringResource(R.string.add_shape)
+                val lblTable = stringResource(R.string.insert_table); val lblChart = stringResource(R.string.chart_box)
+                val aLeft = stringResource(R.string.move_shape_left); val aRight = stringResource(R.string.move_shape_right)
+                val aUp = stringResource(R.string.move_shape_up); val aDown = stringResource(R.string.move_shape_down)
+                val aBig = stringResource(R.string.larger); val aSmall = stringResource(R.string.smaller); val aEdit = stringResource(R.string.edit_text)
+                val aSelect = stringResource(R.string.select); val aSelected = stringResource(R.string.state_selected)
+                view.shapes.forEach { shp ->
+                    val b = shp.box ?: return@forEach
+                    val text = shp.paragraphs.joinToString(" ").trim()
+                    val kind = when { shp.kind == ShapeKind.PICTURE -> lblPicture; shp.table != null -> lblTable; shp.objectKind != null -> lblChart; text.isNotEmpty() -> null; else -> lblShape }
+                    val texty = shp.kind == ShapeKind.TEXT || shp.kind == ShapeKind.SHAPE
+                    fun moved(dx: Long, dy: Long) = onMove(shp.id, b.copy(x = (b.x + dx).coerceIn(0, sw - b.w.coerceAtMost(sw)), y = (b.y + dy).coerceIn(0, sh - b.h.coerceAtMost(sh))))
+                    fun scaled(k: Double) { val w = (b.w * k).toLong(); val h = (b.h * k).toLong(); onMove(shp.id, b.copy(x = b.x - (w - b.w) / 2, y = b.y - (h - b.h) / 2, w = w, h = h)) }
+                    val stepX = sw / 50; val stepY = sh / 50
+                    Box(Modifier
+                        .offset { androidx.compose.ui.unit.IntOffset((b.x * sx).toInt(), (b.y * sy).toInt()) }
+                        .size(with(dens) { (b.w * sx).coerceAtLeast(1f).toDp() }, with(dens) { (b.h * sy).coerceAtLeast(1f).toDp() })
+                        .semantics {
+                            contentDescription = listOfNotNull(kind, text.takeIf { it.isNotEmpty() }).joinToString(": ")
+                            if (shp.id == selected) stateDescription = aSelected
+                            onClick(aSelect) { onSelect(shp.id); true }
+                            customActions = buildList {
+                                if (texty) add(androidx.compose.ui.semantics.CustomAccessibilityAction(aEdit) { onEdit(shp.id, shp.paragraphs.joinToString("\n")); true })
+                                add(androidx.compose.ui.semantics.CustomAccessibilityAction(aLeft) { moved(-stepX, 0); true })
+                                add(androidx.compose.ui.semantics.CustomAccessibilityAction(aRight) { moved(stepX, 0); true })
+                                add(androidx.compose.ui.semantics.CustomAccessibilityAction(aUp) { moved(0, -stepY); true })
+                                add(androidx.compose.ui.semantics.CustomAccessibilityAction(aDown) { moved(0, stepY); true })
+                                add(androidx.compose.ui.semantics.CustomAccessibilityAction(aBig) { scaled(1.1); true })
+                                add(androidx.compose.ui.semantics.CustomAccessibilityAction(aSmall) { scaled(1 / 1.1); true })
+                            }
+                        })
+                }
             }
             editText?.let { (id, text) -> view.shapes.firstOrNull { it.id == id }?.let { shp -> InPlaceText(shp, text, sx, sy, onText, onEditEnd, setDone) } }
         }
@@ -630,6 +677,10 @@ private fun TextFormatBar(look: io.matita.engine.slides.ParaLook?, onStyle: (Flo
  */
 @Composable
 private fun Thumbnails(s: SlidesSession, version: Int, current: Int, key: String, vertical: Boolean, onAction: (String, Int) -> Unit, onPick: (Int) -> Unit) {
+    // Slides already read stay at hand (the last few dozen): scrolling back and forth through a long
+    // presentation does not read them from the file again. Any change starts afresh.
+    val read = remember(s, version) { android.util.LruCache<Int, io.matita.engine.slides.SlideView>(48) }
+    val ctx0 = androidx.compose.ui.platform.LocalContext.current
     val (sw, sh) = s.size
     val n = s.slageCountSafe()
     var menuFor by remember { mutableStateOf<Int?>(null) }
@@ -639,13 +690,18 @@ private fun Thumbnails(s: SlidesSession, version: Int, current: Int, key: String
     val thumbW = if (vertical) 120.dp else 96.dp
     val stepPx = with(density) { (if (vertical) thumbW / (sw / sh.toFloat()) + 26.dp else thumbW + 8.dp).toPx() }
     val item: @Composable (Int) -> Unit = { i ->
-        val v = remember(i, version) { runCatching { s.slide(i) }.getOrNull() }
+        val v = remember(i, version) { read.get(i) ?: runCatching { s.slide(i) }.getOrNull()?.also { read.put(i, it) } }
         Box {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier
                 .graphicsLayer {
                     if (dragging == i) { if (vertical) translationY = dragOff else translationX = dragOff; scaleX = 1.06f; scaleY = 1.06f; shadowElevation = 12f }
                 }
                 // Inside the click: a long press (with or without a drag) is handled here first.
+                // TalkBack: "Slide 3 of 12, selected" (the number alone said little).
+                .semantics(mergeDescendants = true) {
+                    contentDescription = ctx0.getString(R.string.slide_x_of_y, i + 1, n) + if (v?.hidden == true) ", " + ctx0.getString(R.string.hidden) else ""
+                    if (i == current) stateDescription = ctx0.getString(R.string.state_selected)
+                }
                 .clickable(onClickLabel = stringResource(R.string.open_slide, i + 1)) { onPick(i) }
                 .pointerInput(i, n) {
                     detectDragGesturesAfterLongPress(
@@ -713,7 +769,7 @@ private class SlideCanvasView(context: android.content.Context, val s: SlidesSes
  */
 @Composable
 private fun Presenter(s: SlidesSession, key: String, start: Int, onExit: () -> Unit) {
-    val order = remember { (0 until s.slideCount).filter { runCatching { !s.slide(it).hidden }.getOrDefault(true) }.ifEmpty { (0 until s.slideCount).toList() } }
+    val order = remember { (0 until s.slideCount).filter { !s.isHidden(it) }.ifEmpty { (0 until s.slideCount).toList() } }
     var pos by remember { mutableIntStateOf(order.indexOfFirst { it >= start }.coerceAtLeast(0)) }
     var ended by remember { mutableStateOf(false) }
     var black by remember { mutableStateOf(false) }
@@ -744,6 +800,13 @@ private fun Presenter(s: SlidesSession, key: String, start: Int, onExit: () -> U
         val dv = LocalView.current
         LaunchedEffect(Unit) {
             (dv.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+                // Over the camera cut-out too, or the editor shows through a strip at the top.
+                if (android.os.Build.VERSION.SDK_INT >= 28) w.attributes = w.attributes.apply {
+                    layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
                 androidx.core.view.WindowCompat.getInsetsController(w, dv).apply {
                     hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                     systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -768,7 +831,8 @@ private fun Presenter(s: SlidesSession, key: String, start: Int, onExit: () -> U
                 detectTapGestures { o -> if (black) black = false else if (o.x > size.width / 2) next() else prev() }
             }
             .pointerInput(Unit) {
-                detectDragGestures(onDragEnd = { if (dragX < -80) next() else if (dragX > 80) prev(); dragX = 0f }) { _, a -> dragX += a.x }
+                val swipe = 48.dp.toPx()
+                detectDragGestures(onDragEnd = { if (dragX < -swipe) next() else if (dragX > swipe) prev(); dragX = 0f }) { _, a -> dragX += a.x }
             },
             contentAlignment = Alignment.Center,
         ) {

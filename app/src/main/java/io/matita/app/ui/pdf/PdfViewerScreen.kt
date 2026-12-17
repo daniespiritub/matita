@@ -782,6 +782,7 @@ private fun PdfPage(
     var bmp by remember(i) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(d, i, widthPx) { withContext(Dispatchers.IO) { runCatching { d.render(i, widthPx) }.getOrNull() }?.let { bmp = it } }
     // With TalkBack on, the page is read with its text, not just its number.
+    // Only for a screen reader: reading every page's text costs time while scrolling.
     val a11y = LocalContext.current.let { c -> remember { (c.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled } }
     var spoken by remember(d, i) { mutableStateOf("") }
     if (a11y) LaunchedEffect(d, i) { spoken = withContext(Dispatchers.IO) { runCatching { d.loadText(i); d.selectedText(i, 0f, 0f, 1f, 1f).orEmpty() }.getOrDefault("") } }

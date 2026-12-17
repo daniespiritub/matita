@@ -903,4 +903,10 @@
     <string name="no_text_layer_viewer">This PDF has no text, only pictures of pages. To search it or hear it, recognise its text in Tools › Extract text.</string>
     <string name="open_folder">Open the folder</string>
     <string name="name_empty">Write a name</string>
+    <string name="slide_x_of_y">Slide %1$d of %2$d</string>
+    <string name="move_shape_left">Move left</string>
+    <string name="move_shape_right">Move right</string>
+    <string name="move_shape_up">Move up</string>
+    <string name="move_shape_down">Move down</string>
+    <string name="state_selected">Selected</string>
 </resources>
