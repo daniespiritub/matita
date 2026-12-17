@@ -575,10 +575,10 @@ val HIGHLIGHTS = listOf(0xFFFF00, 0x00FF00, 0x00FFFF, 0xFF00FF, 0xC0C0C0)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColorDialog(onPick: (Int?) -> Unit, onDismiss: () -> Unit, highlight: Boolean = false) {
+fun ColorDialog(onPick: (Int?) -> Unit, onDismiss: () -> Unit, highlight: Boolean = false, title: String? = null, noneLabel: String? = null) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (highlight) R.string.highlight else R.string.text_color)) },
+        title = { Text(title ?: stringResource(if (highlight) R.string.highlight else R.string.text_color)) },
         text = {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 (if (highlight) HIGHLIGHTS else PALETTE).forEach { c ->
@@ -587,7 +587,7 @@ fun ColorDialog(onPick: (Int?) -> Unit, onDismiss: () -> Unit, highlight: Boolea
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onPick(null) }) { Text(stringResource(if (highlight) R.string.no_highlight else R.string.automatic)) } },
+        confirmButton = { TextButton(onClick = { onPick(null) }) { Text(noneLabel ?: stringResource(if (highlight) R.string.no_highlight else R.string.automatic)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

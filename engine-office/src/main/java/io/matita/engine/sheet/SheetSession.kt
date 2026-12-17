@@ -39,7 +39,20 @@ data class CellView(
     val fill: Int? = null,
     val isNumber: Boolean = false,
     val isError: Boolean = false,
-)
+    /** 0xRRGGBB text colour from the file, or null (automatic). */
+    val textColor: Int? = null,
+    /** Borders drawn in the file: top, right, bottom, left. */
+    val borders: Int = 0,
+    /** The text wraps inside the cell instead of running over its neighbours. */
+    val wrap: Boolean = false,
+    /** Top-left cell of a merged block: how many columns and rows it covers (1 = not merged). */
+    val spanCols: Int = 1,
+    val spanRows: Int = 1,
+    /** Part of a merged block other than its top-left cell: drawn as part of that cell. */
+    val covered: Boolean = false,
+) {
+    companion object { const val TOP = 1; const val RIGHT = 2; const val BOTTOM = 4; const val LEFT = 8 }
+}
 
 enum class CellAlign { GENERAL, LEFT, CENTER, RIGHT }
 
@@ -88,20 +101,33 @@ class SheetSession private constructor(
     }
 
     fun cell(sheet: Int, row: Int, col: Int): CellView {
-        val c = workbook.getSheetAt(sheet).getRow(row)?.getCell(col) ?: return EMPTY
+        val merge = merges(sheet).firstOrNull { it.isInRange(row, col) }
+        val covered = merge != null && (merge.firstRow != row || merge.firstColumn != col)
+        val c = workbook.getSheetAt(sheet).getRow(row)?.getCell(col)
+            ?: return if (merge == null) EMPTY else CellView("", "", covered = covered,
+                spanCols = if (covered) 1 else merge.lastColumn - merge.firstColumn + 1, spanRows = if (covered) 1 else merge.lastRow - merge.firstRow + 1)
         val style = c.cellStyle
         val font = workbook.getFontAt(style.fontIndex)
         val input = editText(c)
         var isError = false
+        var resultType = c.cellType
         val display = try {
-            formatter.formatCellValue(c, evaluator)
+            formatter.formatCellValue(c, evaluator).also {
+                if (c.cellType == CellType.FORMULA) resultType = evaluator.evaluateFormulaCell(c)
+            }
         } catch (e: Exception) {
-            isError = true
-            "#ERROR"
+            // Functions the engine cannot calculate (newer Excel ones): show the value the file was saved with.
+            cached(c)?.also { resultType = c.cachedFormulaResultType } ?: run { isError = true; "#ERROR" }
         }
-        val resultType = if (c.cellType == CellType.FORMULA) runCatching { evaluator.evaluateFormulaCell(c) }.getOrNull() else c.cellType
         if (resultType == CellType.ERROR) isError = true
         return CellView(
+            textColor = fontColor(font),
+            borders = (if (style.borderTop != BorderStyle.NONE) CellView.TOP else 0) or (if (style.borderRight != BorderStyle.NONE) CellView.RIGHT else 0) or
+                (if (style.borderBottom != BorderStyle.NONE) CellView.BOTTOM else 0) or (if (style.borderLeft != BorderStyle.NONE) CellView.LEFT else 0),
+            wrap = style.wrapText,
+            spanCols = if (merge != null && !covered) merge.lastColumn - merge.firstColumn + 1 else 1,
+            spanRows = if (merge != null && !covered) merge.lastRow - merge.firstRow + 1 else 1,
+            covered = covered,
             display = display,
             input = input,
             bold = font.bold,
@@ -118,6 +144,31 @@ class SheetSession private constructor(
         )
     }
 
+    /** The result stored in the file for a formula, formatted as the cell shows it. */
+    private fun cached(c: Cell): String? = runCatching {
+        if (c.cellType != CellType.FORMULA) return null
+        when (c.cachedFormulaResultType) {
+            CellType.NUMERIC -> formatter.formatRawCellContents(c.numericCellValue, c.cellStyle.dataFormat.toInt(), c.cellStyle.dataFormatString)
+            CellType.STRING -> c.richStringCellValue.string
+            CellType.BOOLEAN -> if (c.booleanCellValue) "TRUE" else "FALSE"
+            else -> null
+        }
+    }.getOrNull()
+
+    private fun fontColor(font: org.apache.poi.ss.usermodel.Font): Int? = runCatching {
+        when (font) {
+            is org.apache.poi.xssf.usermodel.XSSFFont -> font.xssfColor?.rgb?.let { rgbInt(it) }
+            is org.apache.poi.hssf.usermodel.HSSFFont -> (workbook as? HSSFWorkbook)?.customPalette?.getColor(font.color)?.triplet
+                ?.let { t -> (t[0].toInt() shl 16) or (t[1].toInt() shl 8) or t[2].toInt() }
+            else -> null
+        }?.takeIf { it != 0x000000 }
+    }.getOrNull()
+
+    // Merged blocks change only with structure edits; reading them for every cell would be slow.
+    private val mergeCache = HashMap<Int, List<CellRangeAddress>>()
+    private fun merges(sheet: Int) = mergeCache.getOrPut(sheet) { workbook.getSheetAt(sheet).mergedRegions }
+    private fun structureChanged() { mergeCache.clear(); evaluator.clearAllCachedResultValues() }
+
     /**
      * Sets a cell from what the user typed, understood in their language (see [CellInput]):
      * numbers, percentages, money, dates and times keep their meaning and get a fitting format;
@@ -128,16 +179,69 @@ class SheetSession private constructor(
         val s = workbook.getSheetAt(sheet)
         val r = s.getRow(row) ?: s.createRow(row)
         val c = r.getCell(col) ?: r.createCell(col)
-        write(c, CellInput.parse(input, locale))
+        val p = CellInput.parse(input, locale)
+        write(c, p)
+        // Only what depends on this cell is recalculated (not the whole workbook on every entry).
+        if (p is Parsed.Formula) evaluator.clearAllCachedResultValues() else runCatching { evaluator.notifyUpdateCell(c) }.onFailure { evaluator.clearAllCachedResultValues() }
+    }
+
+    /** Empties the cells of [range], keeping their formatting (like the Delete key). */
+    fun clear(sheet: Int, range: CellRangeAddress) {
+        val s = workbook.getSheetAt(sheet)
+        for (r in range.firstRow..range.lastRow) for (c in range.firstColumn..range.lastColumn) s.getRow(r)?.getCell(c)?.setBlank()
         evaluator.clearAllCachedResultValues()
     }
+
+    /** What a cell holds, to copy it elsewhere: its formula moves with it, like Excel's copy and paste. */
+    fun copyText(sheet: Int, row: Int, col: Int): String = workbook.getSheetAt(sheet).getRow(row)?.getCell(col)?.let { editText(it) } ?: ""
+
+    /** Pastes [input] copied from ([fromRow], [fromCol]): relative references in a formula follow the move. */
+    fun paste(sheet: Int, row: Int, col: Int, input: String, fromRow: Int, fromCol: Int) {
+        if (input.startsWith("=") && input.length > 1) {
+            val engine = FormulaLocale.toEngine(input.substring(1), locale)
+            val moved = shiftFormula(engine, sheet, row - fromRow, col - fromCol)
+            setCell(sheet, row, col, "=" + FormulaLocale.fromEngine(moved, locale))
+        } else setCell(sheet, row, col, input)
+    }
+
+    fun insertColumn(sheet: Int, at: Int) {
+        val s = workbook.getSheetAt(sheet)
+        val last = (0..s.lastRowNum).maxOfOrNull { s.getRow(it)?.lastCellNum?.toInt() ?: 0 } ?: 0
+        if (at < last) s.shiftColumns(at, last - 1, 1)
+        structureChanged()
+    }
+
+    fun deleteColumn(sheet: Int, at: Int) {
+        val s = workbook.getSheetAt(sheet)
+        for (r in 0..s.lastRowNum) s.getRow(r)?.getCell(at)?.let { s.getRow(r).removeCell(it) }
+        val last = (0..s.lastRowNum).maxOfOrNull { s.getRow(it)?.lastCellNum?.toInt() ?: 0 } ?: 0
+        if (at + 1 < last) s.shiftColumns(at + 1, last - 1, -1)
+        structureChanged()
+    }
+
+    /** Column width in characters, as Excel measures it. */
+    fun setColumnWidth(sheet: Int, col: Int, chars: Int) = workbook.getSheetAt(sheet).setColumnWidth(col, (chars.coerceIn(2, 100) * 256))
+
+    /** Keeps the first row visible while scrolling (saved in the file, as Excel's "Freeze top row"). */
+    fun setTopRowFrozen(sheet: Int, frozen: Boolean) = workbook.getSheetAt(sheet).createFreezePane(0, if (frozen) 1 else 0)
+
+    fun isTopRowFrozen(sheet: Int): Boolean = runCatching {
+        workbook.getSheetAt(sheet).paneInformation?.let { it.isFreezePane && it.horizontalSplitTopRow.toInt() >= 1 } ?: false
+    }.getOrDefault(false)
+
+    /** The whole workbook in memory, for undo. */
+    fun snapshot(): ByteArray = java.io.ByteArrayOutputStream().also { workbook.write(it) }.toByteArray()
+
+    /** A session from a [snapshot], with this one's file type (CSV keeps its separator and encoding). */
+    fun fromSnapshot(bytes: ByteArray): SheetSession =
+        SheetSession(WorkbookFactory.create(java.io.ByteArrayInputStream(bytes)), isCsv, locale).also { it.csvSep = csvSep; it.csvBom = csvBom }
 
     private fun write(c: Cell, p: Parsed) {
         if (c.cellStyle.quotePrefixed && p !is Parsed.Text) setStyle(c, quote = false)
         when (p) {
             Parsed.Blank -> c.setBlank()
             is Parsed.Formula -> try {
-                c.cellFormula = p.text
+                c.cellFormula = FormulaLocale.toEngine(p.text, locale)
             } catch (e: FormulaParseException) {
                 throw SheetException("formula", e.message ?: "Invalid formula")
             }
@@ -157,7 +261,7 @@ class SheetSession private constructor(
 
     /** What the person sees when editing the cell; typing it back gives the same value. */
     private fun editText(c: Cell): String = when (c.cellType) {
-        CellType.FORMULA -> "=" + c.cellFormula
+        CellType.FORMULA -> "=" + FormulaLocale.fromEngine(c.cellFormula, locale)
         CellType.NUMERIC -> {
             val v = c.numericCellValue
             val fmt = c.cellStyle.dataFormatString.orEmpty()
@@ -295,8 +399,8 @@ class SheetSession private constructor(
     }
 
     /** A formula as it reads after moving [delta] rows: relative references follow, absolute ($A$1) do not. */
-    private fun shiftFormula(formula: String, sheet: Int, delta: Int): String {
-        if (delta == 0) return formula
+    private fun shiftFormula(formula: String, sheet: Int, delta: Int, colDelta: Int = 0): String {
+        if (delta == 0 && colDelta == 0) return formula
         val (parsing, rendering) = when (val wb = workbook) {
             is XSSFWorkbook -> org.apache.poi.xssf.usermodel.XSSFEvaluationWorkbook.create(wb).let { it to it }
             is HSSFWorkbook -> org.apache.poi.hssf.usermodel.HSSFEvaluationWorkbook.create(wb).let { it to it }
@@ -307,15 +411,18 @@ class SheetSession private constructor(
             val last = maxRows - 1
             for (i in ptgs.indices) {
                 when (val t = ptgs[i]) {
-                    is org.apache.poi.ss.formula.ptg.RefPtgBase -> if (t.isRowRelative) {
-                        val row = t.row + delta
-                        if (row < 0 || row > last) ptgs[i] = org.apache.poi.ss.formula.ptg.RefErrorPtg() else t.row = row
+                    is org.apache.poi.ss.formula.ptg.RefPtgBase -> {
+                        val row = if (t.isRowRelative) t.row + delta else t.row
+                        val col = if (t.isColRelative) t.column + colDelta else t.column
+                        if (row < 0 || row > last || col < 0 || col >= maxColumns) ptgs[i] = org.apache.poi.ss.formula.ptg.RefErrorPtg() else { t.row = row; t.column = col }
                     }
                     is org.apache.poi.ss.formula.ptg.AreaPtgBase -> {
                         val first = if (t.isFirstRowRelative) t.firstRow + delta else t.firstRow
                         val lastRow = if (t.isLastRowRelative) t.lastRow + delta else t.lastRow
-                        if (first < 0 || lastRow > last || first > lastRow) ptgs[i] = org.apache.poi.ss.formula.ptg.AreaErrPtg()
-                        else { t.firstRow = first; t.lastRow = lastRow }
+                        val fc = if (t.isFirstColRelative) t.firstColumn + colDelta else t.firstColumn
+                        val lc = if (t.isLastColRelative) t.lastColumn + colDelta else t.lastColumn
+                        if (first < 0 || lastRow > last || first > lastRow || fc < 0 || lc >= maxColumns || fc > lc) ptgs[i] = org.apache.poi.ss.formula.ptg.AreaErrPtg()
+                        else { t.firstRow = first; t.lastRow = lastRow; t.firstColumn = fc; t.lastColumn = lc }
                     }
                 }
             }
@@ -342,19 +449,20 @@ class SheetSession private constructor(
 
     fun deleteSheet(index: Int) {
         if (workbook.numberOfSheets > 1) workbook.removeSheetAt(index)
+        structureChanged()
     }
 
     fun insertRow(sheet: Int, at: Int) {
         val s = workbook.getSheetAt(sheet)
         if (at <= s.lastRowNum) s.shiftRows(at, s.lastRowNum, 1, true, false)
-        evaluator.clearAllCachedResultValues()
+        structureChanged()
     }
 
     fun deleteRow(sheet: Int, at: Int) {
         val s = workbook.getSheetAt(sheet)
         s.getRow(at)?.let { s.removeRow(it) }
         if (at < s.lastRowNum) s.shiftRows(at + 1, s.lastRowNum, -1, true, false)
-        evaluator.clearAllCachedResultValues()
+        structureChanged()
     }
 
     fun columnWidthChars(sheet: Int, col: Int): Int = workbook.getSheetAt(sheet).getColumnWidth(col) / 256

@@ -97,4 +97,40 @@ class SheetSessionTest {
         val text = String(ByteArrayOutputStream().also { s.save(it) }.toByteArray(), Charsets.UTF_8)
         assertTrue(!text.startsWith("﻿") && text.startsWith("a,b"))
     }
+
+    @Test fun spanishFormulas() {
+        val s = SheetSession.createNew("H", es)
+        s.setCell(0, 0, 0, "1,5"); s.setCell(0, 1, 0, "2,5")
+        s.setCell(0, 2, 0, "=SUMA(A1:A2;1)")
+        assertEquals("5", s.cell(0, 2, 0).display)
+        assertEquals("=SUMA(A1:A2;1)", s.cell(0, 2, 0).input)
+        s.setCell(0, 3, 0, "=SI(A3>4;\"sí\";\"no\")")
+        assertEquals("sí", s.cell(0, 3, 0).display)
+    }
+
+    @Test fun copyPasteMovesReferences() {
+        val s = table()
+        val f = s.copyText(0, 1, 3) // "=B2*C2"
+        s.paste(0, 5, 4, f, 1, 3)   // to E6
+        assertEquals("=C6*D6", s.cell(0, 5, 4).input)
+        s.setCell(0, 6, 0, "=\$B\$2*2")
+        s.paste(0, 7, 1, s.copyText(0, 6, 0), 6, 0)
+        assertEquals("=\$B\$2*2", s.cell(0, 7, 1).input) // absolute references stay
+    }
+
+    @Test fun columnsClearAndSnapshot() {
+        val s = table()
+        s.insertColumn(0, 1)
+        assertEquals("Cantidad", s.cell(0, 0, 2).display)
+        assertEquals("", s.cell(0, 0, 1).display)
+        s.deleteColumn(0, 1)
+        assertEquals("Cantidad", s.cell(0, 0, 1).display)
+        val snap = s.snapshot()
+        s.clear(0, CellRangeAddress(1, 3, 0, 0))
+        assertEquals("", s.cell(0, 1, 0).display)
+        val back = s.fromSnapshot(snap)
+        assertEquals("Peras", back.cell(0, 1, 0).display)
+        s.setTopRowFrozen(0, true)
+        assertTrue(s.isTopRowFrozen(0))
+    }
 }

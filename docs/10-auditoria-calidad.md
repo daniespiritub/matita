@@ -100,21 +100,21 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | ✅ | B | Editar una fecha la convertía en texto y no se reconocían fechas, % ni moneda. Ahora se reconocen fechas (en el orden del idioma), horas, porcentajes y moneda; al editar se muestra un texto que vuelve exactamente al mismo valor; «'» delante fuerza texto, como en Excel. Probado en el S21. |
 | ✅ | B | «1.234» en español de España se guardaba como 1,234. Ahora los números siguen el idioma del teléfono (España/Italia: 1.234,5; Latinoamérica y EE. UU.: 1,234.5) y se aceptan decimales con punto del teclado numérico. Tests `CellInputTest`. |
 | ✅ | B | CSV: se perdían ceros a la izquierda y cifras de números largos, se cambiaba el separador «;» y fallaban los acentos de Excel en Windows. Ahora se detectan codificación y separador, se conservan al guardar (con BOM para Excel), los códigos y números largos quedan como texto y un campo con «=» no se ejecuta. Tests `SheetSessionTest`. |
-| | A | Sin deshacer ni rehacer (visto en el S21); eliminar fila sin confirmar. |
-| | A | Sin copiar, cortar, pegar ni borrar contenido; sin menú al mantener pulsado. |
-| | A | Seleccionar rangos solo con un botón; sin arrastrar ni tocar cabeceras. |
-| | A | Sin columnas (insertar, borrar, ancho), sin inmovilizar filas. |
-| | A | Fórmulas solo en inglés (SUMA, «;» y «,» fallan). |
-| | A | Sin autocompletado de funciones ni ayuda de argumentos. |
-| | A | Funciones modernas de Excel salen «#ERROR» aunque el archivo trae el valor. |
-| | A | La selección no se desplaza para seguir visible. |
-| | A | Sin zoom; la rejilla no se adapta a letra grande. |
-| | A | Formato del archivo no se muestra (colores, bordes, combinadas, ajuste). |
-| | A | Texto largo y números truncados sin aviso. |
-| | A | Rendimiento: recalcula todo el libro en cada tecla. |
-| | A | PDF/imprimir pobre; sin buscar ni «Ir a celda»; gráficos que engañan; TalkBack inutilizable. |
-| | M | Relleno ilegible y mal titulado; el color recién aplicado no se ve; ordenar y filtrar poco claros; moneda siempre €; en horizontal con teclado no queda rejilla; pestañas con opciones ocultas. |
-| | D | Barra de suma/promedio de la selección, Autosuma, rellenar series, botones que no se marcan, ✓ y ✗ siempre activos, decimales con punto. |
+| ✅ | A | Deshacer y Rehacer (celda a celda o del libro entero, con límite de memoria); eliminar filas se puede deshacer. Probado en el S21. |
+| ✅ | A | Mantener pulsada una celda abre su menú: cortar, copiar, pegar (las fórmulas mueven sus referencias, como en Excel; el texto de otras apps se reparte en filas y columnas), borrar contenido, rellenar hacia abajo, insertar/eliminar filas y columnas. Probado: `=B2*C2` pegada en F2 da `=D2*E2`. |
+| ✅ | A | Mantener pulsado y arrastrar selecciona un rango; tocar una cabecera selecciona la fila o columna. Probado en el S21. |
+| ✅ | A | Insertar y eliminar columnas, ancho de columna e inmovilizar la primera fila (se guarda en el archivo). Tests. |
+| ✅ | A | Fórmulas en el idioma del teléfono: SUMA/SOMMA, «;» y decimales con coma donde corresponde; el inglés también vale. Tests `FormulaLocaleTest`. |
+| ✅ | A | Sugerencias de funciones al escribir y ayuda de argumentos en el idioma («SUMA(número1; [número2]; …)»). Probado en el S21. |
+| ✅ | A | Funciones que el motor no calcula muestran el valor guardado en el archivo en vez de «#ERROR». |
+| ✅ | A | La celda activa siempre queda a la vista (Intro, Buscar, Ir a celda, deshacer). |
+| ✅ | A | Zoom con dos dedos (50–250 %). Probado en el S21. |
+| ✅ | A | Se ven color de texto, relleno, bordes, celdas combinadas y texto ajustado del archivo. |
+| ✅ | A | El texto largo se extiende sobre las celdas vacías de al lado y un número que no cabe muestra «###», como en Excel. |
+| ✅ | A | Rendimiento: solo se recalcula lo que depende de la celda cambiada; las sugerencias ya no recorren 2000 filas en cada tecla. |
+| ✅ | A | PDF/imprimir con anchos del archivo, horizontal si hace falta, cabecera repetida y paginado; Buscar e Ir a celda; gráficos sin ceros inventados ni columnas de texto ni filas sin nombre; TalkBack lee «B2, 15». |
+| ✅ | M | Relleno con su título y «Sin relleno»; el color aplicado se ve bajo la selección; ordenar avisa por qué columna; moneda del país del teléfono; en horizontal con teclado se ocultan las barras; la pestaña muestra que tiene opciones. Antes: relleno ilegible y mal titulado; el color recién aplicado no se ve; ordenar y filtrar poco claros; moneda siempre €; en horizontal con teclado no queda rejilla; pestañas con opciones ocultas. |
+| ✅ | D | Suma/Promedio/Recuento de la selección, Autosuma (Σ), rellenar hacia abajo, botones que se marcan según la celda, ✓ y ✗ solo al escribir, decimales según el idioma. Pendiente: series automáticas (1, 2, 3…). Antes: barra de suma/promedio de la selección, Autosuma, rellenar series, botones que no se marcan, ✓ y ✗ siempre activos, decimales con punto. |
 
 ## 3 · Presentaciones
 

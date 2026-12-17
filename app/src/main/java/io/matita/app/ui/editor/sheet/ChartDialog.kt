@@ -52,9 +52,14 @@ fun ChartDialog(vm: AppViewModel, s: SheetSession, sheet: Int, selected: CellRan
     val labels = remember(range) { s.displayRange(sheet, range).map { it.firstOrNull().orEmpty() } }
     val nums = remember(range) { s.numbers(sheet, range) }
     val headerRow = nums.firstOrNull()?.drop(1)?.all { it == null } == true && nums.size > 1
-    val cats = if (headerRow) labels.drop(1) else labels
-    val series = (1 until (nums.firstOrNull()?.size ?: 0)).map { col -> (if (headerRow) nums.drop(1) else nums).map { it.getOrNull(col) ?: 0.0 } }
-    val names = if (headerRow) s.displayRange(sheet, range).first().drop(1) else series.indices.map { "S${it + 1}" }
+    val shown = remember(range) { s.displayRange(sheet, range) }
+    // An honest chart: only columns that hold numbers become series, rows without a name (totals,
+    // blank lines) are left out, and an empty cell is a gap, never a zero.
+    val body = (if (headerRow) nums.indices.drop(1) else nums.indices).filter { r -> labels.getOrNull(r).orEmpty().isNotBlank() && nums[r].drop(1).any { it != null } }
+    val cols = (1 until (nums.firstOrNull()?.size ?: 0)).filter { c -> body.any { nums[it].getOrNull(c) != null } }
+    val cats = body.map { labels[it] }
+    val series: List<List<Double?>> = cols.map { c -> body.map { nums[it].getOrNull(c) } }
+    val names = cols.map { c -> if (headerRow) shown.first().getOrNull(c).orEmpty() else "S$c" }
     val bmp = remember(kind, range) { render(kind, cats, series, names, 1000, 640) }
 
     AlertDialog(
@@ -69,6 +74,7 @@ fun ChartDialog(vm: AppViewModel, s: SheetSession, sheet: Int, selected: CellRan
                 }
                 if (series.isEmpty()) Text(stringResource(R.string.chart_no_numbers))
                 else Image(bmp.asImageBitmap(), stringResource(R.string.chart), Modifier.fillMaxWidth())
+                if (kind == ChartKind.PIE && series.size > 1) Text(stringResource(R.string.chart_pie_first, names.first()), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.chart_note), style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -87,7 +93,7 @@ fun ChartDialog(vm: AppViewModel, s: SheetSession, sheet: Int, selected: CellRan
 
 private val COLORS = intArrayOf(0xFF3D5A99.toInt(), 0xFF2E7D5B.toInt(), 0xFFC8742C.toInt(), 0xFFB1453B.toInt(), 0xFF6B5B95.toInt(), 0xFF00838F.toInt())
 
-fun render(kind: ChartKind, cats: List<String>, series: List<List<Double>>, names: List<String>, w: Int, h: Int): Bitmap {
+fun render(kind: ChartKind, cats: List<String>, series: List<List<Double?>>, names: List<String>, w: Int, h: Int): Bitmap {
     val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(b)
     c.drawColor(android.graphics.Color.WHITE)
@@ -98,7 +104,7 @@ fun render(kind: ChartKind, cats: List<String>, series: List<List<Double>>, name
     names.forEachIndexed { i, n -> p.color = COLORS[i % COLORS.size]; c.drawRect(20f + i * 180, 14f, 44f + i * 180, 38f, p); c.drawText(n.take(12), 52f + i * 180, 34f, text) }
     val left = 90f; val top = 60f; val right = w - 20f; val bottom = h - 70f
     if (kind == ChartKind.PIE) {
-        val values = series.first().map { max(0.0, it) }
+        val values = series.first().map { max(0.0, it ?: 0.0) }
         val total = values.sum().takeIf { it > 0 } ?: return b
         val r = minOf(right - left, bottom - top) / 2
         val oval = RectF((w - 2 * r) / 2, top + 10, (w + 2 * r) / 2, top + 10 + 2 * r)
@@ -112,7 +118,7 @@ fun render(kind: ChartKind, cats: List<String>, series: List<List<Double>>, name
         }
         return b
     }
-    val all = series.flatten()
+    val all = series.flatten().filterNotNull()
     val maxV = max(all.maxOrNull() ?: 1.0, 0.0).let { if (it == 0.0) 1.0 else it }
     val minV = minOf(all.minOrNull() ?: 0.0, 0.0)
     fun y(v: Double) = (bottom - (v - minV) / (maxV - minV) * (bottom - top)).toFloat()
@@ -124,11 +130,11 @@ fun render(kind: ChartKind, cats: List<String>, series: List<List<Double>>, name
         p.color = COLORS[si % COLORS.size]
         if (kind == ChartKind.BAR) {
             val bw = slot * 0.8f / series.size
-            s.forEachIndexed { i, v -> val x = left + slot * i + slot * 0.1f + bw * si; c.drawRect(x, y(maxOf(v, 0.0)), x + bw, y(minOf(v, 0.0)), p) }
+            s.forEachIndexed { i, v -> if (v != null) { val x = left + slot * i + slot * 0.1f + bw * si; c.drawRect(x, y(maxOf(v, 0.0)), x + bw, y(minOf(v, 0.0)), p) } }
         } else {
             p.strokeWidth = 5f
-            for (i in 1 until s.size) c.drawLine(left + slot * (i - 0.5f), y(s[i - 1]), left + slot * (i + 0.5f), y(s[i]), p)
-            s.forEachIndexed { i, v -> c.drawCircle(left + slot * (i + 0.5f), y(v), 7f, p) }
+            for (i in 1 until s.size) { val a = s[i - 1]; val b2 = s[i]; if (a != null && b2 != null) c.drawLine(left + slot * (i - 0.5f), y(a), left + slot * (i + 0.5f), y(b2), p) }
+            s.forEachIndexed { i, v -> if (v != null) c.drawCircle(left + slot * (i + 0.5f), y(v), 7f, p) }
         }
     }
     return b
