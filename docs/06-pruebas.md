@@ -95,6 +95,8 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 
 41. Presentaciones grandes: archivo de 150 diapositivas con una foto cada una (36,6 MB, generado con `BigDeckGenerator`, que solo corre con `MATITA_BIGDECK`): abrir, recorrer las miniaturas varias veces (memoria y fotogramas con `dumpsys`), perfilado con simpleperf (leer cada diapositiva del XML era lo más caro), presentar 20 diapositivas, guardar como PDF. Presentación en vertical y horizontal: ya no se ve el editor por la zona de la cámara. Selección en dp con dos tonos. Árbol de accesibilidad (uiautomator): cada elemento de la diapositiva aparece con su texto y las miniaturas como «Diapositiva 1 de 2».
 
+42. TalkBack en el editor de textos (con permiso del dueño del móvil, y apagado después dejando sus otros servicios de accesibilidad): doble toque abre el documento; el foco por toque separa encabezado, texto, cada celda, «Añadir fila», pie y la barra superior. No se pudo hacer el recorrido con deslizamientos: TalkBack no reconoce los gestos inyectados por adb y algunos toques simulados activaron botones (se añadió una fila y se guardó; `prueba.docx` restaurado desde `testdata/fixtures`). Queda para una persona con el móvil en la mano.
+
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 
 - **Escáner con la cámara sobre papel real** (compila y la pantalla de permisos funciona, pero la detección de bordes y la captura automática no se han validado con documentos físicos).
