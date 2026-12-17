@@ -45,6 +45,68 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     private var bulletNumId: BigInteger? = null
     private val styleNames: Map<String, String> by lazy { readStyleNames() }
 
+    /** The document's styles, parsed once. */
+    private val styleList: List<CTStyle> by lazy {
+        val styles = doc.styles ?: return@lazy emptyList()
+        runCatching { styles.packagePart.inputStream.use { StylesDocument.Factory.parse(it) }.styles.styleList.toList() }.getOrDefault(emptyList())
+    }
+    private val styleById: Map<String, CTStyle> by lazy { styleList.associateBy { it.styleId } }
+
+    /** Font size of the document's default text (docDefaults), in points. */
+    private val defaultSizePt: Float by lazy {
+        runCatching {
+            doc.styles?.packagePart?.inputStream?.use { StylesDocument.Factory.parse(it) }?.styles?.docDefaults?.rPrDefault?.rPr
+                ?.let { if (it.sizeOfSzArray() > 0) (it.getSzArray(0).`val`.toString().toFloat() / 2f) else null }
+        }.getOrNull() ?: 11f
+    }
+
+    /** What a paragraph style gives its text, following "based on" (size in points, bold, italic). */
+    private fun styleRun(id: String?): Triple<Float?, Boolean, Boolean> {
+        var size: Float? = null; var bold: Boolean? = null; var italic: Boolean? = null
+        var cur = id?.let { styleById[it] }; var depth = 0
+        while (cur != null && depth++ < 12) {
+            val r = cur.rPr
+            if (r != null) {
+                if (size == null && r.sizeOfSzArray() > 0) size = runCatching { r.getSzArray(0).`val`.toString().toFloat() / 2f }.getOrNull()
+                if (bold == null && r.sizeOfBArray() > 0) bold = runCatching { r.getBArray(0).`val`?.toString()?.let { it == "true" || it == "1" || it == "on" } ?: true }.getOrDefault(true)
+                if (italic == null && r.sizeOfIArray() > 0) italic = runCatching { r.getIArray(0).`val`?.toString()?.let { it == "true" || it == "1" || it == "on" } ?: true }.getOrDefault(true)
+            }
+            cur = cur.basedOn?.`val`?.let { styleById[it] }
+        }
+        return Triple(size, bold ?: false, italic ?: false)
+    }
+
+    /** Numbering a paragraph style carries (numId, level), following "based on". */
+    private fun styleNumbering(id: String?): Pair<BigInteger, Int>? {
+        var cur = id?.let { styleById[it] }; var depth = 0
+        while (cur != null && depth++ < 12) {
+            val np = cur.pPr?.numPr
+            if (np?.numId != null) return np.numId.`val` to (np.ilvl?.`val`?.toInt() ?: 0)
+            cur = cur.basedOn?.`val`?.let { styleById[it] }
+        }
+        return null
+    }
+
+    /** Bullet or number style and pattern of numbering [numId] at [level]. */
+    private fun numberingOf(numId: BigInteger, level: Int): Pair<ListKind, String?>? {
+        if (numId == BigInteger.ZERO) return null
+        return runCatching {
+            val numbering = doc.numbering ?: return null
+            val absId = numbering.getAbstractNumID(numId) ?: return null
+            val abs = numbering.getAbstractNum(absId)?.ctAbstractNum ?: return null
+            val lvl = abs.lvlList.firstOrNull { it.ilvl?.toInt() == level } ?: abs.lvlList.getOrNull(level) ?: return null
+            val kind = when (lvl.numFmt?.`val`?.toString()) {
+                "bullet", null -> ListKind.BULLET
+                "lowerLetter" -> ListKind.LOWER_LETTER
+                "upperLetter" -> ListKind.UPPER_LETTER
+                "lowerRoman" -> ListKind.LOWER_ROMAN
+                "upperRoman" -> ListKind.UPPER_ROMAN
+                else -> ListKind.DECIMAL
+            }
+            kind to lvl.lvlText?.`val`
+        }.getOrNull()
+    }
+
     /** Paragraph styles that carry their own numbering (e.g. Word's "List Bullet"), including inherited. */
     private val numberedStyles: Set<String> by lazy {
         val styles = doc.styles ?: return@lazy emptySet()
@@ -59,6 +121,17 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             }
             list.filter { it.type == STStyleType.PARAGRAPH && numbered(it.styleId) }.map { it.styleId }.toSet()
         }.getOrDefault(emptySet())
+    }
+
+    private fun twips(v: Any?): Int = v?.toString()?.toDoubleOrNull()?.toInt() ?: 1440
+
+    /** Page margins (twips: top, right, bottom, left), written into the document's section. */
+    private fun applyMargins(m: IntArray) {
+        val body = doc.document.body
+        val sect = if (body.isSetSectPr) body.sectPr else body.addNewSectPr()
+        val pg = if (sect.isSetPgMar) sect.pgMar else sect.addNewPgMar()
+        pg.top = BigInteger.valueOf(m[0].toLong()); pg.right = BigInteger.valueOf(m[1].toLong())
+        pg.bottom = BigInteger.valueOf(m[2].toLong()); pg.left = BigInteger.valueOf(m[3].toLong())
     }
 
     /** Reads the current state of the document for the editor. */
@@ -118,6 +191,9 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             hasPageNumbers = footer?.let { hasPageField(it) } ?: false,
             paragraphStyles = availableStyles(),
             pictures = pictures,
+            styleInfo = styleList.filter { it.type == STStyleType.PARAGRAPH && it.name != null && (it.isSetQFormat || headingLevel(it.styleId) > 0) && !it.isSetHidden && !it.isSetSemiHidden }
+                .map { st -> val (size, b, i) = styleRun(st.styleId); StyleInfo(st.styleId, st.name.`val`, headingLevel(st.styleId), size ?: defaultSizePt, b, i) },
+            margins = runCatching { doc.document.body.sectPr?.pgMar?.let { m -> intArrayOf(twips(m.top), twips(m.right), twips(m.bottom), twips(m.left)) } }.getOrNull(),
         )
     }
 
@@ -138,6 +214,8 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         pendingPictures = emptyMap()
         newTables.forEachIndexed { i, block -> applyTable(tableRefs[i].first, tableRefs[i].second, block.cells) }
         applyHeaderFooter(content)
+        val nowMargins = runCatching { doc.document.body.sectPr?.pgMar?.let { m -> intArrayOf(twips(m.top), twips(m.right), twips(m.bottom), twips(m.left)) } }.getOrNull()
+        content.margins?.let { if (!it.contentEquals(nowMargins)) applyMargins(it) }
         read() // refresh references so further edits/saves work on the new state
         return warnings.map { SaveWarning(it.key, it.value) }
     }
@@ -198,7 +276,25 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             headingLevel = headingLevel(p.style),
             isList = p.numID.let { n -> if (n == null) p.style in numberedStyles else n != BigInteger.ZERO },
             hasObjects = hasObjects,
-        )
+        ).let { m ->
+            // Which list, at which level and how it is numbered (direct numbering first, then the style's).
+            val direct = p.numID?.takeIf { it != BigInteger.ZERO }
+            val byStyle = if (p.numID == null) styleNumbering(p.style) else null
+            val numId = direct ?: byStyle?.first
+            val level = p.numIlvl?.toInt() ?: byStyle?.second ?: 0
+            val numbering = if (m.isList && numId != null) numberingOf(numId, level) else null
+            val ind = if (p.ctp.isSetPPr && p.ctp.pPr.isSetInd) runCatching { p.ctp.pPr.ind.left?.toString()?.toInt() }.getOrNull() else null
+            val spacing = p.spacingBetween.takeIf { it > 0 && p.spacingLineRule == org.apache.poi.xwpf.usermodel.LineSpacingRule.AUTO }?.toFloat()
+            m.copy(
+                listKind = if (m.isList) numbering?.first ?: ListKind.BULLET else null,
+                listLevel = if (m.isList) level.coerceIn(0, 8) else 0,
+                listId = numId?.toInt() ?: 0,
+                listText = numbering?.second,
+                indentTwips = if (m.isList) null else ind,
+                lineSpacing = spacing,
+                styleSizePt = styleRun(p.style).first ?: defaultSizePt,
+            )
+        }
     }
 
     private fun runText(r: XWPFRun): String = buildString {
@@ -336,7 +432,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                     if (template != null && template.ctp.isSetPPr) p.ctp.pPr = template.ctp.pPr.copy() as org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPPr
                     // Like pressing Enter in Word: the new paragraph continues the text just before it.
                     val baseRPr = template?.runs?.lastOrNull { !isObjectRun(it) && runText(it).isNotEmpty() }?.ctr?.rPr
-                    writeParagraphProps(p, edited[op.n])
+                    writeParagraphProps(p, edited[op.n], null)
                     writeRuns(p, edited[op.n].runs, baseRPr, 0, edited[op.n].pictureIds)
                     anchor = p
                 }
@@ -345,8 +441,9 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
     }
 
     private fun updateParagraph(p: XWPFParagraph, before: WordParagraph, after: WordParagraph, warnings: MutableMap<String, Int>) {
-        if (before.align != after.align || before.styleId != after.styleId || before.isList != after.isList) {
-            writeParagraphProps(p, after)
+        if (before.align != after.align || before.styleId != after.styleId || before.isList != after.isList || before.listKind != after.listKind ||
+            before.listLevel != after.listLevel || before.listId != after.listId || before.indentTwips != after.indentTwips || before.lineSpacing != after.lineSpacing) {
+            writeParagraphProps(p, after, before)
         }
         if (before.runs == after.runs) return // byte-identical runs: nothing to do
         editInPlace(p, after.text, after.runs.flatMap { r -> List(r.text.length) { r.style } }, after.pictureIds)
@@ -568,7 +665,78 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         }
     }
 
-    private fun writeParagraphProps(p: XWPFParagraph, m: WordParagraph) {
+    private fun writeParagraphProps(p: XWPFParagraph, m: WordParagraph, before: WordParagraph?) {
+        writeAlignStyleList(p, m)
+        // List style and level: the same list keeps its numbering; another style gets its own.
+        if (m.isList) {
+            val kind = m.listKind ?: ListKind.BULLET
+            val level = m.listLevel.coerceIn(0, 8)
+            val direct = p.numID?.takeIf { it != BigInteger.ZERO }
+            val viaStyle = if (direct == null) styleNumbering(p.style) else null
+            val current = direct ?: viaStyle?.first
+            val known = m.listId.takeIf { it > 0 }?.let { BigInteger.valueOf(it.toLong()) }
+            val numId = when {
+                known != null && numberingOf(known, level)?.first == kind -> known
+                current != null && numberingOf(current, level)?.first == kind -> current
+                else -> newList(kind, m.listId)
+            }
+            if (numId != viaStyle?.first || level != (viaStyle?.second ?: 0) || direct != null) {
+                p.numID = numId
+                p.setNumILvl(BigInteger.valueOf(level.toLong()))
+            }
+        }
+        // Left indent (lists are indented by their level instead).
+        if (!m.isList && m.indentTwips != before?.indentTwips) {
+            val ppr = if (p.ctp.isSetPPr) p.ctp.pPr else p.ctp.addNewPPr()
+            val ind = m.indentTwips
+            if (ind == null || ind <= 0) { if (ppr.isSetInd && ppr.ind.isSetLeft) ppr.ind.unsetLeft() }
+            else (if (ppr.isSetInd) ppr.ind else ppr.addNewInd()).left = BigInteger.valueOf(ind.toLong())
+        }
+        // Line spacing (multiples of single).
+        if (m.lineSpacing != before?.lineSpacing) {
+            val sp = m.lineSpacing
+            if (sp == null) { if (p.ctp.isSetPPr && p.ctp.pPr.isSetSpacing && p.ctp.pPr.spacing.isSetLine) { p.ctp.pPr.spacing.unsetLine(); if (p.ctp.pPr.spacing.isSetLineRule) p.ctp.pPr.spacing.unsetLineRule() } }
+            else p.setSpacingBetween(sp.toDouble(), org.apache.poi.xwpf.usermodel.LineSpacingRule.AUTO)
+        }
+    }
+
+    /** Lists made in the editor: one numbering per list (so a new list starts at 1), by the editor's list id. */
+    private val newLists = HashMap<Int, BigInteger>()
+
+    private fun newList(kind: ListKind, editorId: Int): BigInteger {
+        val key = if (editorId < 0) editorId else Int.MIN_VALUE + kind.ordinal
+        newLists[key]?.let { if (numberingOf(it, 0)?.first == kind || kind != ListKind.BULLET) return it }
+        val numbering = doc.numbering ?: doc.createNumbering()
+        val abs = CTAbstractNum.Factory.newInstance()
+        val absId = BigInteger.valueOf(9100L + (numbering.abstractNums.size) + kind.ordinal * 100L)
+        abs.abstractNumId = absId
+        for (l in 0..8) {
+            val lvl = abs.addNewLvl()
+            lvl.ilvl = BigInteger.valueOf(l.toLong())
+            lvl.addNewStart().`val` = BigInteger.ONE
+            val (fmt, text) = when (kind) {
+                ListKind.BULLET -> STNumberFormat.BULLET to listOf("•", "◦", "▪")[l % 3]
+                ListKind.DECIMAL -> when (l % 3) { 0 -> STNumberFormat.DECIMAL to "%${l + 1}."; 1 -> STNumberFormat.LOWER_LETTER to "%${l + 1}."; else -> STNumberFormat.LOWER_ROMAN to "%${l + 1}." }
+                ListKind.LOWER_LETTER -> STNumberFormat.LOWER_LETTER to "%${l + 1})"
+                ListKind.UPPER_LETTER -> STNumberFormat.UPPER_LETTER to "%${l + 1}."
+                ListKind.LOWER_ROMAN -> STNumberFormat.LOWER_ROMAN to "%${l + 1}."
+                ListKind.UPPER_ROMAN -> STNumberFormat.UPPER_ROMAN to "%${l + 1}."
+            }
+            lvl.addNewNumFmt().`val` = fmt
+            lvl.addNewLvlText().`val` = text
+            lvl.addNewLvlJc().`val` = org.openxmlformats.schemas.wordprocessingml.x2006.main.STJc.LEFT
+            val ind = lvl.addNewPPr().addNewInd()
+            ind.left = BigInteger.valueOf(720L * (l + 1)); ind.hanging = BigInteger.valueOf(360)
+        }
+        val id = numbering.addAbstractNum(org.apache.poi.xwpf.usermodel.XWPFAbstractNum(abs, numbering))
+        val numId = numbering.addNum(id)
+        // A new list starts at 1 even if another list uses the same look.
+        runCatching { numbering.getNum(numId).ctNum.addNewLvlOverride().apply { ilvl = BigInteger.ZERO; addNewStartOverride().`val` = BigInteger.ONE } }
+        newLists[key] = numId
+        return numId
+    }
+
+    private fun writeAlignStyleList(p: XWPFParagraph, m: WordParagraph) {
         when (m.align) {
             // Start of the line: whatever the style says (left, or right in right-to-left text).
             Align.START -> if (p.ctp.isSetPPr && p.ctp.pPr.isSetJc) p.ctp.pPr.unsetJc()
@@ -582,7 +750,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         // A list switched off earlier with numId 0 comes back from its style.
         if (m.isList && byStyle && p.numID == BigInteger.ZERO) p.ctp.pPr.unsetNumPr()
         val direct = p.numID != null && p.numID != BigInteger.ZERO
-        if (m.isList && !direct && !byStyle) p.numID = bulletNumbering()
+        if (m.isList && !direct && !byStyle && m.listKind == null) p.numID = bulletNumbering()
         if (!m.isList && direct) p.ctp.pPr.unsetNumPr()
         // A list that comes from the paragraph style is switched off with numId 0, as Word does.
         if (!m.isList && byStyle) {

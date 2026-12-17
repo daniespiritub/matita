@@ -160,6 +160,30 @@ class WordFidelityTest {
         }
     }
 
+    @Test fun numberedListsLevelsIndentSpacingMargins() {
+        val src = bytes { d -> listOf("Uno", "Dos", "Dos punto uno", "Texto", "Otra lista").forEach { d.createParagraph().createRun().setText(it) } }
+        session(src).use { s ->
+            val c = s.read()
+            s.apply(edit(c) { ps -> ps.mapIndexed { i, p -> when (i) {
+                0, 1 -> p.copy(isList = true, listKind = io.matita.engine.word.ListKind.DECIMAL, listId = -1)
+                2 -> p.copy(isList = true, listKind = io.matita.engine.word.ListKind.DECIMAL, listId = -1, listLevel = 1)
+                3 -> p.copy(indentTwips = 1440, lineSpacing = 1.5f)
+                else -> p.copy(isList = true, listKind = io.matita.engine.word.ListKind.DECIMAL, listId = -2)
+            } } }.copy(margins = intArrayOf(720, 720, 720, 720)))
+            val again = (s.read().blocks.first() as WordBlock.Text).paragraphs
+            assertEquals(listOf(io.matita.engine.word.ListKind.DECIMAL, io.matita.engine.word.ListKind.DECIMAL, io.matita.engine.word.ListKind.LOWER_LETTER, null, io.matita.engine.word.ListKind.DECIMAL),
+                again.map { it.listKind })
+            assertEquals(listOf(0, 0, 1, 0, 0), again.map { it.listLevel })
+            // One list for the first three items, another one (starting at 1 again) for the last.
+            assertEquals(again[0].listId, again[2].listId)
+            assertTrue(again[0].listId != again[4].listId)
+            assertEquals(1440, again[3].indentTwips)
+            assertEquals(1.5f, again[3].lineSpacing)
+            assertTrue(s.read().margins!!.contentEquals(intArrayOf(720, 720, 720, 720)))
+            saved(s).use { d -> assertTrue(!d.document.xmlText().contains(Regex("""<w:vertAlign\s*/>"""))) }
+        }
+    }
+
     companion object {
         /** A 1×1 PNG. */
         val TINY_PNG: ByteArray = java.util.Base64.getDecoder().decode(

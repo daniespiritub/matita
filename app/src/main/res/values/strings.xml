@@ -813,4 +813,27 @@
     <string name="renamed_to">Renamed to %1$s</string>
     <string name="name_invalid">A name cannot contain / \\ : * ? \" &lt; &gt; |</string>
     <string name="plain_field_hint">Header, footer and table cells hold plain text: formatting applies to the document text.</string>
+    <string name="numbering">Numbering</string>
+    <string name="indent_less">Decrease indent</string>
+    <string name="indent_more">Increase indent</string>
+    <string name="line_spacing">Line spacing</string>
+    <string name="font">Font</string>
+    <string name="font_default">Document’s font</string>
+    <string name="style_title">Title</string>
+    <string name="style_subtitle">Subtitle</string>
+    <string name="style_quote">Quote</string>
+    <string name="style_quote_intense">Intense quote</string>
+    <string name="style_list_paragraph">List paragraph</string>
+    <string name="style_no_spacing">No spacing</string>
+    <string name="style_heading_n">Heading %1$d</string>
+    <string name="margins">Margins</string>
+    <string name="margins_normal">Normal (2.54 cm)</string>
+    <string name="margins_narrow">Narrow (1.27 cm)</string>
+    <string name="margins_moderate">Moderate</string>
+    <string name="margins_wide">Wide</string>
+    <string name="margins_custom">Each side</string>
+    <string name="margin_top">Top</string>
+    <string name="margin_right">Right</string>
+    <string name="margin_bottom">Bottom</string>
+    <string name="margin_left">Left</string>
 </resources>

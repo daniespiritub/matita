@@ -112,4 +112,44 @@ class TextEditorTest {
         // The cursor is where the change was, not at the start.
         assertEquals(3, c.focused!!.selectionStart)
     }
+
+    private fun controllerOf(vararg paras: String): TextEditorController {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val content = WordContent(listOf(WordBlock.Text(paras.mapIndexed { i, t -> WordParagraph(i, listOf(TextRun(t))) })), "", "", false, emptyList())
+        var c: TextEditorController? = null
+        main { c = TextEditorController(ctx, content, false, 1f, TextEditorController.Labels("h", "f", "o", "b")) }
+        return c!!
+    }
+
+    private fun paras(c: TextEditorController) = (c.content().blocks.first() as WordBlock.Text).paragraphs
+
+    /** Numbered lists: numbers, levels, Enter on an empty item ends the list, Backspace takes the number off first. */
+    @Test fun numberedListsBehaveLikeWord() {
+        val c = controllerOf("Uno", "Dos", "Tres")
+        main { val et = c.focused!!; et.setSelection(0, et.length()); c.toggleList(io.matita.engine.word.ListKind.DECIMAL) }
+        var ps = paras(c)
+        assertTrue(ps.all { it.isList && it.listKind == io.matita.engine.word.ListKind.DECIMAL })
+        assertEquals(1, ps.map { it.listId }.toSet().size)
+        fun labels() = c.focused!!.text.let { t -> t.getSpans(0, t.length, io.matita.app.ui.editor.text.ParaSpan::class.java).sortedBy { t.getSpanStart(it) }.map { it.label } }
+        assertEquals(listOf("1.", "2.", "3."), labels())
+        // "Dos" one level in: it becomes a., and "Tres" goes on as 2.
+        main { val et = c.focused!!; et.setSelection(5); c.indent(1) }
+        assertEquals(listOf("1.", "a.", "2."), labels())
+        // Enter at the end of "Tres", then Enter again on the empty item: the list ends there.
+        main { val et = c.focused!!; et.setSelection(et.length()); et.text.insert(et.length(), "\n") }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(4, paras(c).size)
+        assertTrue(paras(c)[3].isList)
+        main { val et = c.focused!!; et.text.insert(et.length(), "\n") }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        ps = paras(c)
+        assertEquals(4, ps.size)
+        assertFalse(ps[3].isList)
+        // Backspace at the start of "Tres": the number goes, the paragraph stays.
+        main { val et = c.focused!!; val at = et.text.indexOf("Tres"); et.text.delete(at - 1, at) }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        ps = paras(c)
+        assertEquals("Tres", ps[2].text)
+        assertFalse(ps[2].isList)
+    }
 }

@@ -27,6 +27,12 @@ data class TextRun(val text: String, val style: RunStyle = RunStyle())
 
 enum class Align { START, CENTER, END, JUSTIFY }
 
+/** How a list item is marked: a bullet, or a number in one of the usual styles. */
+enum class ListKind { BULLET, DECIMAL, LOWER_LETTER, UPPER_LETTER, LOWER_ROMAN, UPPER_ROMAN }
+
+/** A paragraph style of the document, as the style menu shows it. */
+data class StyleInfo(val id: String, val name: String, val headingLevel: Int, val sizePt: Float?, val bold: Boolean, val italic: Boolean)
+
 /**
  * One paragraph as the editor sees it.
  * [sourceIndex] identifies the original paragraph (-1 for paragraphs created
@@ -40,6 +46,23 @@ data class WordParagraph(
     /** 1–9 for headings resolved from the paragraph style, 0 otherwise. */
     val headingLevel: Int = 0,
     val isList: Boolean = false,
+    /** Bullet or numbering style of the list item (null: bullet when [isList]). */
+    val listKind: ListKind? = null,
+    /** List level, 0 = outermost. */
+    val listLevel: Int = 0,
+    /**
+     * Which list the item belongs to: the document's numbering id (positive), a list made
+     * in the editor (negative, one number per list), or 0 when not known.
+     */
+    val listId: Int = 0,
+    /** The number's pattern in the file, e.g. "%1." or "%1)"; null = "%1.". */
+    val listText: String? = null,
+    /** Left indent of a non-list paragraph, in twentieths of a point (720 = 1.27 cm); null = from the style. */
+    val indentTwips: Int? = null,
+    /** Line spacing as a multiple of single (1.0, 1.15, 1.5, 2.0); null = from the style. */
+    val lineSpacing: Float? = null,
+    /** Font size the paragraph's style gives its text (shown when a run has no size of its own). */
+    val styleSizePt: Float? = null,
     /** True when the paragraph holds content the text editor cannot show (images, fields, links). */
     val hasObjects: Boolean = false,
     /**
@@ -75,6 +98,10 @@ data class WordContent(
      * picture is the object character U+FFFC ([WordSession.PICTURE]).
      */
     val pictures: Map<Int, List<ByteArray>> = emptyMap(),
+    /** Every paragraph style of the document, for the style menu. */
+    val styleInfo: List<StyleInfo> = emptyList(),
+    /** Page margins in twentieths of a point: top, right, bottom, left (null = unknown). */
+    val margins: IntArray? = null,
     /** Pictures added in the editor (not in the file yet), by [WordSession.pictureId]. */
     val newPictures: Map<Long, NewPicture> = emptyMap(),
 )

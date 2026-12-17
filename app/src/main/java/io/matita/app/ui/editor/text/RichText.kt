@@ -94,33 +94,85 @@ class PageBreakSpan(private val label: String) : android.text.style.ReplacementS
 
 /** Font family name from the file; carried through editing, not substituted. */
 class FontNameSpan(val name: String) : MetricAffectingSpan() {
-    override fun updateMeasureState(p: TextPaint) {}
-    override fun updateDrawState(p: TextPaint) {}
+    private fun apply(p: TextPaint) {
+        val family = familyOf(name) ?: return
+        p.typeface = Typeface.create(family, p.typeface?.style ?: Typeface.NORMAL)
+    }
+    override fun updateMeasureState(p: TextPaint) = apply(p)
+    override fun updateDrawState(p: TextPaint) = apply(p)
+
+    companion object {
+        /** Serif, monospaced or sans: the look of the document's font with what the phone has. */
+        fun familyOf(name: String): Typeface? {
+            val n = name.lowercase()
+            return when {
+                listOf("courier", "consolas", "mono", "menlo", "lucida console").any { it in n } -> Typeface.MONOSPACE
+                listOf("times", "georgia", "garamond", "cambria", "serif", "book antiqua", "palatino", "baskerville", "constantia").any { it in n } && "sans" !in n -> Typeface.SERIF
+                else -> null
+            }
+        }
+    }
 }
 
+/** Size the paragraph's style gives text without a size of its own (never saved as the text's own size). */
+class InheritedSizeSpan(val pt: Float) : RelativeSizeSpan(pt / BASE_PT)
+
 /**
- * Paragraph-level format (style, list, alignment). Spans are kept on whole
- * paragraphs; when a paragraph is split with Enter both halves share it,
- * the same behaviour as word processors.
+ * Paragraph-level format (style, list, alignment, indent, line spacing). Spans are kept on
+ * whole paragraphs; when a paragraph is split with Enter both halves share it, the same
+ * behaviour as word processors.
  */
-class ParaSpan(val styleId: String?, val heading: Int, val list: Boolean, val align: Align) :
-    AlignmentSpan, LeadingMarginSpan {
+class ParaSpan(
+    val styleId: String?, val heading: Int, val list: Boolean, val align: Align,
+    val listKind: io.matita.engine.word.ListKind? = null, val level: Int = 0, val listId: Int = 0, val listText: String? = null,
+    val indentTwips: Int? = null, val lineSpacing: Float? = null, val styleSizePt: Float? = null,
+) : AlignmentSpan, LeadingMarginSpan, android.text.style.LineHeightSpan {
+    /** The number shown before a numbered item ("3.", "b)"); set by [RichText.renumber]. */
+    var label: String? = null
+
     override fun getAlignment(): Layout.Alignment = when (align) {
         Align.CENTER -> Layout.Alignment.ALIGN_CENTER
         Align.END -> Layout.Alignment.ALIGN_OPPOSITE
         else -> Layout.Alignment.ALIGN_NORMAL
     }
-    override fun getLeadingMargin(first: Boolean) = if (list) BULLET_MARGIN else 0
+    override fun getLeadingMargin(first: Boolean) = when {
+        list -> BULLET_MARGIN * (level + 1)
+        (indentTwips ?: 0) > 0 -> (indentTwips!! / 720f * BULLET_MARGIN).toInt()
+        else -> 0
+    }
     override fun drawLeadingMargin(c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int, text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?) {
         if (!list || !first || text !is Spanned || text.getSpanStart(this) != start) return
-        val r = p.textSize / 5
         val style = p.style
         p.style = Paint.Style.FILL
-        c.drawCircle(x + dir * (BULLET_MARGIN / 2f), (top + bottom) / 2f, r, p)
+        val margin = BULLET_MARGIN * (level + 1)
+        val kind = listKind ?: io.matita.engine.word.ListKind.BULLET
+        if (kind == io.matita.engine.word.ListKind.BULLET) {
+            val r = p.textSize / 5
+            val cx = x + dir * (margin - BULLET_MARGIN / 2f); val cy = (top + bottom) / 2f
+            when (level % 3) {
+                0 -> c.drawCircle(cx, cy, r, p)
+                1 -> { p.style = Paint.Style.STROKE; p.strokeWidth = r / 2; c.drawCircle(cx, cy, r * 0.85f, p) }
+                else -> c.drawRect(cx - r, cy - r, cx + r, cy + r, p)
+            }
+        } else {
+            // The number ends just before the text, like a list in Word.
+            val l = label ?: "1."
+            val w = p.measureText(l)
+            val right = x + dir * (margin - BULLET_MARGIN * 0.18f)
+            c.drawText(l, if (dir > 0) right - w else right, baseline.toFloat(), p)
+        }
         p.style = style
     }
-    fun with(styleId: String? = this.styleId, heading: Int = this.heading, list: Boolean = this.list, align: Align = this.align) =
-        ParaSpan(styleId, heading, list, align)
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
+        val k = lineSpacing ?: return
+        if (k <= 1.01f) return
+        val extra = ((fm.descent - fm.ascent) * (k - 1f) * 0.8f).toInt()
+        fm.descent += extra; fm.bottom += extra
+    }
+    fun with(styleId: String? = this.styleId, heading: Int = this.heading, list: Boolean = this.list, align: Align = this.align,
+             listKind: io.matita.engine.word.ListKind? = this.listKind, level: Int = this.level, listId: Int = this.listId, listText: String? = this.listText,
+             indentTwips: Int? = this.indentTwips, lineSpacing: Float? = this.lineSpacing, styleSizePt: Float? = this.styleSizePt) =
+        ParaSpan(styleId, heading, list, align, if (list) listKind else null, if (list) level else 0, if (list) listId else 0, if (list) listText else null, indentTwips, lineSpacing, styleSizePt)
 
     companion object {
         var BULLET_MARGIN = 48
@@ -156,13 +208,30 @@ object RichText {
         runs.forEach { (s, e, st) -> applyRun(sb, s, e, st) }
         markPageBreaks(sb)
         paras.forEach { (start, end, p) ->
-            sb.setSpan(ParaSpan(p.styleId, p.headingLevel, p.isList, p.align), start, end, PARA_FLAGS)
-            if (p.headingLevel > 0 && end > start) {
-                sb.setSpan(HeadingSizeSpan(p.headingLevel), start, end, PARA_FLAGS)
-                sb.setSpan(HeadingWeightSpan(), start, end, PARA_FLAGS)
-            }
+            sb.setSpan(ParaSpan(p.styleId, p.headingLevel, p.isList, p.align, if (p.isList) p.listKind ?: io.matita.engine.word.ListKind.BULLET else null,
+                p.listLevel, p.listId, p.listText, p.indentTwips, p.lineSpacing, p.styleSizePt), start, end, PARA_FLAGS)
+            if (p.headingLevel > 0 && end > start) sb.setSpan(HeadingWeightSpan(), start, end, PARA_FLAGS)
+            inheritSize(sb, start, end, p.styleSizePt ?: if (p.headingLevel > 0) headingSize(p.headingLevel) else null)
         }
         return sb
+    }
+
+    private fun headingSize(level: Int) = when (level) { 1 -> 17.6f; 2 -> 14.8f; 3 -> 13f; else -> 12f }
+
+    /** Text without a size of its own in [s, e) shows the style's size [pt]. */
+    fun inheritSize(sb: android.text.Spannable, s: Int, e: Int, pt: Float?) {
+        sb.getSpans(s, e, InheritedSizeSpan::class.java).forEach {
+            val a = sb.getSpanStart(it); val b = sb.getSpanEnd(it); sb.removeSpan(it)
+            if (a < s) sb.setSpan(InheritedSizeSpan(it.pt), a, s, CHAR_FLAGS)
+            if (b > e) sb.setSpan(InheritedSizeSpan(it.pt), e, b, CHAR_FLAGS)
+        }
+        if (pt == null || kotlin.math.abs(pt - BASE_PT) < 0.05f || s >= e) return
+        var i = s
+        while (i < e) {
+            val n = sb.nextSpanTransition(i, e, PtSizeSpan::class.java)
+            if (sb.getSpans(i, n, PtSizeSpan::class.java).none { sb.getSpanStart(it) <= i && sb.getSpanEnd(it) >= n }) sb.setSpan(InheritedSizeSpan(pt), i, n, CHAR_FLAGS)
+            i = n
+        }
     }
 
     private fun applyRun(sb: SpannableStringBuilder, s: Int, e: Int, st: RunStyle) {
@@ -200,6 +269,8 @@ object RichText {
                 styleId = para?.styleId,
                 headingLevel = para?.heading ?: 0,
                 isList = para?.list ?: false,
+                listKind = para?.listKind, listLevel = para?.level ?: 0, listId = para?.listId ?: 0, listText = para?.listText,
+                indentTwips = para?.indentTwips, lineSpacing = para?.lineSpacing, styleSizePt = para?.styleSizePt,
                 pictureIds = pictureIds(text, start, end),
             )
             if (end >= text.length) break
@@ -308,13 +379,14 @@ object RichText {
     fun applyRunTo(ed: Editable, s: Int, e: Int, st: RunStyle) {
         val tmp = SpannableStringBuilder(" ".repeat(e - s))
         applyRun(tmp, 0, e - s, st)
+        if (st.sizePt == null) paraAt(ed, s, e)?.let { p -> (p.styleSizePt ?: if (p.heading > 0) headingSize(p.heading) else null)?.takeIf { kotlin.math.abs(it - BASE_PT) >= 0.05f }?.let { tmp.setSpan(InheritedSizeSpan(it), 0, e - s, CHAR_FLAGS) } }
         tmp.getSpans(0, tmp.length, Any::class.java).forEach { ed.setSpan(it, s, e, tmp.getSpanFlags(it)) }
     }
 
     /** Removes our character spans from [s, e), re-adding the parts outside the range. */
     private fun clearCharSpans(ed: Editable, s: Int, e: Int) {
         val kinds = listOf(StyleSpan::class.java, UnderlineSpan::class.java, StrikethroughSpan::class.java, PtSizeSpan::class.java,
-            ForegroundColorSpan::class.java, BackgroundColorSpan::class.java, FontNameSpan::class.java, VertSpan::class.java, LinkSpan::class.java)
+            ForegroundColorSpan::class.java, BackgroundColorSpan::class.java, FontNameSpan::class.java, VertSpan::class.java, LinkSpan::class.java, InheritedSizeSpan::class.java)
         for (k in kinds) for (span in ed.getSpans(s, e, k)) {
             if (!isEditorSpan(ed, span)) continue
             if (k == UnderlineSpan::class.java && span.javaClass != UnderlineSpan::class.java) continue
@@ -326,6 +398,7 @@ object RichText {
     }
 
     private fun clone(span: Any): Any = when (span) {
+        is InheritedSizeSpan -> InheritedSizeSpan(span.pt)
         is PtSizeSpan -> PtSizeSpan(span.pt)
         is StyleSpan -> StyleSpan(span.style)
         is ForegroundColorSpan -> ForegroundColorSpan(span.foregroundColor)
@@ -335,6 +408,45 @@ object RichText {
         is VertSpan -> VertSpan(span.sup)
         is LinkSpan -> LinkSpan(span.url)
         else -> UnderlineSpan()
+    }
+
+    /**
+     * Gives every numbered item its number ("1.", "2.", "a)"…), counting per list and level the
+     * way Word does: a deeper level restarts when a higher one goes on.
+     */
+    fun renumber(texts: List<Spanned>) {
+        val counters = HashMap<Int, IntArray>()
+        for (t in texts) {
+            val spans = t.getSpans(0, t.length, ParaSpan::class.java).sortedBy { t.getSpanStart(it) }
+            for (p in spans) {
+                if (!p.list || p.listKind == null || p.listKind == io.matita.engine.word.ListKind.BULLET) continue
+                val c = counters.getOrPut(p.listId) { IntArray(9) }
+                val l = p.level.coerceIn(0, 8)
+                c[l]++
+                for (k in l + 1 until 9) c[k] = 0
+                for (k in 0 until l) if (c[k] == 0) c[k] = 1
+                val pattern = p.listText?.takeIf { it.contains('%') } ?: "%${l + 1}."
+                p.label = Regex("%([1-9])").replace(pattern) { m ->
+                    val k = m.groupValues[1].toInt() - 1
+                    format(c.getOrElse(k) { 1 }, if (k == l) p.listKind else io.matita.engine.word.ListKind.DECIMAL)
+                }
+            }
+        }
+    }
+
+    private fun format(n: Int, kind: io.matita.engine.word.ListKind): String = when (kind) {
+        io.matita.engine.word.ListKind.LOWER_LETTER -> letters(n).lowercase()
+        io.matita.engine.word.ListKind.UPPER_LETTER -> letters(n)
+        io.matita.engine.word.ListKind.LOWER_ROMAN -> roman(n).lowercase()
+        io.matita.engine.word.ListKind.UPPER_ROMAN -> roman(n)
+        else -> n.toString()
+    }
+    private fun letters(n: Int): String { var k = n; val sb = StringBuilder(); while (k > 0) { k--; sb.insert(0, 'A' + k % 26); k /= 26 }; return sb.toString() }
+    private fun roman(n: Int): String {
+        val v = listOf(1000 to "M", 900 to "CM", 500 to "D", 400 to "CD", 100 to "C", 90 to "XC", 50 to "L", 40 to "XL", 10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I")
+        var k = n.coerceIn(1, 3999); val sb = StringBuilder()
+        for ((a, r) in v) while (k >= a) { sb.append(r); k -= a }
+        return sb.toString()
     }
 
     /** Paragraph bounds [start, end) containing the selection (end excludes the '\n'). */
@@ -370,10 +482,9 @@ object RichText {
             }
         }
         ed.setSpan(new, pStart, pEnd, PARA_FLAGS)
-        if (new.heading > 0 && pEnd > pStart) {
-            ed.setSpan(HeadingSizeSpan(new.heading), pStart, pEnd, PARA_FLAGS)
-            ed.setSpan(HeadingWeightSpan(), pStart, pEnd, PARA_FLAGS)
-        }
+        if (new.heading > 0 && pEnd > pStart) ed.setSpan(HeadingWeightSpan(), pStart, pEnd, PARA_FLAGS)
+        val textEnd = if (pEnd > pStart && ed[pEnd - 1] == '\n') pEnd - 1 else pEnd
+        inheritSize(ed, pStart, textEnd, new.styleSizePt ?: if (new.heading > 0) headingSize(new.heading) else null)
     }
 
     private fun copyPara(span: Any): Any = when (span) {

@@ -89,6 +89,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.FontDownload
+import androidx.compose.material.icons.outlined.FormatLineSpacing
+import androidx.compose.material.icons.automirrored.outlined.FormatIndentIncrease
+import androidx.compose.material.icons.automirrored.outlined.FormatIndentDecrease
+import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.InsertPageBreak
@@ -295,6 +301,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var askRename by remember { mutableStateOf(false) }
     var askCopy by remember { mutableStateOf(false) }
     var askLink by remember { mutableStateOf(false) }
+    var askMargins by remember { mutableStateOf(false) }
     BackHandler(enabled = state == SaveState.DIRTY) { confirmLeave = true }
 
     var menu by remember { mutableStateOf(false) }
@@ -369,6 +376,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 if (dictate != null) item(R.string.dictate) { dictate() }
                                 item(R.string.view_zoom) { showZoom = true }
                                 if (!isTxt) item(if (controller.pageNumbers) R.string.page_numbers_off else R.string.page_numbers_on) { controller.pageNumbers = !controller.pageNumbers }
+                                if (!isTxt) item(R.string.margins) { askMargins = true }
                                 HorizontalDivider()
                                 item(R.string.export_pdf) { exportPdf { f -> scope.launch {
                                     val e = vm.library.import("", f.name, f.inputStream()); vm.say(ctx.getString(R.string.exported_to_library, e.name)) } } }
@@ -391,7 +399,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 },
             )
         },
-        bottomBar = { if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, onColor = { colorFor = it }, onPicture = { pickPicture.launch(arrayOf("image/*")) },
+        bottomBar = { if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, l.content.styleInfo, onColor = { colorFor = it }, onPicture = { pickPicture.launch(arrayOf("image/*")) },
             onLink = { askLink = true }) },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
@@ -452,6 +460,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }.onFailure { vm.say(friendlyError(ctx, it)) }
         }
     }
+    if (askMargins && controller != null) MarginsDialog(controller.margins, onDismiss = { askMargins = false }) { m -> askMargins = false; controller.margins = m }
     if (askLink && controller != null) LinkDialog(controller.currentLink(), onDismiss = { askLink = false }) { url -> askLink = false; controller.setLink(url) }
     askRecovery?.let { f ->
         AlertDialog(
@@ -499,7 +508,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, styles: List<Pair<String, String>>, onColor: (String) -> Unit, onPicture: () -> Unit, onLink: () -> Unit) {
+private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, styles: List<Pair<String, String>>, styleInfo: List<io.matita.engine.word.StyleInfo>,
+                      onColor: (String) -> Unit, onPicture: () -> Unit, onLink: () -> Unit) {
     val st = remember(tick) { c.currentStyle() }
     val para = remember(tick) { c.currentParagraph() }
     val text = remember(tick) { c.activeIsText }
@@ -516,15 +526,29 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
             .then(if (text) Modifier else Modifier.semantics { this.disabled() }), verticalAlignment = Alignment.CenterVertically) {
           if (text) {
             Box {
+                val current = styleInfo.firstOrNull { it.id == para?.styleId }
                 TextButton(onClick = { styleMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.Outlined.Title, null); Spacer(Modifier.size(4.dp))
-                    Text(styleLabel(para?.heading ?: 0)); Icon(Icons.Outlined.KeyboardArrowDown, null)
+                    Text(if (current != null) styleName(current) else styleLabel(para?.heading ?: 0), maxLines = 1, modifier = Modifier.widthIn(max = 150.dp), overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Outlined.KeyboardArrowDown, null)
                 }
                 DropdownMenu(styleMenu, { styleMenu = false }) {
-                    val options = listOf(0 to "normal", 1 to "heading 1", 2 to "heading 2", 3 to "heading 3")
-                    options.forEach { (level, name) ->
-                        val id = styles.firstOrNull { it.second.equals(name, true) }?.first
-                        if (level == 0 || id != null) DropdownMenuItem(text = { Text(styleLabel(level)) }, onClick = { styleMenu = false; c.setHeading(level, if (level == 0) id else id) })
+                    if (styleInfo.isNotEmpty()) {
+                        // The document's own styles, each shown in its own look.
+                        val ordered = styleInfo.sortedWith(compareBy({ if (it.name.equals("Normal", true)) 0 else if (it.headingLevel > 0) it.headingLevel else 20 }, { it.name }))
+                        ordered.forEach { st ->
+                            DropdownMenuItem(text = {
+                                Text(styleName(st), fontWeight = if (st.bold || st.headingLevel > 0) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                                    fontStyle = if (st.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                                    fontSize = ((st.sizePt ?: 11f).coerceIn(10f, 22f) * 1.3f).let { androidx.compose.ui.unit.TextUnit(it, androidx.compose.ui.unit.TextUnitType.Sp) })
+                            }, onClick = { styleMenu = false; c.setStyle(st) })
+                        }
+                    } else {
+                        val options = listOf(0 to "normal", 1 to "heading 1", 2 to "heading 2", 3 to "heading 3")
+                        options.forEach { (level, name) ->
+                            val id = styles.firstOrNull { it.second.equals(name, true) }?.first
+                            if (level == 0 || id != null) DropdownMenuItem(text = { Text(styleLabel(level)) }, onClick = { styleMenu = false; c.setHeading(level, if (level == 0) id else id) })
+                        }
                     }
                 }
             }
@@ -533,7 +557,9 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
             Tog(Icons.Outlined.FormatUnderlined, R.string.underline, st.underline, simple) { c.toggle(RichText.Toggle.UNDERLINE) }
             if (!simple) Tog(Icons.Outlined.FormatStrikethrough, R.string.strike, st.strike, false) { c.toggle(RichText.Toggle.STRIKE) }
             Btn(Icons.Outlined.TextDecrease, R.string.smaller, simple) { c.growSize(-1f) }
-            Text("${(st.sizePt ?: BASE_PT).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() }}", style = MaterialTheme.typography.labelLarge)
+            // The size the text really has: its own, or its style's.
+            val shown = remember(tick) { c.shownSize() }
+            Text(shown.let { if (it % 1f == 0f) it.toInt().toString() else "%.1f".format(it) }, style = MaterialTheme.typography.labelLarge)
             Btn(Icons.Outlined.TextIncrease, R.string.larger, simple) { c.growSize(1f) }
             Btn(Icons.Outlined.FormatColorText, R.string.text_color, simple) { onColor("text") }
             Btn(Icons.Outlined.FormatColorFill, R.string.highlight, simple) { onColor("highlight") }
@@ -541,7 +567,37 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
             Tog(Icons.Outlined.FormatAlignCenter, R.string.align_center, para?.align == Align.CENTER, simple) { c.setAlign(Align.CENTER) }
             Tog(Icons.AutoMirrored.Outlined.FormatAlignRight, if (simple) R.string.align_right_short else R.string.align_right, para?.align == Align.END, simple) { c.setAlign(Align.END) }
             if (!simple) Tog(Icons.Outlined.FormatAlignJustify, R.string.align_justify, para?.align == Align.JUSTIFY, false) { c.setAlign(Align.JUSTIFY) }
-            Tog(Icons.AutoMirrored.Outlined.FormatListBulleted, R.string.bullets, para?.list == true, simple) { c.toggleList() }
+            Tog(Icons.AutoMirrored.Outlined.FormatListBulleted, R.string.bullets, para?.list == true && (para.listKind ?: io.matita.engine.word.ListKind.BULLET) == io.matita.engine.word.ListKind.BULLET, simple) { c.toggleList(io.matita.engine.word.ListKind.BULLET) }
+            Tog(Icons.Outlined.FormatListNumbered, R.string.numbering, para?.list == true && para.listKind != null && para.listKind != io.matita.engine.word.ListKind.BULLET, simple) { c.toggleList(io.matita.engine.word.ListKind.DECIMAL) }
+            if (!simple) {
+                Btn(Icons.AutoMirrored.Outlined.FormatIndentDecrease, R.string.indent_less, false) { c.indent(-1) }
+                Btn(Icons.AutoMirrored.Outlined.FormatIndentIncrease, R.string.indent_more, false) { c.indent(1) }
+                Box {
+                    var spacingMenu by remember { mutableStateOf(false) }
+                    Tog(Icons.Outlined.FormatLineSpacing, R.string.line_spacing, (para?.lineSpacing ?: 1f) > 1.05f, false) { spacingMenu = true }
+                    DropdownMenu(spacingMenu, { spacingMenu = false }) {
+                        listOf(1f, 1.15f, 1.5f, 2f).forEach { k ->
+                            DropdownMenuItem(text = { Text((if (k == 1f) "1" else k.toString()).replace('.', ',')) },
+                                leadingIcon = { if ((para?.lineSpacing ?: 1f) == k) Icon(Icons.Outlined.Check, null) }, onClick = { spacingMenu = false; c.setLineSpacing(if (k == 1f) null else k) })
+                        }
+                    }
+                }
+                Box {
+                    var fontMenu by remember { mutableStateOf(false) }
+                    Btn(Icons.Outlined.FontDownload, R.string.font, false) { fontMenu = true }
+                    DropdownMenu(fontMenu, { fontMenu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.font_default)) }, onClick = { fontMenu = false; c.setFont(null) },
+                            leadingIcon = { if (st.font == null) Icon(Icons.Outlined.Check, null) })
+                        FONTS.forEach { f ->
+                            DropdownMenuItem(text = { Text(f, fontFamily = when (FontNameSpan.familyOf(f)) {
+                                android.graphics.Typeface.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
+                                android.graphics.Typeface.MONOSPACE -> androidx.compose.ui.text.font.FontFamily.Monospace
+                                else -> androidx.compose.ui.text.font.FontFamily.SansSerif }) },
+                                leadingIcon = { if (st.font.equals(f, true)) Icon(Icons.Outlined.Check, null) }, onClick = { fontMenu = false; c.setFont(f) })
+                        }
+                    }
+                }
+            }
             Btn(Icons.Outlined.Image, R.string.insert_picture, simple) { onPicture() }
             if (!simple) {
                 Tog(Icons.Outlined.Superscript, R.string.superscript, st.vertAlign == io.matita.engine.word.VertAlign.SUPER, false) { c.toggle(RichText.Toggle.SUPER) }
@@ -562,6 +618,40 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
         }
       }
     }
+}
+
+/** Page margins: the usual presets, or each side in centimetres. */
+@Composable
+private fun MarginsDialog(current: IntArray?, onDismiss: () -> Unit, onOk: (IntArray) -> Unit) {
+    fun cm(tw: Int) = "%.2f".format(tw / 566.93f).trimEnd('0').trimEnd('.', ',')
+    val now = current ?: intArrayOf(1440, 1440, 1440, 1440)
+    val fields = remember { now.map { mutableStateOf(cm(it)) } }
+    fun parsed() = fields.map { f -> f.value.replace(',', '.').toFloatOrNull()?.takeIf { it in 0f..10f }?.let { (it * 566.93f).toInt() } }
+    val presets = listOf(R.string.margins_normal to intArrayOf(1440, 1440, 1440, 1440), R.string.margins_narrow to intArrayOf(720, 720, 720, 720),
+        R.string.margins_moderate to intArrayOf(1440, 1080, 1440, 1080), R.string.margins_wide to intArrayOf(1440, 2880, 1440, 2880))
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.margins)) },
+        text = {
+            Column {
+                presets.forEach { (label, m) ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(m.contentEquals(now), role = androidx.compose.ui.semantics.Role.RadioButton) { onOk(m) },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(m.contentEquals(now), null)
+                        Text(stringResource(label), Modifier.padding(start = 8.dp))
+                    }
+                }
+                Text(stringResource(R.string.margins_custom), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                val names = listOf(R.string.margin_top, R.string.margin_right, R.string.margin_bottom, R.string.margin_left)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    fields.forEachIndexed { i, f ->
+                        OutlinedTextField(f.value, { f.value = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(names[i]), maxLines = 1) },
+                            suffix = { Text("cm") }, isError = parsed()[i] == null,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onOk(parsed().map { it!! }.toIntArray()) }, enabled = parsed().all { it != null }) { Text(stringResource(R.string.apply)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 /** A name for a document (rename, save a copy): the extension stays as it is. */
@@ -601,6 +691,26 @@ private fun LinkDialog(current: String?, onDismiss: () -> Unit, onOk: (String?) 
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
             }
         })
+}
+
+/** Fonts every Word installation has: what the person picks is what others see in Word. */
+private val FONTS = listOf("Calibri", "Arial", "Times New Roman", "Georgia", "Verdana", "Courier New")
+
+/** A style's name as Word shows it in the person's language (built-in styles), or as it is in the file. */
+@Composable
+private fun styleName(st: io.matita.engine.word.StyleInfo): String {
+    val n = st.name.lowercase()
+    return when {
+        n == "normal" -> stringResource(R.string.style_normal)
+        n == "title" -> stringResource(R.string.style_title)
+        n == "subtitle" -> stringResource(R.string.style_subtitle)
+        n == "quote" -> stringResource(R.string.style_quote)
+        n == "intense quote" -> stringResource(R.string.style_quote_intense)
+        n == "list paragraph" -> stringResource(R.string.style_list_paragraph)
+        n == "no spacing" -> stringResource(R.string.style_no_spacing)
+        st.headingLevel > 0 && n.startsWith("heading") -> stringResource(R.string.style_heading_n, st.headingLevel)
+        else -> st.name
+    }
 }
 
 @Composable

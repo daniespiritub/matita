@@ -203,6 +203,9 @@ class TextEditorController(
     private var pending: RunStyle? = null
     var pageNumbers: Boolean = original.hasPageNumbers
         set(v) { field = v; structuralSinceSave = true; markDirty() }
+    /** Page margins (twips: top, right, bottom, left). */
+    var margins: IntArray? = original.margins
+        set(v) { field = v; structuralSinceSave = true; markDirty() }
 
     private val dp = context.resources.displayMetrics.density
     private var baseSp = 17f * zoom
@@ -258,6 +261,7 @@ class TextEditorController(
         root.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) root.post { revealCursor() }
         }
+        renumber()
         // A new, empty document: the cursor waits in the text, not in the header above it.
         if (textBlocks.size == 1 && textBlocks[0].length() == 0) textBlocks[0].post { textBlocks[0].requestFocus() }
     }
@@ -296,20 +300,86 @@ class TextEditorController(
         track(et)
         val h = histories.getValue(et)
         et.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            /** Backspace that joins a list item to the paragraph above: take the bullet off instead (as Word does). */
+            private var unlistAt = -1
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                unlistAt = -1
+                if (internalEdit || plainOnly || s !is Spanned || count != 1 || after != 0 || s[start] != '\n' || start + 1 > s.length) return
+                val next = RichText.paraAt(s, start + 1, start + 1)
+                if (next?.list == true) unlistAt = start
+            }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val p = pending
                 if (p != null && count > 0 && !plainOnly) {
                     val ed = et.text
                     et.post { if (start + count <= ed.length) RichText.rewrite(ed, start, start + count) { p } }
                 }
+                if (!internalEdit && !plainOnly && count == 1 && before == 0 && s is Spanned && start < s.length && s[start] == '\n') {
+                    val at = start
+                    mainHandler.post { afterEnter(et, at) }
+                }
             }
-            override fun afterTextChanged(s: Editable?) { h.touched() }
+            override fun afterTextChanged(s: Editable?) {
+                val at = unlistAt
+                if (at >= 0 && s != null) {
+                    unlistAt = -1
+                    mainHandler.post {
+                        val ed = et.text
+                        if (at > ed.length) return@post
+                        internalEdit = true
+                        try { ed.insert(at, "\n") } finally { internalEdit = false }
+                        RichText.setParagraph(ed, at + 1, at + 1) { it.with(list = false) }
+                        et.setSelection(at + 1)
+                        renumber()
+                    }
+                }
+                h.touched()
+                if (!plainOnly) renumber()
+            }
         })
         et.onSelection = { _, _ -> pending = null; selectionTick.value++ }
         if (focused == null) focused = et
         textBlocks += et
         return et
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** True while the editor itself changes the text (not the person typing). */
+    private var internalEdit = false
+
+    /** Numbers of numbered items, across the whole document. */
+    fun renumber() {
+        RichText.renumber(textBlocks.map { it.text })
+        textBlocks.forEach { it.invalidate() }
+    }
+
+    /**
+     * After Enter: on an empty list item the list ends (the item becomes a normal paragraph),
+     * and after a heading the new paragraph is normal text.
+     */
+    private fun afterEnter(et: DocEditText, at: Int) {
+        val ed = et.text
+        if (at >= ed.length || ed[at] != '\n') return
+        val prevRange = RichText.paragraphRange(ed, at, at)
+        val prev = RichText.paraAt(ed, prevRange.first, at) ?: return
+        if (prev.list && prevRange.first == at) {
+            // Enter on an empty item: no new item, the list ends here.
+            internalEdit = true
+            try { ed.delete(at, at + 1) } finally { internalEdit = false }
+            RichText.setParagraph(ed, at, at) { it.with(list = false) }
+            et.setSelection(at.coerceAtMost(ed.length))
+            renumber()
+            return
+        }
+        if (prev.heading > 0 && at + 1 <= ed.length) {
+            val nextEnd = ed.indexOf('\n', at + 1).let { if (it < 0) ed.length else it }
+            if (nextEnd == at + 1 || at + 1 == ed.length) {
+                val normal = original.styleInfo.firstOrNull { it.name.equals("Normal", true) }
+                RichText.setParagraph(ed, at + 1, at + 1) { it.with(styleId = normal?.id, heading = 0, styleSizePt = normal?.sizePt) }
+                pending = null
+            }
+        }
     }
 
     /** Shows the document's pictures in place of their object characters (U+FFFC). */
@@ -490,7 +560,7 @@ class TextEditorController(
             }
         }
         return original.copy(blocks = blocks, header = header?.text?.toString().orEmpty(), footer = footer?.text?.toString().orEmpty(), hasPageNumbers = pageNumbers,
-            newPictures = HashMap(newPictures))
+            newPictures = HashMap(newPictures), margins = margins)
     }
 
     fun plainText(): String = textBlocks.joinToString("\n") { it.text.toString() }
@@ -614,7 +684,7 @@ class TextEditorController(
     }
 
     fun setSize(pt: Float?) = charCommand { it.copy(sizePt = pt) }
-    fun growSize(delta: Float) = charCommand { it.copy(sizePt = ((it.sizePt ?: BASE_PT) + delta).coerceIn(6f, 96f)) }
+    fun growSize(delta: Float) { val base = shownSize(); charCommand { it.copy(sizePt = ((it.sizePt ?: base) + delta).coerceIn(6f, 96f)) } }
     fun setColor(rgb: Int?) = charCommand { it.copy(color = rgb) }
     fun setHighlight(rgb: Int?) = charCommand { it.copy(highlight = rgb) }
     fun clearFormatting() = charCommand { RunStyle(font = it.font) }
@@ -628,7 +698,62 @@ class TextEditorController(
     }
 
     fun setAlign(a: Align) = paraCommand { it.with(align = a) }
-    fun toggleList() = paraCommand { it.with(list = !it.list) }
+    fun toggleList() = toggleList(io.matita.engine.word.ListKind.BULLET)
+
+    /**
+     * Bullets or numbers on the paragraphs with the cursor; pressed again with the same look,
+     * the list goes. A numbered item right after another one continues that list.
+     */
+    fun toggleList(kind: io.matita.engine.word.ListKind) {
+        val (et, s, _) = target() ?: return
+        val cur = currentParagraph()
+        // Numbers in any style (1., a., i.) count as "numbered": the button takes them off.
+        fun family(k: io.matita.engine.word.ListKind?) = (k ?: io.matita.engine.word.ListKind.BULLET) == io.matita.engine.word.ListKind.BULLET
+        val on = cur?.list == true && family(cur.listKind) == family(kind)
+        val r = RichText.paragraphRange(et.text, s, s)
+        val above = if (r.first > 0) RichText.paraAt(et.text, RichText.paragraphRange(et.text, r.first - 1, r.first - 1).first, r.first - 1) else null
+        val e = et.selectionEnd.coerceAtLeast(s)
+        val endPara = RichText.paragraphRange(et.text, e, e)
+        val below = if (endPara.last + 2 <= et.length()) RichText.paraAt(et.text, endPara.last + 2, endPara.last + 2) else null
+        val id = when {
+            above?.list == true && family(above.listKind) == family(kind) -> above.listId
+            below?.list == true && family(below.listKind) == family(kind) -> below.listId
+            cur?.list == true && family(cur.listKind) == family(kind) -> cur.listId
+            else -> -(++newListIds)
+        }
+        paraCommand { if (on) it.with(list = false) else it.with(list = true, listKind = kind, listId = id, listText = null, indentTwips = null) }
+        renumber()
+    }
+    private var newListIds = 0
+
+    /** One step right or left: a list item changes level, other paragraphs are indented by 1.27 cm. */
+    fun indent(step: Int) {
+        paraCommand {
+            if (it.list) {
+                val l = (it.level + step).coerceIn(0, 8)
+                // Numbered lists go 1. → a. → i. by level, as in Word (and as the saved file numbers them).
+                val k = it.listKind
+                val nk = if (k == io.matita.engine.word.ListKind.DECIMAL || k == io.matita.engine.word.ListKind.LOWER_LETTER || k == io.matita.engine.word.ListKind.LOWER_ROMAN)
+                    listOf(io.matita.engine.word.ListKind.DECIMAL, io.matita.engine.word.ListKind.LOWER_LETTER, io.matita.engine.word.ListKind.LOWER_ROMAN)[l % 3] else k
+                it.with(level = l, listKind = nk, listText = if (nk != k) null else it.listText)
+            }
+            else it.with(indentTwips = (((it.indentTwips ?: 0) / 720 + step) * 720).coerceIn(0, 720 * 8).takeIf { v -> v > 0 })
+        }
+        renumber()
+    }
+
+    fun setLineSpacing(k: Float?) = paraCommand { it.with(lineSpacing = k) }
+
+    /** A paragraph style of the document (headings, quote, list styles…). */
+    fun setStyle(st: io.matita.engine.word.StyleInfo?) = paraCommand {
+        if (st == null) it.with(styleId = null, heading = 0, styleSizePt = original.styleInfo.firstOrNull { s -> s.name.equals("Normal", true) }?.sizePt)
+        else it.with(styleId = st.id, heading = st.headingLevel, styleSizePt = st.sizePt)
+    }
+
+    fun setFont(name: String?) = charCommand { it.copy(font = name) }
+
+    /** Size shown for the text at the cursor: its own, or the one its style gives it. */
+    fun shownSize(): Float = currentStyle().sizePt ?: currentParagraph()?.let { p -> p.styleSizePt } ?: BASE_PT
     /** level 0 = normal paragraph. [styleId] must exist in the document (see WordContent.paragraphStyles). */
     fun setHeading(level: Int, styleId: String?) = paraCommand { it.with(styleId = styleId, heading = level) }
 

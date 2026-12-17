@@ -812,4 +812,27 @@
     <string name="renamed_to">Ahora se llama %1$s</string>
     <string name="name_invalid">El nombre no puede llevar / \\ : * ? \" &lt; &gt; |</string>
     <string name="plain_field_hint">El encabezado, el pie y las celdas son texto simple: el formato se aplica al texto del documento.</string>
+    <string name="numbering">Numeración</string>
+    <string name="indent_less">Reducir sangría</string>
+    <string name="indent_more">Aumentar sangría</string>
+    <string name="line_spacing">Interlineado</string>
+    <string name="font">Fuente</string>
+    <string name="font_default">Fuente del documento</string>
+    <string name="style_title">Título del documento</string>
+    <string name="style_subtitle">Subtítulo</string>
+    <string name="style_quote">Cita</string>
+    <string name="style_quote_intense">Cita destacada</string>
+    <string name="style_list_paragraph">Párrafo de lista</string>
+    <string name="style_no_spacing">Sin espaciado</string>
+    <string name="style_heading_n">Título %1$d</string>
+    <string name="margins">Márgenes</string>
+    <string name="margins_normal">Normales (2,54 cm)</string>
+    <string name="margins_narrow">Estrechos (1,27 cm)</string>
+    <string name="margins_moderate">Moderados</string>
+    <string name="margins_wide">Anchos</string>
+    <string name="margins_custom">Cada lado</string>
+    <string name="margin_top">Arriba</string>
+    <string name="margin_right">Derecha</string>
+    <string name="margin_bottom">Abajo</string>
+    <string name="margin_left">Izquierda</string>
 </resources>
