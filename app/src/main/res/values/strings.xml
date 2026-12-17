@@ -836,4 +836,22 @@
     <string name="margin_right">Right</string>
     <string name="margin_bottom">Bottom</string>
     <string name="margin_left">Left</string>
+    <string name="row_above">Row above</string>
+    <string name="row_below">Row below</string>
+    <string name="column_left">Column left</string>
+    <string name="column_right">Column right</string>
+    <string name="delete_table">Delete table</string>
+    <string name="delete_table_confirm">The table and everything in it will be deleted.</string>
+    <string name="insert_table">Table</string>
+    <string name="rows">Rows</string>
+    <string name="columns">Columns</string>
+    <string name="insert">Insert</string>
+    <string name="cell_at">Row %1$d, column %2$d</string>
+    <string name="table_merged_columns">This table has joined cells: columns can only be changed in Word. Rows can.</string>
+    <string name="toc_block">Table of contents (it is updated when the document is opened in Word)</string>
+    <string name="color_gray">Grey</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_cyan">Cyan</string>
+    <string name="color_magenta">Magenta</string>
 </resources>

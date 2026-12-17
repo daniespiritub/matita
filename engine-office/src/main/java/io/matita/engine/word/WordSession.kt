@@ -163,12 +163,18 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                     val t = element as XWPFTable
                     val cells = rowsOf(t).map { row -> row.tableCells.map { cellText(it) } }
                     tables += t to cells
-                    blocks += WordBlock.Table(index, cells)
+                    val merged = runCatching { t.ctTbl.trList.any { tr -> tr.tcList.any { tc -> tc.tcPr?.let { it.isSetGridSpan || it.isSetVMerge || it.isSetHMerge } == true } } }.getOrDefault(true)
+                    blocks += WordBlock.Table(index, cells, merged = merged)
                     lastNonParagraph = t
                 }
                 else -> {
                     flush()
-                    blocks += WordBlock.Opaque(index, element.elementType.name)
+                    // Shown read-only with its text (an index, a cover page…): it is kept exactly as it is.
+                    val sdt = element as? org.apache.poi.xwpf.usermodel.XWPFSDT
+                    val text = runCatching { sdt?.content?.text }.getOrNull().orEmpty().trim()
+                    val toc = runCatching { sdt?.let { it.content.toString(); (it as? org.apache.poi.xwpf.usermodel.XWPFAbstractSDT)?.tag?.contains("TOC", true) == true } }.getOrNull() == true ||
+                        text.isNotEmpty() && runCatching { doc.document.body.xmlText().contains("Table of Contents") }.getOrDefault(false) && index < 6
+                    blocks += WordBlock.Opaque(index, element.elementType.name, text, toc)
                     lastNonParagraph = element
                 }
             }
@@ -212,7 +218,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         pendingPictures = content.newPictures
         newTexts.forEachIndexed { i, block -> applyTextBlock(textRefs[i], block.paragraphs, warnings) }
         pendingPictures = emptyMap()
-        newTables.forEachIndexed { i, block -> applyTable(tableRefs[i].first, tableRefs[i].second, block.cells) }
+        newTables.forEachIndexed { i, block -> applyTable(tableRefs[i].first, tableRefs[i].second, block) }
         applyHeaderFooter(content)
         val nowMargins = runCatching { doc.document.body.sectPr?.pgMar?.let { m -> intArrayOf(twips(m.top), twips(m.right), twips(m.bottom), twips(m.left)) } }.getOrNull()
         content.margins?.let { if (!it.contentEquals(nowMargins)) applyMargins(it) }
@@ -838,6 +844,105 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         } finally {
             cursor.dispose()
         }
+    }
+
+    private fun applyTable(t: XWPFTable, before: List<List<String>>, block: WordBlock.Table) {
+        if (block.deleted) { doc.removeBodyElement(doc.getPosOfTable(t)); return }
+        val rowsFrom = block.rowOrigins; val colsFrom = block.colOrigins
+        if (rowsFrom == null && colsFrom == null) return applyTable(t, before, block.cells)
+        // Rows and columns rebuilt from copies of the originals (each cell keeps its borders, shading,
+        // width and text format); new ones copy their neighbour and start empty.
+        val ct = t.ctTbl
+        val oldRows = ct.trList.map { it.copy() as org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRow }
+        if (oldRows.isEmpty()) return
+        val rows = rowsFrom ?: oldRows.indices.toList()
+        val cols = colsFrom
+        val newRows = mutableListOf<org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRow>()
+        rows.forEachIndexed { r, o ->
+            val fresh = o < 0 || o >= oldRows.size
+            val base = (if (!fresh) oldRows[o] else oldRows[rows.take(r).lastOrNull { it in oldRows.indices } ?: (rows.drop(r).firstOrNull { it in oldRows.indices } ?: 0)]).copy() as org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRow
+            if (cols != null && !block.merged) {
+                val tcs = base.tcList.map { it.copy() as org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTc }
+                while (base.sizeOfTcArray() > 0) base.removeTc(0)
+                cols.forEachIndexed { c, oc ->
+                    val src = tcs.getOrNull(if (oc >= 0) oc else (cols.take(c).lastOrNull { it >= 0 } ?: cols.drop(c).firstOrNull { it >= 0 } ?: 0)) ?: tcs.lastOrNull()
+                    val tc = base.addNewTc()
+                    if (src != null) tc.set(src)
+                    if (oc < 0 && src != null) clearCell(tc)
+                }
+            }
+            if (fresh) base.tcList.forEach { clearCell(it) }
+            newRows += base
+        }
+        while (ct.sizeOfTrArray() > 0) ct.removeTr(0)
+        newRows.forEach { ct.addNewTr().set(it) }
+        // Column widths follow the columns.
+        if (cols != null && !block.merged && ct.tblGrid == null) {
+            // No grid in the file (some programs leave it out): one with equal columns, as Word expects.
+            val g = ct.addNewTblGrid(); repeat(cols.size) { g.addNewGridCol().w = BigInteger.valueOf((9000 / cols.size.coerceAtLeast(1)).toLong()) }
+        } else if (cols != null && !block.merged && ct.tblGrid != null) {
+            val widths = ct.tblGrid.gridColList.map { it.w?.toString() }
+            while (ct.tblGrid.sizeOfGridColArray() > 0) ct.tblGrid.removeGridCol(0)
+            cols.forEachIndexed { c, oc ->
+                val w = widths.getOrNull(if (oc >= 0) oc else (cols.take(c).lastOrNull { it >= 0 } ?: 0))
+                ct.tblGrid.addNewGridCol().apply { if (w != null) runCatching { this.w = java.math.BigInteger(w) } }
+            }
+        }
+        // Text: only cells whose text changed are rewritten (in place).
+        val fresh = XWPFTable(ct, t.body).rows
+        block.cells.forEachIndexed { r, row ->
+            row.forEachIndexed { c, text ->
+                val o = rows.getOrNull(r) ?: -1
+                val oc = cols?.getOrNull(c) ?: c
+                val was = if (o >= 0 && oc >= 0) before.getOrNull(o)?.getOrNull(oc) else ""
+                if (was == text) return@forEachIndexed
+                fresh.getOrNull(r)?.getCell(c)?.let { setCellText(it, text) }
+            }
+        }
+    }
+
+    /** An empty copy of a cell: its look stays, its text and pictures go. */
+    private fun clearCell(tc: org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTc) {
+        while (tc.sizeOfPArray() > 1) tc.removeP(tc.sizeOfPArray() - 1)
+        while (tc.sizeOfTblArray() > 0) tc.removeTbl(0)
+        if (tc.sizeOfPArray() == 0) tc.addNewP()
+        val p = tc.getPArray(0)
+        while (p.sizeOfRArray() > 0) p.removeR(0)
+        while (p.sizeOfHyperlinkArray() > 0) p.removeHyperlink(0)
+    }
+
+    /**
+     * Inserts an empty table of [rows] × [cols] after paragraph [paragraph] of text block [block]
+     * (as numbered in the last [read]); call [read] again after.
+     */
+    fun insertTable(block: Int, paragraph: Int, rows: Int, cols: Int): Int {
+        val ref = textRefs[block]
+        val anchor = ref.paragraphs.getOrNull(paragraph)?.first ?: ref.paragraphs.lastOrNull()?.first
+        val cursor = anchor?.ctp?.newCursor()?.also { it.toEndToken(); it.toNextToken() } ?: doc.document.body.newCursor().also { it.toEndToken() }
+        val t = try { doc.insertNewTbl(cursor) } finally { cursor.dispose() } ?: doc.createTable()
+        val ct = t.ctTbl
+        while (ct.sizeOfTrArray() > 0) ct.removeTr(0)
+        val pr = if (ct.tblPr != null) ct.tblPr else ct.addNewTblPr()
+        if (doc.styles?.styleExist("TableGrid") == true) (if (pr.isSetTblStyle) pr.tblStyle else pr.addNewTblStyle()).`val` = "TableGrid"
+        else {
+            // No table style in the document: plain single borders, as Word's default table.
+            val b = if (pr.isSetTblBorders) pr.tblBorders else pr.addNewTblBorders()
+            listOf(b.addNewTop(), b.addNewLeft(), b.addNewBottom(), b.addNewRight(), b.addNewInsideH(), b.addNewInsideV()).forEach {
+                it.`val` = org.openxmlformats.schemas.wordprocessingml.x2006.main.STBorder.SINGLE; it.sz = BigInteger.valueOf(4); it.color = "auto"
+            }
+        }
+        (if (pr.isSetTblW) pr.tblW else pr.addNewTblW()).apply { type = org.openxmlformats.schemas.wordprocessingml.x2006.main.STTblWidth.PCT; w = BigInteger.valueOf(5000) }
+        val grid = if (ct.tblGrid != null) ct.tblGrid else ct.addNewTblGrid()
+        while (grid.sizeOfGridColArray() > 0) grid.removeGridCol(0)
+        val colW = 9000 / cols.coerceAtLeast(1)
+        repeat(cols) { grid.addNewGridCol().w = BigInteger.valueOf(colW.toLong()) }
+        repeat(rows) {
+            val tr = ct.addNewTr()
+            repeat(cols) { tr.addNewTc().apply { addNewTcPr().addNewTcW().apply { type = org.openxmlformats.schemas.wordprocessingml.x2006.main.STTblWidth.DXA; w = BigInteger.valueOf(colW.toLong()) }; addNewP() } }
+        }
+        // Word needs a paragraph between two tables and after a table at the very end.
+        if (anchor == null || doc.getPosOfTable(t) == doc.bodyElements.size - 1) doc.createParagraph()
+        return doc.getPosOfTable(t)
     }
 
     private fun applyTable(t: XWPFTable, before: List<List<String>>, after: List<List<String>>) {

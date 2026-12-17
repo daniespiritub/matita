@@ -89,6 +89,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.GridOff
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.VerticalAlignBottom
+import androidx.compose.material.icons.outlined.VerticalAlignTop
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatLineSpacing
@@ -165,6 +173,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val labels = TextEditorController.Labels(stringResource(R.string.header_hint), stringResource(R.string.footer_hint), stringResource(R.string.opaque_block), stringResource(R.string.doc_body),
         stringResource(R.string.add_row), stringResource(R.string.remove_row), stringResource(R.string.page_break))
     var reveal by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    /** After inserting a table: which table gets the cursor once the editor is built again. */
+    var focusTable by remember { mutableStateOf(-1) }
     val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
     var askRevert by remember { mutableStateOf(false) }
@@ -202,6 +212,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     }
     LaunchedEffect(controller) {
         if (l?.startDirty == true) controller?.dirty?.value = true
+        if (focusTable >= 0) { controller?.focusTable(focusTable); focusTable = -1 }
+        controller?.notice?.collect { m -> if (m != null) { vm.say(m); controller.notice.value = null } }
         reveal?.let { (b, p) -> controller?.reveal(b, p); reveal = null }
     }
 
@@ -258,6 +270,10 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }
             // Typing that happened while the file was being written stays marked as unsaved.
             c.markSaved(at); state = if (c.dirty.value) SaveState.DIRTY else SaveState.SAVED
+            if (content.blocks.any { it is WordBlock.Table && it.deleted } && data.session != null) {
+                val fresh = withContext(Dispatchers.IO) { mutex.withLock { data.session.read() } }
+                loaded = Loaded(data.session, null, fresh, data.fromRecovery, startDirty = c.dirty.value)
+            }
             // An explicit Save is the new point to go back to; an automatic one is not.
             if (silent) original.autosaved = true else { original.autosaved = false; ref?.let { original.keep(it) } }
             if (warnings.isNotEmpty()) vm.say(warningText(warnings)) else if (!silent) vm.say(ctx.getString(R.string.saved))
@@ -302,6 +318,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var askCopy by remember { mutableStateOf(false) }
     var askLink by remember { mutableStateOf(false) }
     var askMargins by remember { mutableStateOf(false) }
+    var askTable by remember { mutableStateOf(false) }
     BackHandler(enabled = state == SaveState.DIRTY) { confirmLeave = true }
 
     var menu by remember { mutableStateOf(false) }
@@ -310,8 +327,10 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var showZoom by remember { mutableStateOf(false) }
     var colorFor by remember { mutableStateOf<String?>(null) }
     val tts = rememberTts()
-    val dictate = rememberDictation { text -> controller?.insertAtCursor(if (text.isNotEmpty()) "$text " else text) }
+    val dictate = rememberDictation { text -> controller?.dictate(text) }
     val tick by (controller?.selectionTick ?: kotlinx.coroutines.flow.MutableStateFlow(0)).collectAsState()
+    // Physical keyboard: Ctrl+S saves, Ctrl+F finds.
+    LaunchedEffect(controller) { controller?.shortcut = { ch -> when (ch) { 's' -> { scope.launch { save(false) }; true }; 'f' -> { findOpen = true; true }; else -> false } } }
 
     var exporting by remember { mutableStateOf(false) }
     fun exportPdf(then: (java.io.File) -> Unit) = scope.launch {
@@ -400,7 +419,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             )
         },
         bottomBar = { if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, l.content.styleInfo, onColor = { colorFor = it }, onPicture = { pickPicture.launch(arrayOf("image/*")) },
-            onLink = { askLink = true }) },
+            onLink = { askLink = true }, onTable = { askTable = true }) },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
             when {
@@ -460,6 +479,29 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }.onFailure { vm.say(friendlyError(ctx, it)) }
         }
     }
+    if (askTable && controller != null) TableDialog(onDismiss = { askTable = false }) { rows, cols ->
+        askTable = false
+        val c = controller; val data = loaded
+        if (data?.session != null) scope.launch {
+            // The text so far goes into the document, the table is added after the paragraph with the
+            // cursor, and the editor is built again with it (the table's first cell gets the cursor).
+            val (block, para) = c.cursorParagraph()
+            val content = c.content()
+            runCatching {
+                val (fresh, ordinal) = mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        data.session.apply(content)
+                        val pos = data.session.insertTable(block, para, rows, cols)
+                        val read = data.session.read()
+                        read to read.blocks.filterIsInstance<WordBlock.Table>().indexOfFirst { it.sourceIndex == pos }
+                    }
+                }
+                focusTable = ordinal
+                loaded = Loaded(data.session, null, fresh, data.fromRecovery, startDirty = true)
+                state = SaveState.DIRTY
+            }.onFailure { vm.say(friendlyError(ctx, it)) }
+        }
+    }
     if (askMargins && controller != null) MarginsDialog(controller.margins, onDismiss = { askMargins = false }) { m -> askMargins = false; controller.margins = m }
     if (askLink && controller != null) LinkDialog(controller.currentLink(), onDismiss = { askLink = false }) { url -> askLink = false; controller.setLink(url) }
     askRecovery?.let { f ->
@@ -486,6 +528,11 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }
         },
     )
+    val removeTable by (controller?.confirmRemoveTable ?: kotlinx.coroutines.flow.MutableStateFlow(null)).collectAsState()
+    removeTable?.let { drop ->
+        io.matita.app.ui.common.ConfirmDialog(stringResource(R.string.delete_table), stringResource(R.string.delete_table_confirm), stringResource(R.string.remove),
+            onConfirm = { drop(); controller?.confirmRemoveTable?.value = null }, onDismiss = { controller?.confirmRemoveTable?.value = null })
+    }
     val removeRow by (controller?.confirmRemoveRow ?: kotlinx.coroutines.flow.MutableStateFlow(null)).collectAsState()
     removeRow?.let { drop ->
         io.matita.app.ui.common.ConfirmDialog(stringResource(R.string.remove_row), stringResource(R.string.remove_row_confirm), stringResource(R.string.remove),
@@ -509,7 +556,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, styles: List<Pair<String, String>>, styleInfo: List<io.matita.engine.word.StyleInfo>,
-                      onColor: (String) -> Unit, onPicture: () -> Unit, onLink: () -> Unit) {
+                      onColor: (String) -> Unit, onPicture: () -> Unit, onLink: () -> Unit, onTable: () -> Unit) {
     val st = remember(tick) { c.currentStyle() }
     val para = remember(tick) { c.currentParagraph() }
     val text = remember(tick) { c.activeIsText }
@@ -599,6 +646,7 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
                 }
             }
             Btn(Icons.Outlined.Image, R.string.insert_picture, simple) { onPicture() }
+            Btn(Icons.Outlined.TableChart, R.string.insert_table, simple) { onTable() }
             if (!simple) {
                 Tog(Icons.Outlined.Superscript, R.string.superscript, st.vertAlign == io.matita.engine.word.VertAlign.SUPER, false) { c.toggle(RichText.Toggle.SUPER) }
                 Tog(Icons.Outlined.Subscript, R.string.subscript, st.vertAlign == io.matita.engine.word.VertAlign.SUB, false) { c.toggle(RichText.Toggle.SUB) }
@@ -606,6 +654,15 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
             Tog(Icons.Outlined.Link, R.string.link, st.link != null, simple) { onLink() }
             if (!simple) Btn(Icons.Outlined.InsertPageBreak, R.string.page_break, false) { c.insertPageBreak() }
             Btn(Icons.Outlined.FormatClear, R.string.clear_format, simple) { c.clearFormatting() }
+          } else if (c.inTable) {
+            // In a table cell: rows and columns where the cursor is.
+            Btn(Icons.Outlined.VerticalAlignTop, R.string.row_above, true) { c.tableRow(false) }
+            Btn(Icons.Outlined.VerticalAlignBottom, R.string.row_below, true) { c.tableRow(true) }
+            Btn(Icons.Outlined.Delete, R.string.delete_row, true) { c.tableDeleteRow() }
+            Btn(Icons.AutoMirrored.Outlined.ArrowBack, R.string.column_left, true) { c.tableColumn(false) }
+            Btn(Icons.AutoMirrored.Outlined.ArrowForward, R.string.column_right, true) { c.tableColumn(true) }
+            Btn(Icons.Outlined.Delete, R.string.delete_column, true) { c.tableDeleteColumn() }
+            Btn(Icons.Outlined.GridOff, R.string.delete_table, true) { c.tableDelete() }
           } else {
             Btn(Icons.Outlined.Image, R.string.insert_picture, simple) { onPicture() }
           }
@@ -618,6 +675,23 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
         }
       }
     }
+}
+
+/** Rows and columns of a new table. */
+@Composable
+private fun TableDialog(onDismiss: () -> Unit, onOk: (Int, Int) -> Unit) {
+    var rows by remember { mutableIntStateOf(3) }
+    var cols by remember { mutableIntStateOf(3) }
+    @Composable fun stepper(label: Int, v: Int, set: (Int) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        IconButton(onClick = { set((v - 1).coerceAtLeast(1)) }, enabled = v > 1) { Icon(Icons.Outlined.Remove, stringResource(R.string.smaller)) }
+        Text("$v", style = MaterialTheme.typography.titleMedium, modifier = Modifier.widthIn(min = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        IconButton(onClick = { set((v + 1).coerceAtMost(30)) }, enabled = v < 30) { Icon(Icons.Outlined.Add, stringResource(R.string.larger)) }
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.insert_table)) },
+        text = { Column { stepper(R.string.rows, rows) { rows = it }; stepper(R.string.columns, cols) { cols = it } } },
+        confirmButton = { Button(onClick = { onOk(rows, cols) }) { Text(stringResource(R.string.insert)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 /** Page margins: the usual presets, or each side in centimetres. */
@@ -796,6 +870,14 @@ private fun FindBar(c: TextEditorController, onClose: () -> Unit) {
     }
 }
 
+/** What each swatch is called, for TalkBack. */
+fun colorName(rgb: Int): Int = when (rgb) {
+    0x000000 -> R.string.color_black; 0x5F6368, 0xC0C0C0 -> R.string.color_gray; 0xC62828 -> R.string.color_red; 0xEF6C00 -> R.string.color_orange
+    0xF9A825, 0xFFFF00 -> R.string.color_yellow; 0x2E7D32, 0x00FF00 -> R.string.color_green; 0x00838F -> R.string.color_teal; 0x1565C0 -> R.string.color_blue
+    0x6A1B9A -> R.string.color_purple; 0xAD1457 -> R.string.color_pink; 0x00FFFF -> R.string.color_cyan; 0xFF00FF -> R.string.color_magenta
+    else -> R.string.text_color
+}
+
 val PALETTE = listOf(0x000000, 0x5F6368, 0xC62828, 0xEF6C00, 0xF9A825, 0x2E7D32, 0x00838F, 0x1565C0, 0x6A1B9A, 0xAD1457)
 val HIGHLIGHTS = listOf(0xFFFF00, 0x00FF00, 0x00FFFF, 0xFF00FF, 0xC0C0C0)
 
@@ -808,8 +890,10 @@ fun ColorDialog(onPick: (Int?) -> Unit, onDismiss: () -> Unit, highlight: Boolea
         text = {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 (if (highlight) HIGHLIGHTS else PALETTE).forEach { c ->
+                    val name = stringResource(colorName(c))
                     Surface(onClick = { onPick(c) }, shape = CircleShape, color = Color(0xFF000000.toInt() or c),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.size(48.dp)) {}
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = name }) {}
                 }
             }
         },

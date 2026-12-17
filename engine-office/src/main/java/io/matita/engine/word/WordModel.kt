@@ -79,11 +79,20 @@ sealed interface WordBlock {
     /** Consecutive paragraphs, edited together as one flowing text area. */
     data class Text(val paragraphs: List<WordParagraph>) : WordBlock
 
-    /** A table; each cell is edited as plain text (cell formatting is preserved). */
-    data class Table(val sourceIndex: Int, val cells: List<List<String>>) : WordBlock
+    /**
+     * A table; each cell is edited as plain text (cell formatting is preserved).
+     * [rowOrigins] / [colOrigins] say where each row / column came from in the file (-1 = added
+     * in the editor), so rows and columns can be added or removed anywhere; null = unchanged
+     * layout. [merged] tables (joined cells) only take row changes.
+     */
+    data class Table(
+        val sourceIndex: Int, val cells: List<List<String>>,
+        val rowOrigins: List<Int>? = null, val colOrigins: List<Int>? = null,
+        val deleted: Boolean = false, val merged: Boolean = false,
+    ) : WordBlock
 
     /** Body content kept untouched but not editable here (e.g. content controls). */
-    data class Opaque(val sourceIndex: Int, val description: String) : WordBlock
+    data class Opaque(val sourceIndex: Int, val description: String, val text: String = "", val isToc: Boolean = false) : WordBlock
 }
 
 data class WordContent(

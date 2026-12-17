@@ -65,24 +65,24 @@ Comparación con Google Docs/Sheets/Slides, Word/Excel/PowerPoint móvil, Adobe 
 | ✅ | A | Formato, deshacer, dictado e imagen actuaban sobre el cuerpo aunque el cursor estuviera en una tabla, el encabezado o el pie. Ahora siguen al campo con el cursor: en encabezado, pie y celdas la barra lo dice («texto simple») y solo ofrece lo que vale allí; deshacer y dictado actúan donde estás. Probado en el S21. |
 | ✅ | A | Al editar una letra, todo el párrafo heredaba el formato de la primera palabra. El motor ya no reconstruye el párrafo: edita en su sitio, cada trozo conserva sus propiedades (también las que el editor no muestra) y lo nuevo toma el formato del carácter anterior, como en Word. Tests `WordFidelityTest` (5). |
 | ✅ | A | Notas al pie, comentarios, campos y marcadores se quedan donde estaban al editar el párrafo; los enlaces se conservan, se ven y se pueden crear, cambiar o quitar. Tests `WordFidelityTest`; en el S21, enlace creado y guardado como hipervínculo real. |
-| | A | Listas numeradas se ven y exportan como viñetas; se pierden los niveles. |
-| ⏳ | A | Faltaban herramientas. ✅ Superíndice y subíndice, enlace, salto de página, «Guardar una copia». Pendiente: tabla, lista numerada, sangría, interlineado, fuente, márgenes. |
+| ✅ | A | Listas numeradas: se leen del archivo (1., a), i., A.…), se ven con su número y nivel, se crean y se guardan como numeración real de Word; cada lista nueva empieza en 1. Intro en un elemento vacío termina la lista; Retroceso al principio quita el número. Tests `WordFidelityTest.numberedListsLevelsIndentSpacingMargins`, `TextEditorTest.numberedListsBehaveLikeWord`. |
+| ✅ | A | Herramientas: superíndice y subíndice, enlace, salto de página, «Guardar una copia», insertar tabla (filas × columnas), lista numerada, sangría (niveles de lista), interlineado (1 / 1,15 / 1,5 / 2), fuente (las de Word, vistas con la familia más parecida) y márgenes (predefinidos o por lado en cm). Probado en el S21. |
 | ✅ | A | «Cambiar nombre» y «Guardar una copia» en el menú del editor. |
-| | A | Tamaño de letra mostrado falso; los estilos del documento no se ven. |
+| ✅ | A | El tamaño mostrado es el real (el del texto o el de su estilo) y el texto se ve a ese tamaño; el menú de estilos muestra los estilos del documento, cada uno con su aspecto y con el nombre de Word en el idioma de la persona. |
 | ✅ | A | Insertar imagen reconstruía todo el editor. Ahora la imagen entra en el texto como párrafo propio, sin reconstruir: lo escrito y el historial se conservan y se puede deshacer. Test `TextEditorTest.pictureInsertedInPlace`. |
 | ⏳ | A | Rendimiento con documentos largos: ✅ el historial ya no convierte todo el documento dos veces en cada pausa (comparación barata de texto y formato). Pendiente: guardar solo los cambios en vez de copias completas. |
 | ✅ | A | Acceso a vistas fuera del hilo principal (al insertar imagen se leía el texto en segundo plano). Ya no: en segundo plano solo se prepara la imagen. |
 | ✅ | M | Deshacer es global (lo último que cambiaste, esté donde esté); al deshacer hasta lo guardado vuelve a «Guardado»; el cursor va donde estaba el cambio. Se corrigió además que la tecla de Samsung reescribía la palabra en curso al deshacer. Test `TextEditorTest.undoBackToSavedIsSaved`; probado en el S21. |
 | ✅ | M | Buscar/reemplazar: no vuelve a la primera coincidencia al reemplazar; una sola fila; contador; Intro = siguiente; busca también en tablas, encabezado y pie. |
 | ✅ | M | Documento nuevo: el cursor empieza en el texto, no en el encabezado. |
-| | M | Tablas: solo quitar la última fila, sin columnas, sin desplazamiento horizontal. |
+| ✅ | M | Tablas: con el cursor en una celda, filas encima/debajo, columnas a izquierda/derecha y borrar fila, columna o tabla (cada celda conserva su formato); las tablas anchas se desplazan de lado. Las tablas con celdas combinadas admiten filas, y lo explica si se intenta cambiar columnas. Tests `WordFidelityTest.tableRowsColumnsAnywhereInsertAndDelete`, `TextEditorTest.tableRowsAndColumnsWhereTheCursorIs`; probado en el S21. |
 | ✅ | M | Editar encabezado o celda ya no borra imágenes (logotipos): se edita el texto en su sitio. Test `WordFidelityTest.headerEditKeepsItsLogo`. |
 | ✅ | M | Compartir un .doc sin editar lo envía tal cual. |
 | ✅ | M | Zoom con dos dedos y recordado entre documentos; botón «100 %». Probado en el S21. |
-| | M | Índices y controles de contenido tapados. |
-| | M | Accesibilidad: TalkBack, muestras de color sin nombre, contraste de pistas. |
+| ✅ | M | Índices y controles de contenido se ven con su texto (solo lectura, sobre fondo gris y con su nombre) y se conservan intactos. |
+| ⏳ | M | Accesibilidad: ✅ cada muestra de color dice su nombre; ✅ las celdas dicen fila y columna; ✅ pistas con contraste suficiente. Pendiente: recorrido completo con TalkBack activado. |
 | ✅ | M | Cuando la barra tiene más botones a la derecha, un degradado y una flecha lo indican. |
-| | D | Intro y retroceso en títulos y listas; «Justificar» no justifica; calidad del PDF; dictado sin espacio ni mayúscula; textos y atajos. |
+| ⏳ | D | ✅ Intro y Retroceso en títulos y listas como en Word; ✅ dictado con espacio y mayúscula al empezar frase (test); ✅ atajos de teclado físico (Ctrl+B/I/U/Z/Y/S/F). Pendiente: «Justificar» se guarda y se ve justificado en Word, pero la pantalla del móvil lo muestra alineado a la izquierda (Android no justifica párrafos sueltos); calidad del PDF. |
 
 ## 2 · Hoja de cálculo
 

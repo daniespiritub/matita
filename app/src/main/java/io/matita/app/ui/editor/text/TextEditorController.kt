@@ -39,6 +39,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 @SuppressLint("AppCompatCustomView")
 class DocEditText(context: Context) : EditText(context) {
     var onSelection: ((Int, Int) -> Unit)? = null
+    /** Ctrl + letter from a physical keyboard; true when handled. */
+    var onShortcut: ((Char, Boolean) -> Boolean)? = null
+    override fun onKeyShortcut(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val ch = event.getUnicodeChar(0).toChar().lowercaseChar()
+        if (event.isCtrlPressed && onShortcut?.invoke(ch, event.isShiftPressed) == true) return true
+        return super.onKeyShortcut(keyCode, event)
+    }
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         onSelection?.invoke(selStart, selEnd)
@@ -184,7 +191,24 @@ class TextEditorController(
     val selectionTick = MutableStateFlow(0)
 
     private val textBlocks = mutableListOf<DocEditText>()
-    private val tableCells = mutableListOf<MutableList<List<EditText>>>()
+    /** One table on the page: its cells, where its rows and columns came from, and whether it was deleted. */
+    private inner class TableView(val block: WordBlock.Table) {
+        val rows = mutableListOf<MutableList<EditText>>()
+        val rowOrigin = MutableList(block.cells.size) { it }
+        val colOrigin = MutableList(block.cells.firstOrNull()?.size ?: 0) { it }
+        var deleted = false
+        var reshaped = false
+        val table = TableLayout(context)
+        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun texts() = rows.map { r -> r.map { it.text.toString() } }
+    }
+    private val tables = mutableListOf<TableView>()
+    private val tableCells: List<List<List<EditText>>> get() = tables.filterNot { it.deleted }.map { it.rows }
+    /** Save (Ctrl+S) and find (Ctrl+F), handled by the screen. */
+    var shortcut: ((Char) -> Boolean)? = null
+
+    /** Short messages for the person (e.g. why a column cannot be added). */
+    val notice = MutableStateFlow<String?>(null)
     private val histories = HashMap<EditText, History>()
     /** Which field each recorded step belongs to, newest last (one «Undo» for the whole document). */
     private val undoOrder = ArrayDeque<History>()
@@ -250,8 +274,16 @@ class TextEditorController(
                 is WordBlock.Text -> paper.addView(textArea(b))
                 is WordBlock.Table -> paper.addView(table(b))
                 is WordBlock.Opaque -> paper.addView(TextView(context).apply {
-                    text = labels.opaque; setTextColor(0xFF777777.toInt()); setTypeface(typeface, Typeface.ITALIC)
-                    setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
+                    // Not editable here, but readable: its text in grey on a light band, with what it is.
+                    val title = if (b.isToc) context.getString(io.matita.app.R.string.toc_block) else labels.opaque
+                    val sb = SpannableStringBuilder(title)
+                    sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    if (b.text.isNotEmpty()) sb.append("\n").append(b.text)
+                    text = sb
+                    setTextColor(0xFF555555.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.8f)
+                    background = GradientDrawable().apply { setColor(0xFFF3F4F6.toInt()); cornerRadius = 4 * dp }
+                    val pad = (10 * dp).toInt(); setPadding(pad, pad, pad, pad)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (6 * dp).toInt(); bottomMargin = (6 * dp).toInt() }
                 })
             }
         }
@@ -284,7 +316,7 @@ class TextEditorController(
         val et = DocEditText(context)
         et.background = null
         et.setTextColor(Color.BLACK)
-        et.setHintTextColor(0xFF888888.toInt())
+        et.setHintTextColor(0xFF767676.toInt())
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp)
         et.setLineSpacing(0f, 1.2f)
         et.gravity = Gravity.TOP or Gravity.START
@@ -338,6 +370,17 @@ class TextEditorController(
             }
         })
         et.onSelection = { _, _ -> pending = null; selectionTick.value++ }
+        et.onShortcut = { ch, shift ->
+            when (ch) {
+                'b' -> { toggle(RichText.Toggle.BOLD); true }
+                'i' -> { toggle(RichText.Toggle.ITALIC); true }
+                'u' -> { toggle(RichText.Toggle.UNDERLINE); true }
+                'z' -> { if (shift) redo() else undo(); true }
+                'y' -> { redo(); true }
+                's', 'f' -> shortcut?.invoke(ch) ?: false
+                else -> false
+            }
+        }
         if (focused == null) focused = et
         textBlocks += et
         return et
@@ -459,53 +502,139 @@ class TextEditorController(
     }
 
     private fun table(b: WordBlock.Table): View {
-        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val t = TableLayout(context)
+        val tv = TableView(b)
+        tables += tv
+        val t = tv.table
         t.isStretchAllColumns = true
         t.setPadding(0, (8 * dp).toInt(), 0, (4 * dp).toInt())
-        val cells = mutableListOf<List<EditText>>()
-        fun addRow(texts: List<String>) {
-            val tr = TableRow(context)
-            val fields = texts.map { cell(it) }
-            fields.forEach { tr.addView(it, TableRow.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
-            t.addView(tr)
-            cells += fields
-        }
-        b.cells.forEach { addRow(it) }
-        tableCells += cells
-        box.addView(t)
+        b.cells.forEach { addRow(tv, tv.rows.size, it) }
+        // Wide tables scroll sideways instead of squeezing every column to a sliver.
+        val scroll = android.widget.HorizontalScrollView(context).apply { isFillViewport = true; addView(t, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        tv.box.addView(scroll)
+        fitWidth(tv)
         if (!plainOnly) {
             val bar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
-            fun button(label: String, onClick: () -> Unit) = android.widget.Button(context, null, android.R.attr.borderlessButtonStyle).apply {
-                text = label; isAllCaps = false; setTextColor(0xFF3451D1.toInt())
+            bar.addView(android.widget.Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+                text = labels.addRow; isAllCaps = false; setTextColor(0xFF3451D1.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 minHeight = (48 * dp).toInt()
-                setOnClickListener { onClick() }
-            }
-            val remove = button(labels.removeRow) {}
-            fun refresh() { remove.isEnabled = cells.size > 1; remove.alpha = if (cells.size > 1) 1f else 0.4f }
-            remove.setOnClickListener {
-                if (cells.size <= 1) return@setOnClickListener
-                val drop = { cells.removeAt(cells.lastIndex).forEach { histories.remove(it) }; t.removeViewAt(t.childCount - 1); refresh(); structuralSinceSave = true; markDirty() }
-                if (cells.last().all { it.text.isBlank() }) drop() else confirmRemoveRow.value = drop
-            }
-            bar.addView(button(labels.addRow) {
-                addRow(List(cells.lastOrNull()?.size ?: 1) { "" })
-                refresh(); structuralSinceSave = true; markDirty()
-                cells.last().firstOrNull()?.requestFocus()
+                setOnClickListener { addRow(tv, tv.rows.size, null); tv.rows.last().firstOrNull()?.requestFocus() }
             })
-            bar.addView(remove)
-            refresh()
-            box.addView(bar)
+            tv.box.addView(bar)
         }
-        return box
+        return tv.box
+    }
+
+    /** Every column at least 96 dp wide; wider tables scroll. */
+    private fun fitWidth(tv: TableView) { tv.table.minimumWidth = (tv.colOrigin.size * 96 * dp).toInt() }
+
+    /** A row at [index]: the given texts, or a new empty row (which counts as a change). */
+    private fun addRow(tv: TableView, index: Int, texts: List<String>?) {
+        val tr = TableRow(context)
+        val fields = (texts ?: List(tv.colOrigin.size) { "" }).mapIndexed { c, t -> cell(t).also { describe(it, index, c) } }
+        fields.forEach { tr.addView(it, TableRow.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+        tv.table.addView(tr, index)
+        tv.rows.add(index, fields.toMutableList())
+        if (texts == null) { tv.rowOrigin.add(index, -1); reshaped(tv) }
+        relabel(tv)
+    }
+
+    /** TalkBack says where a cell is. */
+    private fun describe(et: EditText, r: Int, c: Int) { et.contentDescription = context.getString(io.matita.app.R.string.cell_at, r + 1, c + 1) }
+    private fun relabel(tv: TableView) = tv.rows.forEachIndexed { r, row -> row.forEachIndexed { c, et -> describe(et, r, c) } }
+
+    private fun reshaped(tv: TableView) { tv.reshaped = true; structuralSinceSave = true; markDirty() }
+
+    /** Fields that go away: their undo steps go too. */
+    private fun forget(fields: List<EditText>) {
+        val gone = fields.mapNotNull { histories.remove(it) }.toSet()
+        undoOrder.removeAll { it in gone }; redoOrder.removeAll { it in gone }
+    }
+
+    /** The table and cell (row, column) with the cursor. */
+    private fun cellAt(): Triple<TableView, Int, Int>? {
+        val et = active ?: return null
+        for (tv in tables) {
+            if (tv.deleted) continue
+            tv.rows.forEachIndexed { r, row -> val c = row.indexOf(et); if (c >= 0) return Triple(tv, r, c) }
+        }
+        return null
+    }
+
+    val inTable: Boolean get() = cellAt() != null
+
+    fun tableRow(below: Boolean) {
+        val (tv, r, c) = cellAt() ?: return
+        val at = if (below) r + 1 else r
+        addRow(tv, at, null)
+        tv.rows[at].getOrNull(c)?.requestFocus()
+    }
+
+    fun tableDeleteRow() {
+        val (tv, r, _) = cellAt() ?: return
+        if (tv.rows.size <= 1) { tableDelete(); return }
+        val drop: () -> Unit = {
+            forget(tv.rows[r]); tv.rows.removeAt(r); tv.rowOrigin.removeAt(r); tv.table.removeViewAt(r)
+            relabel(tv); reshaped(tv)
+            tv.rows.getOrNull(r.coerceAtMost(tv.rows.size - 1))?.firstOrNull()?.requestFocus()
+        }
+        if (tv.rows[r].all { it.text.isBlank() }) drop() else confirmRemoveRow.value = drop
+    }
+
+    fun tableColumn(right: Boolean) {
+        val (tv, r, c) = cellAt() ?: return
+        if (tv.block.merged) { notice.value = context.getString(io.matita.app.R.string.table_merged_columns); return }
+        val at = if (right) c + 1 else c
+        tv.colOrigin.add(at, -1)
+        tv.rows.forEachIndexed { ri, row ->
+            val et = cell("")
+            row.add(at, et)
+            (tv.table.getChildAt(ri) as TableRow).addView(et, at, TableRow.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        relabel(tv); fitWidth(tv); reshaped(tv)
+        tv.rows[r][at].requestFocus()
+    }
+
+    fun tableDeleteColumn() {
+        val (tv, r, c) = cellAt() ?: return
+        if (tv.block.merged) { notice.value = context.getString(io.matita.app.R.string.table_merged_columns); return }
+        if (tv.colOrigin.size <= 1) { tableDelete(); return }
+        val drop: () -> Unit = {
+            val gone = tv.rows.map { it.removeAt(c) }
+            forget(gone)
+            tv.rows.forEachIndexed { ri, _ -> (tv.table.getChildAt(ri) as TableRow).removeViewAt(c) }
+            tv.colOrigin.removeAt(c)
+            relabel(tv); fitWidth(tv); reshaped(tv)
+            tv.rows.getOrNull(r)?.getOrNull(c.coerceAtMost(tv.colOrigin.size - 1))?.requestFocus()
+        }
+        if (tv.rows.all { it[c].text.isBlank() }) drop() else confirmRemoveRow.value = drop
+    }
+
+    fun tableDelete() {
+        val (tv, _, _) = cellAt() ?: return
+        val drop: () -> Unit = {
+            forget(tv.rows.flatten()); tv.deleted = true; tv.box.visibility = View.GONE
+            reshaped(tv); active = null; (focused ?: textBlocks.firstOrNull())?.requestFocus(); selectionTick.value++
+        }
+        if (tv.rows.flatten().all { it.text.isBlank() }) drop() else confirmRemoveTable.value = drop
+    }
+    val confirmRemoveTable = MutableStateFlow<(() -> Unit)?>(null)
+
+    /** True when a table was deleted: after saving, the editor is built again from the file. */
+    val structureChanged: Boolean get() = tables.any { it.deleted }
+
+    /** Puts the cursor in the first cell of table number [ordinal] (after inserting it). */
+    fun focusTable(ordinal: Int) {
+        val tv = tables.getOrNull(ordinal) ?: return
+        val et = tv.rows.firstOrNull()?.firstOrNull() ?: return
+        et.post { et.requestFocus(); root.smoothScrollTo(0, (yIn(et) - 120 * dp).toInt().coerceAtLeast(0)) }
     }
 
     private fun smallField(text: String, hint: String) = EditText(context).apply {
         setText(text)
         this.hint = hint
         contentDescription = hint
-        setTextColor(0xFF555555.toInt()); setHintTextColor(0xFFAAAAAA.toInt())
+        setTextColor(0xFF555555.toInt()); setHintTextColor(0xFF767676.toInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.8f)
         background = null
         imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
@@ -555,7 +684,11 @@ class TextEditorController(
                     WordBlock.Text(if (plainOnly) et.text.toString().split('\n').map { io.matita.engine.word.WordParagraph(-1, listOf(io.matita.engine.word.TextRun(it))) }
                     else RichText.fromSpannable(et.text))
                 }
-                is WordBlock.Table -> b.copy(cells = tableCells[tbi++].map { r -> r.map { it.text.toString() } })
+                is WordBlock.Table -> tables[tbi++].let { tv ->
+                    if (tv.deleted) b.copy(deleted = true)
+                    else if (tv.reshaped) b.copy(cells = tv.texts(), rowOrigins = tv.rowOrigin.toList(), colOrigins = tv.colOrigin.toList())
+                    else b.copy(cells = tv.texts())
+                }
                 is WordBlock.Opaque -> b
             }
         }
@@ -571,7 +704,7 @@ class TextEditorController(
         return original.blocks.mapNotNull { b ->
             when (b) {
                 is WordBlock.Text -> textBlocks[ti++].text
-                is WordBlock.Table -> tableCells[tbi++].map { r -> r.map { it.text.toString() } }
+                is WordBlock.Table -> tables[tbi++].takeUnless { it.deleted }?.texts()
                 else -> null
             }
         }
@@ -757,6 +890,21 @@ class TextEditorController(
     /** level 0 = normal paragraph. [styleId] must exist in the document (see WordContent.paragraphStyles). */
     fun setHeading(level: Int, styleId: String?) = paraCommand { it.with(styleId = styleId, heading = level) }
 
+    /** Dictated words: a space before them if needed, and a capital letter when a sentence starts. */
+    fun dictate(said: String) {
+        if (said.isBlank()) return
+        val et = active ?: focused ?: textBlocks.firstOrNull() ?: return
+        val s = minOf(et.selectionStart, et.selectionEnd).coerceAtLeast(0)
+        val before = et.text.subSequence(0, s).toString()
+        val last = before.lastOrNull()
+        val lastNonSpace = before.trimEnd().lastOrNull()
+        val sentenceStart = lastNonSpace == null || lastNonSpace in ".!?¡¿\n:" || before.endsWith("\n")
+        var t = said.trim()
+        if (sentenceStart) t = t.replaceFirstChar { it.titlecase() }
+        if (last != null && !last.isWhitespace() && t.first() !in ".,;:!?)") t = " $t"
+        insertAtCursor(t)
+    }
+
     /** Types [text] where the cursor is, in whichever field it is (dictation). */
     fun insertAtCursor(text: String) {
         val et = active ?: focused ?: textBlocks.firstOrNull() ?: return
@@ -795,7 +943,7 @@ class TextEditorController(
         original.blocks.forEach { b ->
             when (b) {
                 is WordBlock.Text -> out += textBlocks[ti++]
-                is WordBlock.Table -> out += tableCells[tbi++].flatten()
+                is WordBlock.Table -> tables[tbi++].takeUnless { it.deleted }?.let { out += it.rows.flatten() }
                 else -> {}
             }
         }

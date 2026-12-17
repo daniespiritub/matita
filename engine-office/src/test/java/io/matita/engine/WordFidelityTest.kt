@@ -184,6 +184,39 @@ class WordFidelityTest {
         }
     }
 
+    @Test fun tableRowsColumnsAnywhereInsertAndDelete() {
+        val src = bytes { d ->
+            d.createParagraph().createRun().setText("Antes")
+            val t = d.createTable(2, 2)
+            t.getRow(0).getCell(0).text = "A1"; t.getRow(0).getCell(1).text = "B1"
+            t.getRow(1).getCell(0).text = "A2"; t.getRow(1).getCell(1).text = "B2"
+            t.getRow(0).getCell(0).color = "FFC000" // a shaded cell: its look must travel with it
+            d.createParagraph().createRun().setText("Después")
+        }
+        session(src).use { s ->
+            val c = s.read()
+            val tb = c.blocks.filterIsInstance<WordBlock.Table>().single()
+            // Rows: second, a new one, first. Columns: first, a new one, second.
+            val cells = listOf(listOf("A2", "", "B2"), listOf("nuevo", "", ""), listOf("A1", "", "B1"))
+            s.apply(c.copy(blocks = c.blocks.map { if (it is WordBlock.Table) tb.copy(cells = cells, rowOrigins = listOf(1, -1, 0), colOrigins = listOf(0, -1, 1)) else it }))
+            saved(s).use { d ->
+                val t = d.tables.single()
+                assertEquals(listOf(listOf("A2", "", "B2"), listOf("nuevo", "", ""), listOf("A1", "", "B1")), t.rows.map { r -> r.tableCells.map { it.text } })
+                assertEquals("FFC000", t.getRow(2).getCell(0).color)
+                assertEquals(3, t.ctTbl.tblGrid.sizeOfGridColArray())
+            }
+            // A new table after the first paragraph, then the old one deleted.
+            s.insertTable(0, 0, 2, 3)
+            val again = s.read()
+            assertEquals(2, again.blocks.count { it is WordBlock.Table })
+            val first = again.blocks.filterIsInstance<WordBlock.Table>().first()
+            assertEquals(2, first.cells.size); assertEquals(3, first.cells[0].size)
+            var seen = 0
+            s.apply(again.copy(blocks = again.blocks.map { if (it is WordBlock.Table && seen++ == 1) it.copy(deleted = true) else it }))
+            saved(s).use { d -> assertEquals(1, d.tables.size); assertEquals(3, d.tables[0].getRow(0).tableCells.size) }
+        }
+    }
+
     companion object {
         /** A 1×1 PNG. */
         val TINY_PNG: ByteArray = java.util.Base64.getDecoder().decode(

@@ -152,4 +152,37 @@ class TextEditorTest {
         assertEquals("Tres", ps[2].text)
         assertFalse(ps[2].isList)
     }
+
+    /** Dictated words get a space before them and a capital letter at the start of a sentence. */
+    @Test fun dictationSpacesAndCapitals() {
+        val c = controllerOf("Hola.")
+        main { val et = c.focused!!; et.setSelection(et.length()); c.dictate("buenos días") }
+        assertEquals("Hola. Buenos días", c.focused!!.text.toString())
+        main { c.dictate("y más") }
+        assertEquals("Hola. Buenos días y más", c.focused!!.text.toString())
+    }
+
+    /** Rows and columns can be added and removed where the cursor is, and the model says where each came from. */
+    @Test fun tableRowsAndColumnsWhereTheCursorIs() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val content = WordContent(listOf(WordBlock.Text(listOf(WordParagraph(0, listOf(TextRun("x"))))),
+            WordBlock.Table(1, listOf(listOf("A1", "B1"), listOf("A2", "B2")))), "", "", false, emptyList())
+        var c: TextEditorController? = null
+        main { c = TextEditorController(ctx, content, false, 1f, TextEditorController.Labels("h", "f", "o", "b")) }
+        val cells = c!!.root.let { root ->
+            val out = mutableListOf<android.widget.EditText>()
+            fun walk(v: android.view.View) { if (v is android.widget.EditText && v.contentDescription?.toString()?.contains(",") == true) out += v; if (v is android.view.ViewGroup) for (k in 0 until v.childCount) walk(v.getChildAt(k)) }
+            walk(root); out
+        }
+        // Cursor in B1 (row 1, column 2): a column to its left and a row above.
+        main {
+            val b1 = cells.first { it.text.toString() == "B1" }
+            b1.requestFocus(); b1.onFocusChangeListener?.onFocusChange(b1, true)
+            c!!.tableColumn(false); c!!.tableRow(false)
+        }
+        val t = c!!.content().blocks.filterIsInstance<WordBlock.Table>().single()
+        assertEquals(listOf(-1, 0, 1), t.rowOrigins)
+        assertEquals(listOf(0, -1, 1), t.colOrigins)
+        assertEquals(listOf(listOf("", "", ""), listOf("A1", "", "B1"), listOf("A2", "", "B2")), t.cells)
+    }
 }

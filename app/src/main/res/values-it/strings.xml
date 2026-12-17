@@ -835,4 +835,22 @@
     <string name="margin_right">Destra</string>
     <string name="margin_bottom">Sotto</string>
     <string name="margin_left">Sinistra</string>
+    <string name="row_above">Riga sopra</string>
+    <string name="row_below">Riga sotto</string>
+    <string name="column_left">Colonna a sinistra</string>
+    <string name="column_right">Colonna a destra</string>
+    <string name="delete_table">Elimina tabella</string>
+    <string name="delete_table_confirm">La tabella verrà eliminata con tutto il suo contenuto.</string>
+    <string name="insert_table">Tabella</string>
+    <string name="rows">Righe</string>
+    <string name="columns">Colonne</string>
+    <string name="insert">Inserisci</string>
+    <string name="cell_at">Riga %1$d, colonna %2$d</string>
+    <string name="table_merged_columns">Questa tabella ha celle unite: le colonne si possono cambiare solo in Word. Le righe sì.</string>
+    <string name="toc_block">Indice (si aggiorna aprendo il documento in Word)</string>
+    <string name="color_gray">Grigio</string>
+    <string name="color_teal">Verde acqua</string>
+    <string name="color_purple">Viola</string>
+    <string name="color_cyan">Ciano</string>
+    <string name="color_magenta">Magenta</string>
 </resources>
