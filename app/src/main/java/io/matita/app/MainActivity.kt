@@ -128,7 +128,11 @@ class MainActivity : AppCompatActivity() {
             var copied = false
             val refs = uris.map { u ->
                 vm.io.persist(u, write = true)
-                val r0 = vm.io.refFor(u)
+                // Some apps share an address with no file name ("…/media/19462"): the type they send says what it is.
+                val r0 = vm.io.refFor(u).let { r ->
+                    val sent = intent.type?.takeIf { it.contains('/') && !it.endsWith("/*") }
+                    if (r.format == io.matita.engine.format.DocFormat.UNKNOWN && sent != null) r.copy(mime = sent) else r
+                }
                 // Photos only pass through (they become a PDF); documents are kept so they reopen later.
                 if (vm.io.hasLastingAccess(u) || r0.format.family == io.matita.engine.format.DocFamily.IMAGE) r0
                 else runCatching { vm.io.keepReceived(u, getString(R.string.received_folder)).also { copied = true } }.getOrElse { vm.io.refFor(u) }

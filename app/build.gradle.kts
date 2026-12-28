@@ -24,8 +24,8 @@ android {
         targetSdk = 36
         // Overridable from the command line for release builds and update tests:
         //   ./gradlew assembleRelease -Pmatita.versionCode=2 -Pmatita.versionName=0.1.1
-        versionCode = (findProperty("matita.versionCode") as String?)?.toInt() ?: 1
-        versionName = (findProperty("matita.versionName") as String?) ?: "0.1.0-alpha"
+        versionCode = (findProperty("matita.versionCode") as String?)?.toInt() ?: 2
+        versionName = (findProperty("matita.versionName") as String?) ?: "0.2.0"
         // Public repository ("owner/name"). It drives the GitHub star link and the update channel
         // (update.json attached to the latest release). Empty = both hidden/disabled.
         val repo = (findProperty("matita.githubRepo") as String?).orEmpty().trim()

@@ -1,0 +1,1 @@
+Revisión de calidad completa: editor de textos mucho más rápido con documentos largos y más fiel a Word; presentaciones dibujadas como en PowerPoint, con modo presentador; PDF con lápiz, modo noche y herramientas mejoradas; escáner con flash, varias páginas seguidas, recortar de nuevo y ordenar; OCR con idioma y texto corregible; más accesible.

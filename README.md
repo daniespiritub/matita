@@ -4,7 +4,17 @@ Suite ofimática para Android **gratuita, sin publicidad, sin suscripciones, sin
 
 > *Matita* significa «lápiz» en italiano. Identificador de la app: `io.github.daniespiritub.matita`.
 
-## Qué hace (v0.1.0-alpha)
+## Novedades de la v0.2.0
+
+Revisión de calidad completa (detalle en [`docs/10-auditoria-calidad.md`](docs/10-auditoria-calidad.md)):
+
+- **Textos**: documentos largos fluidos (de 1,6 s a 31 ms por letra en un documento de 1.500 párrafos), más fieles a Word (listas numeradas, sangrías, interlineado, estilos, fuentes, superíndice, enlaces, saltos de página, tablas con filas y columnas), «Justificar» en pantalla y PDF con el tamaño y los márgenes del documento.
+- **Presentaciones**: se dibujan con los colores del tema, fondos, diseño del patrón, formas, tablas y recortes; texto sobre la diapositiva, zoom, miniaturas con menú y arrastre, notas, temas 16:9 y modo presentador (notas, tiempo, mandos, pantalla externa).
+- **PDF**: lápiz, subrayado y tachado, aspecto noche y sepia, organizar por rangos, firmas guardadas y varias por documento, borradores que no se pierden.
+- **Escáner y OCR**: flash, varias páginas seguidas, ordenar y recortar de nuevo, nombre del PDF, lupa; OCR con cámara, idioma y texto corregible; las fotos compartidas preguntan qué hacer.
+- **Accesibilidad**: elementos de las diapositivas y páginas legibles con TalkBack, medidas en dp, avisos con acción.
+
+## Qué hace (v0.2.0)
 
 - **Documentos de texto**: abrir, editar y guardar DOCX y TXT (y texto de DOC antiguos), conservando todo lo que no se toca del archivo original. Negrita, cursiva, subrayado, tachado, tamaño, color, resaltado, alineación, listas (también las de estilo de Word), títulos, tablas (texto, añadir y quitar filas), imágenes (ver, insertar, borrar), encabezado, pie, números de página, buscar y reemplazar, recuento, deshacer/rehacer, dictado, lectura en voz alta, autoguardado, recuperación tras cierre, exportar a PDF, imprimir y compartir.
 - **Hojas de cálculo**: XLSX, XLS y CSV; fórmulas (motor de Apache POI), formatos, colores, formatos numéricos, ordenar, filtrar, varias hojas, autocompletado y gráficos (como imagen).

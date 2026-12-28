@@ -79,6 +79,8 @@ fun OcrScreen(vm: AppViewModel, initial: List<DocRef>) {
     var progress by remember { mutableFloatStateOf(0f) }
     var running by remember { mutableStateOf(false) }
     var lowConfidence by remember { mutableStateOf(false) }
+    /** No photo could be opened (no access, damaged file): said as such, not as "no text found". */
+    var unreadable by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     /** Language of the paper: "" = the phone's language first, then the others. */
     var lang by remember { mutableStateOf("") }
@@ -115,16 +117,17 @@ fun OcrScreen(vm: AppViewModel, initial: List<DocRef>) {
             try {
                 val result = withContext(Dispatchers.Default) {
                     (if (lang.isEmpty()) OcrEngine.open(ctx) else OcrEngine.open(ctx, lang)).use { ocr ->
-                        val parts = mutableListOf<String>(); var conf = 0
+                        val parts = mutableListOf<String>(); var conf = 0; var missing = 0
                         refs.forEachIndexed { i, r ->
                             ensureActive()
-                            val bmp = decodeImage(ctx, vm, r) ?: return@forEachIndexed
+                            val bmp = decodeImage(ctx, vm, r) ?: run { missing++; null } ?: return@forEachIndexed
                             val t = ocr.recognize(bmp); bmp.recycle()
                             conf += ocr.confidence()
                             parts += if (refs.size > 1) ctx.getString(R.string.page_n, i + 1) + "\n" + t else t
                             progress = (i + 1f) / refs.size
                         }
                         lowConfidence = refs.isNotEmpty() && conf / refs.size < 55
+                        unreadable = missing == refs.size
                         parts.joinToString("\n\n")
                     }
                 }
@@ -164,7 +167,7 @@ fun OcrScreen(vm: AppViewModel, initial: List<DocRef>) {
                     OutlinedButton(onClick = { job?.cancel(); running = false; vm.back() }) { Text(stringResource(R.string.cancel)) }
                 }
                 t.isNullOrBlank() -> {
-                    Text(stringResource(R.string.ocr_nothing), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(if (unreadable) R.string.picture_unreadable else R.string.ocr_nothing), style = MaterialTheme.typography.bodyLarge)
                     LangChips(lang) { lang = it }
                     Button(onClick = { pickPhotos() }) { Text(stringResource(R.string.ocr_choose_photos)) }
                 }

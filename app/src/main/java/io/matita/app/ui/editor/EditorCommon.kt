@@ -124,7 +124,18 @@ fun OnStop(onStop: () -> Unit) {
 enum class SaveState { SAVED, DIRTY, SAVING, READ_ONLY }
 
 /** "Informe.doc" → "Informe.docx" (for formats saved in another format). */
-fun withExtension(name: String, ext: String) = name.substringBeforeLast('.', name) + "." + ext
+/**
+ * [name] with the extension [ext]. Only a real document extension is replaced: the dot in a time
+ * ("Documento 28 dic 04.06") or in "v1.2 (anotado)" is part of the name and stays.
+ */
+fun withExtension(name: String, ext: String): String {
+    val dot = name.lastIndexOf('.')
+    val old = if (dot > 0) name.substring(dot + 1).lowercase() else ""
+    return (if (old in KNOWN_EXTENSIONS) name.substring(0, dot) else name) + "." + ext
+}
+
+private val KNOWN_EXTENSIONS = setOf("docx", "doc", "docm", "dotx", "odt", "rtf", "txt", "md", "xlsx", "xls", "xlsm", "csv", "ods",
+    "pptx", "ppt", "pptm", "odp", "pdf", "jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp", "tif", "tiff")
 
 /**
  * The document as it was when it was opened. With autosave on, the file itself changes
