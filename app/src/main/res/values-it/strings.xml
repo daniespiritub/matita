@@ -1027,4 +1027,23 @@
         <item quantity="other">%1$d grafici</item>
     </plurals>
     <string name="chart_image_short">Immagine</string>
+    <string name="transition">Transizione</string>
+    <string name="tr_none">Nessuna</string>
+    <string name="tr_fade">Dissolvenza</string>
+    <string name="tr_push">Spinta</string>
+    <string name="tr_wipe">Tendina</string>
+    <string name="tr_cover">Copertura</string>
+    <string name="tr_zoom">Zoom</string>
+    <string name="tr_apply_all">Applica a tutte</string>
+    <string name="tr_applied">Transizione applicata a questa diapositiva.</string>
+    <string name="tr_applied_all">Transizione applicata a tutte le diapositive.</string>
+    <string name="slide_n">Diapositiva %1$d</string>
+    <string name="table_size">%1$d righe × %2$d colonne</string>
+    <string name="edit_table">Modifica tabella</string>
+    <string name="table_add_row">+ Riga</string>
+    <string name="table_add_col">+ Colonna</string>
+    <string name="table_del_row">− Riga</string>
+    <string name="table_del_col">− Colonna</string>
+    <string name="read_list">Leggi come elenco</string>
+    <string name="hidden_slide">nascosta</string>
 </resources>

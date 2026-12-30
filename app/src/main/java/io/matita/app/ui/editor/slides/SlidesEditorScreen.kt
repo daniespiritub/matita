@@ -34,6 +34,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Redo
@@ -345,6 +349,7 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.notes)) }, onClick = { menu = false; dialog = "notes" })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.read_list)) }, leadingIcon = { Icon(Icons.Outlined.ViewAgenda, null) }, onClick = { menu = false; dialog = "read" })
                             if (original.canRestore) DropdownMenuItem(text = { Text(stringResource(R.string.revert_opened)) }, onClick = { menu = false; askRevert = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_pdf)) }, onClick = { menu = false; exportPdf { f -> scope.launch { val e = vm.library.import("", f.name, f.inputStream()); vm.say(ctx.getString(R.string.exported_to_library, e.name)) } } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, onClick = { menu = false; exportPdf { f -> Printing.printFile(ctx, f, initialRef.name) } })
@@ -375,9 +380,11 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                         }
                         b(Icons.Outlined.Interests, R.string.add_shape) { dialog = "shape" }
                         b(Icons.Outlined.Image, R.string.add_image) { pickImage.launch("image/*") }
+                        b(Icons.Outlined.TableChart, R.string.insert_table) { dialog = "table" }
+                        b(Icons.Outlined.Animation, R.string.transition) { dialog = "transition" }
                         b(Icons.Outlined.FormatColorFill, R.string.background) { dialog = "bg" }
-                        b(Icons.Outlined.Edit, R.string.edit_text, enabled = selected != null && view?.shapes?.firstOrNull { it.id == selected }?.kind.let { it == ShapeKind.TEXT || it == ShapeKind.SHAPE }) {
-                            view?.shapes?.firstOrNull { it.id == selected }?.let { editText = it.id to it.paragraphs.joinToString("\n") }
+                        b(Icons.Outlined.Edit, R.string.edit_text, enabled = selected != null && view?.shapes?.firstOrNull { it.id == selected }?.let { it.kind == ShapeKind.TEXT || it.kind == ShapeKind.SHAPE || it.table != null } == true) {
+                            view?.shapes?.firstOrNull { it.id == selected }?.let { if (it.table != null) dialog = "tableEdit" else editText = it.id to it.paragraphs.joinToString("\n") }
                         }
                         b(Icons.Outlined.Delete, R.string.delete_element, enabled = selected != null) { val id = selected!!; edit { it.deleteShape(current, id) }; selected = null }
                         b(Icons.Outlined.ContentCopy, R.string.duplicate_slide) { edit { current = it.duplicateSlide(current) } }
@@ -407,7 +414,9 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                             if (id == freshBox && t.isBlank()) { edit { it.deleteShape(current, id) }; selected = null }
                             freshBox = null; editText = null; editDone = null
                         },
-                        setDone = { editDone = it })
+                        setDone = { editDone = it },
+                        onRotate = { id, deg -> edit { it.rotateShape(current, id, deg) } },
+                        onTable = { id -> selected = id; dialog = "tableEdit" })
                     }
                 }
             }
@@ -428,6 +437,18 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                     edit { ss -> val (sw, sh) = ss.size; selected = ss.addShape(current, EmuBox(sw / 3, sh / 3, sw / 3, sh / 4), g, 0x7FC4B8) }; dialog = null
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(label), Modifier.fillMaxWidth()) }
             } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } })
+        "table" -> TableSizeDialog(onPick = { r, c ->
+            edit { ss -> val (sw, sh) = ss.size; val h = minOf(sh / 11 * r, sh * 7 / 10); selected = ss.addTable(current, EmuBox(sw / 10, (sh - h) / 2, sw * 8 / 10, h), r, c) }
+            dialog = "tableEdit"
+        }, onDismiss = { if (dialog == "table") dialog = null })
+        "tableEdit" -> view?.shapes?.firstOrNull { it.id == selected && it.table != null }?.let { t ->
+            TableEditor(t.table!!, t.tableHeader, onApply = { g -> if (g != t.table) edit { it.setTable(current, t.id, g) } }, onDismiss = { dialog = null })
+        } ?: run { dialog = null }
+        "transition" -> s?.let { ss -> TransitionSheet(ss, current, initialRef.uri, LocalReduceMotion.current,
+            onApply = { t, all -> edit { e -> if (all) for (i in 0 until e.slideCount) e.setTransition(i, t) else e.setTransition(current, t) }
+                vm.say(ctx.getString(if (all) R.string.tr_applied_all else R.string.tr_applied)) },
+            onDismiss = { dialog = null }) }
+        "read" -> s?.let { ss -> ReadingList(ss, initialRef.uri, onPick = { current = it; selected = null }, onDismiss = { dialog = null }) }
         "bg" -> ColorDialog(onPick = { c -> edit { it.setBackground(current, c ?: 0xFFFFFF) }; dialog = null }, onDismiss = { dialog = null }, highlight = false,
             title = stringResource(R.string.slide_background), noneLabel = stringResource(R.string.white))
         "deleteSlide" -> ConfirmDialog(stringResource(R.string.delete_slide_q, current + 1), stringResource(R.string.delete_slide_body), stringResource(R.string.delete),
@@ -475,12 +496,14 @@ private fun SlideArea(
     s: SlidesSession, view: SlideView, current: Int, selected: Int?, hint: String, key: String, editText: Pair<Int, String>?,
     onSelect: (Int?) -> Unit, onEdit: (Int, String) -> Unit, onMove: (Int, EmuBox) -> Unit,
     onText: (Int, String) -> Unit, onEditEnd: (Int, String) -> Unit, setDone: ((() -> Unit)?) -> Unit,
+    onRotate: (Int, Float) -> Unit = { _, _ -> }, onTable: (Int) -> Unit = {},
 ) {
     val (sw, sh) = s.size
     var zoom by remember(current) { mutableFloatStateOf(1f) }
     var pan by remember(current) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var drag by remember(current, selected) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var resize by remember(current, selected) { mutableStateOf<android.graphics.RectF?>(null) }
+    var turning by remember(current, selected) { mutableStateOf<Float?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp).clipToBounds()
         .pointerInput(current) {
             // Two fingers: zoom in on the slide and move around it.
@@ -512,10 +535,12 @@ private fun SlideArea(
                                 val hit = SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)
                                 val texty = hit?.kind == ShapeKind.TEXT || hit?.kind == ShapeKind.SHAPE
                                 if (editText != null) return@detectTapGestures
-                                // The selected text tapped again: edit it (no double tap needed).
-                                if (hit != null && hit.id == selected && texty) onEdit(hit.id, hit.paragraphs.joinToString("\n")) else onSelect(hit?.id)
+                                // The selected text tapped again: edit it (no double tap needed); a table opens its cells.
+                                if (hit != null && hit.id == selected && hit.table != null) onTable(hit.id)
+                                else if (hit != null && hit.id == selected && texty) onEdit(hit.id, hit.paragraphs.joinToString("\n")) else onSelect(hit?.id)
                             },
                             onDoubleTap = { o ->
+                                SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)?.takeIf { it.table != null }?.let { onSelect(it.id); onTable(it.id); return@detectTapGestures }
                                 SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)?.takeIf { it.kind == ShapeKind.TEXT || it.kind == ShapeKind.SHAPE }
                                     ?.let { onEdit(it.id, it.paragraphs.joinToString("\n")) }
                             },
@@ -542,13 +567,27 @@ private fun SlideArea(
                                 if (!moving && total.getDistance() > viewConfiguration.touchSlop) moving = true
                                 if (!moving) continue
                                 c.consume()
-                                if (handle >= 0) {
+                                if (handle == 4) {
+                                    // Turning: the angle from the centre to the finger, settling on 15° steps when close.
+                                    val cx = start.centerX(); val cy = start.centerY()
+                                    val p = c.position
+                                    var deg = Math.toDegrees(kotlin.math.atan2((p.y - cy).toDouble(), (p.x - cx).toDouble())).toFloat() + 90f
+                                    deg = ((deg % 360f) + 360f) % 360f
+                                    val snapped = Math.round(deg / 15f) * 15f
+                                    if (kotlin.math.abs(deg - snapped) < 4f) deg = snapped % 360f
+                                    turning = deg
+                                } else if (handle >= 0) {
+                                    // A turned shape is resized along its own sides.
+                                    val t = if (shp.rotation != 0f) {
+                                        val a = Math.toRadians(-shp.rotation.toDouble())
+                                        androidx.compose.ui.geometry.Offset((total.x * Math.cos(a) - total.y * Math.sin(a)).toFloat(), (total.x * Math.sin(a) + total.y * Math.cos(a)).toFloat())
+                                    } else total
                                     val r = android.graphics.RectF(start)
                                     when (handle) {
-                                        0 -> { r.left = minOf(start.left + total.x, r.right - min); r.top = minOf(start.top + total.y, r.bottom - min) }
-                                        1 -> { r.right = maxOf(start.right + total.x, r.left + min); r.top = minOf(start.top + total.y, r.bottom - min) }
-                                        2 -> { r.left = minOf(start.left + total.x, r.right - min); r.bottom = maxOf(start.bottom + total.y, r.top + min) }
-                                        else -> { r.right = maxOf(start.right + total.x, r.left + min); r.bottom = maxOf(start.bottom + total.y, r.top + min) }
+                                        0 -> { r.left = minOf(start.left + t.x, r.right - min); r.top = minOf(start.top + t.y, r.bottom - min) }
+                                        1 -> { r.right = maxOf(start.right + t.x, r.left + min); r.top = minOf(start.top + t.y, r.bottom - min) }
+                                        2 -> { r.left = minOf(start.left + t.x, r.right - min); r.bottom = maxOf(start.bottom + t.y, r.top + min) }
+                                        else -> { r.right = maxOf(start.right + t.x, r.left + min); r.bottom = maxOf(start.bottom + t.y, r.top + min) }
                                     }
                                     // Pictures keep their proportions.
                                     if (shp.kind == ShapeKind.PICTURE && start.width() > 0) {
@@ -559,16 +598,45 @@ private fun SlideArea(
                                 } else drag = total
                             }
                             val r = resize
-                            if (moving) {
+                            val turned = turning
+                            if (moving && turned != null) onRotate(shp.id, turned)
+                            else if (moving) {
                                 if (r != null) onMove(shp.id, EmuBox((r.left / sx).toLong(), (r.top / sy).toLong(), (r.width() / sx).toLong(), (r.height() / sy).toLong()))
                                 else onMove(shp.id, b.copy(x = b.x + (total.x / sx).toLong(), y = b.y + (total.y / sy).toLong()))
                             }
-                            drag = androidx.compose.ui.geometry.Offset.Zero; resize = null
+                            drag = androidx.compose.ui.geometry.Offset.Zero; resize = null; turning = null
                         }
                     },
             ) {
                 SlideRenderer.draw(drawContext.canvas.nativeCanvas, view, sw, sh, size.width.toInt(), size.height.toInt(), selected, editing = true, hint = hint,
-                    key = key, dragId = selected, dragDx = drag.x, dragDy = drag.y, resizeId = if (resize != null) selected else null, resizeBox = resize)
+                    key = key, dragId = selected, dragDx = drag.x, dragDy = drag.y, resizeId = if (resize != null) selected else null, resizeBox = resize,
+                    rotateId = if (turning != null) selected else null, rotateDeg = turning ?: 0f)
+            }
+            // The turn handle sits above the shape, often outside the slide: it gets its own touch area there.
+            view.shapes.firstOrNull { it.id == selected }?.takeIf { it.table == null && editText == null }?.let { shp ->
+                val b = shp.box ?: return@let
+                val dens = LocalDensity.current
+                val half = with(dens) { 24.dp.toPx() }
+                val cx = (b.x + b.w / 2f) * sx; val cy = (b.y + b.h / 2f) * sy
+                val up = (b.h / 2f) * sy + with(dens) { SlideRenderer.ROT_HANDLE_DP.dp.toPx() }
+                val a = Math.toRadians(shp.rotation.toDouble())
+                val hx = (cx + up * Math.sin(a)).toFloat(); val hy = (cy - up * Math.cos(a)).toFloat()
+                Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((hx - half).toInt(), (hy - half).toInt()) }.size(48.dp)
+                    .clearAndSetSemantics { }
+                    .pointerInput(shp.id, shp.rotation, b) {
+                        fun angle(p: androidx.compose.ui.geometry.Offset): Float {
+                            val px = p.x + hx - half; val py = p.y + hy - half
+                            var deg = Math.toDegrees(kotlin.math.atan2((py - cy).toDouble(), (px - cx).toDouble())).toFloat() + 90f
+                            deg = ((deg % 360f) + 360f) % 360f
+                            val snapped = Math.round(deg / 15f) * 15f
+                            return if (kotlin.math.abs(deg - snapped) < 4f) snapped % 360f else deg
+                        }
+                        detectDragGestures(
+                            onDragStart = { turning = angle(it) },
+                            onDragEnd = { turning?.let { onRotate(shp.id, it) }; turning = null },
+                            onDragCancel = { turning = null },
+                        ) { ch, _ -> ch.consume(); turning = angle(ch.position) }
+                    })
             }
             // TalkBack: each element is its own item ("Title: Hello, selected") with actions that
             // replace dragging (move a little, bigger, smaller, edit its text).
@@ -771,6 +839,7 @@ private class SlideCanvasView(context: android.content.Context, val s: SlidesSes
 private fun Presenter(s: SlidesSession, key: String, start: Int, onExit: () -> Unit) {
     val order = remember { (0 until s.slideCount).filter { !s.isHidden(it) }.ifEmpty { (0 until s.slideCount).toList() } }
     var pos by remember { mutableIntStateOf(order.indexOfFirst { it >= start }.coerceAtLeast(0)) }
+    val transitions = remember { order.associateWith { s.transition(it) } }
     var ended by remember { mutableStateOf(false) }
     var black by remember { mutableStateOf(false) }
     val (sw, sh) = s.size
@@ -840,9 +909,13 @@ private fun Presenter(s: SlidesSession, key: String, start: Int, onExit: () -> U
                 ended -> Text(stringResource(R.string.presentation_end), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleMedium)
                 black -> {}
                 presenterView -> PresenterView(s, key, order, pos, now - startedAt, sw, sh)
-                else -> Crossfade(order[pos], animationSpec = if (reduce) snap() else tween(250), label = "slide") { idx ->
+                // Each slide comes in with its own transition (back: the one being left, mirrored).
+                else -> androidx.compose.animation.AnimatedContent(pos, transitionSpec = {
+                    val fwd = targetState > initialState
+                    slideTransitionSpec(transitions[order[if (fwd) targetState else initialState]] ?: io.matita.engine.slides.SlideTransition.NONE, fwd, reduce)
+                }, label = "slide") { p -> val idx = order[p]
                     val v = remember(idx) { s.slide(idx) }
-                    Canvas(Modifier.fillMaxSize().semantics { contentDescription = v.shapes.flatMap { it.paragraphs }.joinToString(". ") }) {
+                    Canvas(Modifier.fillMaxSize().background(Color.Black).semantics { contentDescription = v.shapes.flatMap { it.paragraphs }.joinToString(". ") }) {
                         val k = minOf(size.width / sw, size.height / sh)
                         val w = sw * k; val h = sh * k
                         drawContext.canvas.nativeCanvas.apply {

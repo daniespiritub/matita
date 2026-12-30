@@ -66,6 +66,8 @@ data class SlideShape(
     val crop: FloatArray? = null,
     /** A table: the text of each cell, column widths and row heights (EMU). */
     val table: List<List<String>>? = null, val colWidths: List<Long>? = null, val rowHeights: List<Long>? = null,
+    /** The table uses a style with a header row and banded rows (Office's default look). */
+    val tableHeader: Boolean = false, val tableBands: Boolean = false,
     /** "chart" or "diagram" for objects shown as a labelled box. */
     val objectKind: String? = null,
     /** From the master or layout (design): drawn, never selected. */
@@ -88,9 +90,14 @@ data class SlideView(
     /** Design from the master and layout (logos, bands, lines), drawn under the slide's own shapes. */
     val decor: List<SlideShape> = emptyList(),
     val hidden: Boolean = false,
+    /** The theme's first accent colour (tables with Office's style take it). */
+    val accent: Int? = null,
 )
 
 enum class NewSlideLayout { TITLE, TITLE_AND_CONTENT, TITLE_ONLY, BLANK }
+
+/** How a slide comes in when presenting (PowerPoint's own transitions, so other apps show them too). */
+enum class SlideTransition { NONE, FADE, PUSH, WIPE, COVER, ZOOM }
 
 /** Colours of a new presentation: background, text and the six accents (0xRRGGBB). */
 data class DeckTheme(val background: Int, val text: Int, val accents: List<Int>)
@@ -133,6 +140,7 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
             gradient = bg?.gradient, gradientAngle = bg?.angle ?: 90f, backgroundImage = bg?.image,
             decor = decor,
             hidden = s.xmlObject.isSetShow && !s.xmlObject.show,
+            accent = th.scheme("accent1"),
         )
     }
 
@@ -479,6 +487,267 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
         return id
     }
 
+    // ----------------------------------------------------------- transitions
+
+    // p:transition's schema type is not in poi-ooxml-lite, so XPath (which loads it) cannot be used:
+    // the slide's children are walked with a cursor instead.
+    private val MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
+    /** The p:transition elements of a slide: its own, or inside mc:AlternateContent (Choice/Fallback). */
+    private fun transitionElements(x: XmlObject): List<XmlCursor> {
+        val out = mutableListOf<XmlCursor>()
+        val c = x.newCursor()
+        try {
+            if (!c.toFirstChild()) return out
+            do {
+                val n = c.name
+                if (n.namespaceURI == NS_P && n.localPart == "transition") out += c.newCursor()
+                else if (n.namespaceURI == MC && n.localPart == "AlternateContent") {
+                    val a = c.newCursor()
+                    if (a.toFirstChild()) do {
+                        val b = a.newCursor()
+                        if (b.toFirstChild()) do { if (b.name.namespaceURI == NS_P && b.name.localPart == "transition") out += b.newCursor() } while (b.toNextSibling())
+                        b.dispose()
+                    } while (a.toNextSibling())
+                    a.dispose()
+                }
+            } while (c.toNextSibling())
+        } finally { c.dispose() }
+        return out
+    }
+
+    /** The slide's transition (also read from PowerPoint 2010+ effects, by their classic fallback). */
+    fun transition(index: Int): SlideTransition {
+        val x = ppt.slides.getOrNull(index)?.xmlObject ?: return SlideTransition.NONE
+        val found = transitionElements(x)
+        try {
+            for (c in found.asReversed()) {
+                if (!c.toFirstChild()) continue
+                do {
+                    val n = c.name
+                    if (n.namespaceURI != NS_P) continue
+                    return when (n.localPart) {
+                        "fade", "dissolve", "cut" -> SlideTransition.FADE
+                        "push", "pull" -> SlideTransition.PUSH
+                        "cover" -> SlideTransition.COVER
+                        "zoom", "circle", "diamond", "plus", "newsflash" -> SlideTransition.ZOOM
+                        "wipe", "split", "strips", "blinds", "wedge", "wheel", "randomBar", "comb", "checker" -> SlideTransition.WIPE
+                        else -> SlideTransition.FADE
+                    }
+                } while (c.toNextSibling())
+            }
+        } finally { found.forEach { it.dispose() } }
+        return SlideTransition.NONE
+    }
+
+    /** Sets the transition of slide [index] (written as PowerPoint writes it, so other apps play it). */
+    fun setTransition(index: Int, t: SlideTransition) {
+        val x = ppt.slides[index].xmlObject
+        // Out with the old one, and any newer-effect wrapper holding one.
+        val c = x.newCursor()
+        var insertAt: XmlCursor? = null
+        try {
+            if (c.toFirstChild()) while (true) {
+                val n = c.name
+                val drop = (n.namespaceURI == NS_P && n.localPart == "transition") ||
+                    (n.namespaceURI == MC && n.localPart == "AlternateContent" && c.xmlText().let { it.contains(":transition") || it.contains("<transition") })
+                if (drop) {
+                    c.removeXml()
+                    if (!c.isStart) break // nothing after it
+                    continue
+                }
+                if (insertAt == null && n.namespaceURI == NS_P && (n.localPart == "timing" || n.localPart == "extLst")) insertAt = c.newCursor()
+                if (!c.toNextSibling()) break
+            }
+        } finally { c.dispose() }
+        if (t == SlideTransition.NONE) { insertAt?.dispose(); return }
+        // Its place: after the colour map, before p:timing / p:extLst.
+        val w = insertAt ?: x.newCursor().also { it.toEndToken() }
+        try {
+            w.beginElement(QName(NS_P, "transition", "p"))
+            w.insertAttributeWithValue("spd", "med")
+            val child = when (t) {
+                SlideTransition.FADE -> "fade"; SlideTransition.PUSH -> "push"; SlideTransition.WIPE -> "wipe"
+                SlideTransition.COVER -> "cover"; SlideTransition.ZOOM -> "zoom"; SlideTransition.NONE -> "fade"
+            }
+            w.beginElement(QName(NS_P, child, "p"))
+            if (t == SlideTransition.PUSH || t == SlideTransition.WIPE || t == SlideTransition.COVER) w.insertAttributeWithValue("dir", "l")
+        } finally { w.dispose() }
+    }
+
+    // ----------------------------------------------------------- rotation
+
+    /** Turns a shape or picture to [degrees] clockwise (0 = upright). */
+    fun rotateShape(slide: Int, shapeId: Int, degrees: Float) {
+        val (shape, _) = findWithGroup(ppt.slides[slide].shapes, shapeId, null) ?: return
+        val obj = shape.xmlObject
+        val d = ((degrees % 360f) + 360f) % 360f
+        val xfrm = when (obj) {
+            is CTShape -> obj.spPr?.xfrm ?: run {
+                // A placeholder that takes its place from the layout: write that place first.
+                slide(slide).shapes.firstOrNull { it.id == shapeId }?.box?.let { writeXfrm(obj, it) }
+                obj.spPr?.xfrm
+            }
+            is org.openxmlformats.schemas.presentationml.x2006.main.CTPicture -> obj.spPr?.xfrm
+            else -> null
+        } ?: return
+        if (d < 0.05f || d > 359.95f) { if (xfrm.isSetRot) xfrm.unsetRot() } else xfrm.rot = Math.round(d * 60000f)
+    }
+
+    // ----------------------------------------------------------- tables
+
+    /**
+     * Inserts a table of [rows] × [cols] with Office's default style (header row, bands), which
+     * PowerPoint, Keynote, LibreOffice and Google Slides show the same. Written as XML: POI's
+     * createTable() places it through java.awt, which Android lacks.
+     */
+    fun addTable(slide: Int, box: Box, rows: Int, cols: Int): Int {
+        require(rows in 1..50 && cols in 1..20)
+        val s = ppt.slides[slide]
+        val id = newShapeId(s)
+        val colW = box.w / cols; val rowH = box.h / rows
+        // As POI builds its own (typed), but placed by hand.
+        val frame = s.xmlObject.cSld.spTree.addNewGraphicFrame()
+        frame.addNewNvGraphicFramePr().apply {
+            addNewCNvPr().apply { this.id = id.toLong(); name = "Table $id" }
+            addNewCNvGraphicFramePr().addNewGraphicFrameLocks().noGrp = true
+            addNewNvPr()
+        }
+        frame.addNewXfrm().apply {
+            addNewOff().apply { x = box.x; y = box.y }
+            addNewExt().apply { cx = colW * cols; cy = rowH * rows }
+        }
+        val gr = frame.addNewGraphic().addNewGraphicData()
+        val tbl = org.openxmlformats.schemas.drawingml.x2006.main.CTTable.Factory.newInstance()
+        tbl.addNewTblPr().apply { firstRow = true; bandRow = true; tableStyleId = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}" }
+        val grid = tbl.addNewTblGrid()
+        repeat(cols) { grid.addNewGridCol().w = colW }
+        repeat(rows) { val tr = tbl.addNewTr(); tr.h = rowH; repeat(cols) { emptyCell(tr.addNewTc()) } }
+        val gc = gr.newCursor(); gc.toNextToken()
+        gc.beginElement(QName(NS_A, "tbl", "a"))
+        val tc = tbl.newCursor(); tc.moveXmlContents(gc); tc.dispose(); gc.dispose()
+        gr.uri = "http://schemas.openxmlformats.org/drawingml/2006/table"
+        reload()
+        return id
+    }
+
+    private fun emptyCell(tc: org.openxmlformats.schemas.drawingml.x2006.main.CTTableCell) {
+        tc.addNewTxBody().apply { addNewBodyPr(); addNewLstStyle(); addNewP() }
+        tc.addNewTcPr()
+    }
+
+    private fun tableOf(slide: Int, shapeId: Int) = findShape(ppt.slides[slide].shapes, shapeId) as? org.apache.poi.xslf.usermodel.XSLFTable
+
+    /** Writes the text of one cell (lines separated by \n). */
+    fun setTableCell(slide: Int, shapeId: Int, row: Int, col: Int, text: String) {
+        val table = tableOf(slide, shapeId) ?: return
+        val cell = table.getCell(row, col) ?: return
+        val body = cell.textBody?.xmlObject as? org.openxmlformats.schemas.drawingml.x2006.main.CTTextBody ?: return
+        while (body.sizeOfPArray() > 0) body.removeP(0)
+        text.split('\n').forEach { line -> body.addNewP().apply { if (line.isNotEmpty()) addNewR().apply { addNewRPr(); t = line } } }
+        reload()
+    }
+
+    /**
+     * Writes a whole table at once (one change for undo): rows and columns are added or removed
+     * at the end to match [grid], new rows as tall as the last, columns sharing the width.
+     */
+    fun setTable(slide: Int, shapeId: Int, grid: List<List<String>>) {
+        val t = tableOf(slide, shapeId) ?: return
+        val tbl = t.ctTable
+        val rows = grid.size.coerceAtLeast(1); val cols = grid.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
+        val width = (0 until tbl.tblGrid.sizeOfGridColArray()).sumOf { tbl.tblGrid.getGridColArray(it).w.toString().toLong() }
+        val colsBefore = tbl.tblGrid.sizeOfGridColArray()
+        while (tbl.tblGrid.sizeOfGridColArray() < cols) {
+            tbl.tblGrid.addNewGridCol()
+            for (r in 0 until tbl.sizeOfTrArray()) emptyCell(tbl.getTrArray(r).addNewTc())
+        }
+        while (tbl.tblGrid.sizeOfGridColArray() > cols) {
+            val last = tbl.tblGrid.sizeOfGridColArray() - 1
+            tbl.tblGrid.removeGridCol(last)
+            for (r in 0 until tbl.sizeOfTrArray()) tbl.getTrArray(r).let { if (it.sizeOfTcArray() > last) it.removeTc(last) }
+        }
+        if (cols != colsBefore) for (i in 0 until cols) tbl.tblGrid.getGridColArray(i).w = width / cols
+        while (tbl.sizeOfTrArray() < rows) {
+            val model = tbl.getTrArray(tbl.sizeOfTrArray() - 1)
+            val tr = tbl.addNewTr(); tr.h = model.h
+            repeat(cols) { emptyCell(tr.addNewTc()) }
+        }
+        while (tbl.sizeOfTrArray() > rows) tbl.removeTr(tbl.sizeOfTrArray() - 1)
+        for (r in 0 until rows) for (c in 0 until cols) {
+            val body = tbl.getTrArray(r).getTcArray(c).let { it.txBody ?: it.addNewTxBody().apply { addNewBodyPr(); addNewLstStyle() } }
+            val text = grid.getOrNull(r)?.getOrNull(c).orEmpty()
+            val old = (0 until body.sizeOfPArray()).joinToString("\n") { i -> body.getPArray(i).rList.joinToString("") { it.t } }
+            if (old == text) continue
+            // The first run's look (size, colour, bold) stays with the new text.
+            val look = body.pList.firstNotNullOfOrNull { p -> p.rList.firstOrNull()?.rPr?.copy() }
+            while (body.sizeOfPArray() > 0) body.removeP(0)
+            text.split('\n').forEach { line -> body.addNewP().apply { if (line.isNotEmpty()) addNewR().apply { if (look != null) addNewRPr().set(look) else addNewRPr(); this.t = line } } }
+        }
+        fitFrame(t)
+        reload()
+    }
+
+    /** Adds a row under [after] (-1: at the end), as tall as its neighbour; the table grows. */
+    fun addTableRow(slide: Int, shapeId: Int, after: Int = -1) {
+        val t = tableOf(slide, shapeId) ?: return
+        val tbl = t.ctTable
+        val n = tbl.sizeOfTrArray()
+        val at = if (after < 0 || after >= n - 1) n else after + 1
+        val model = tbl.getTrArray((at - 1).coerceAtLeast(0))
+        val tr = tbl.insertNewTr(at)
+        tr.h = model.h
+        repeat(tbl.tblGrid.sizeOfGridColArray()) { emptyCell(tr.addNewTc()) }
+        fitFrame(t)
+        reload()
+    }
+
+    /** Adds a column right of [after] (-1: at the end); the columns share the table's width. */
+    fun addTableColumn(slide: Int, shapeId: Int, after: Int = -1) {
+        val t = tableOf(slide, shapeId) ?: return
+        val tbl = t.ctTable
+        val n = tbl.tblGrid.sizeOfGridColArray()
+        val at = if (after < 0 || after >= n - 1) n else after + 1
+        val width = (0 until n).sumOf { tbl.tblGrid.getGridColArray(it).w.toString().toLong() }
+        tbl.tblGrid.insertNewGridCol(at)
+        for (r in 0 until tbl.sizeOfTrArray()) emptyCell(tbl.getTrArray(r).insertNewTc(at))
+        val each = width / (n + 1)
+        for (i in 0..n) tbl.tblGrid.getGridColArray(i).w = each
+        fitFrame(t)
+        reload()
+    }
+
+    /** Removes a row (the last one stays). */
+    fun deleteTableRow(slide: Int, shapeId: Int, row: Int) {
+        val t = tableOf(slide, shapeId) ?: return
+        if (t.ctTable.sizeOfTrArray() <= 1) return
+        t.ctTable.removeTr(row)
+        fitFrame(t); reload()
+    }
+
+    /** Removes a column (the last one stays); the others widen to keep the table's width. */
+    fun deleteTableColumn(slide: Int, shapeId: Int, col: Int) {
+        val t = tableOf(slide, shapeId) ?: return
+        val tbl = t.ctTable
+        val n = tbl.tblGrid.sizeOfGridColArray()
+        if (n <= 1) return
+        val width = (0 until n).sumOf { tbl.tblGrid.getGridColArray(it).w.toString().toLong() }
+        tbl.tblGrid.removeGridCol(col)
+        for (r in 0 until tbl.sizeOfTrArray()) tbl.getTrArray(r).let { if (it.sizeOfTcArray() > col) it.removeTc(col) }
+        val each = width / (n - 1)
+        for (i in 0 until n - 1) tbl.tblGrid.getGridColArray(i).w = each
+        fitFrame(t); reload()
+    }
+
+    /** The frame around a table follows its rows and columns. */
+    private fun fitFrame(t: org.apache.poi.xslf.usermodel.XSLFTable) {
+        val frame = t.xmlObject as? org.openxmlformats.schemas.presentationml.x2006.main.CTGraphicalObjectFrame ?: return
+        val tbl = t.ctTable
+        val w = (0 until tbl.tblGrid.sizeOfGridColArray()).sumOf { tbl.tblGrid.getGridColArray(it).w.toString().toLong() }
+        val h = (0 until tbl.sizeOfTrArray()).sumOf { tbl.getTrArray(it).h.toString().toLong() }
+        frame.xfrm?.ext?.let { it.cx = w; it.cy = h }
+    }
+
     fun save(out: OutputStream) = ppt.write(out)
 
     fun plainText(): String = ppt.slides.joinToString("\n\n") { s ->
@@ -586,6 +855,8 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
                     table = rows,
                     colWidths = runCatching { (0 until shape.numberOfColumns).map { (shape.getColumnWidth(it) * 12700).toLong() } }.getOrNull(),
                     rowHeights = runCatching { shape.rows.map { (it.height * 12700).toLong() } }.getOrNull(),
+                    tableHeader = runCatching { shape.ctTable.tblPr?.firstRow == true }.getOrDefault(false),
+                    tableBands = runCatching { shape.ctTable.tblPr?.bandRow == true }.getOrDefault(false),
                     decor = decor)
             }
             is org.apache.poi.xslf.usermodel.XSLFGraphicFrame -> {

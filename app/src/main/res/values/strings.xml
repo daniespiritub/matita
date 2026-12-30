@@ -1028,4 +1028,23 @@
         <item quantity="other">%1$d charts</item>
     </plurals>
     <string name="chart_image_short">Image</string>
+    <string name="transition">Transition</string>
+    <string name="tr_none">None</string>
+    <string name="tr_fade">Fade</string>
+    <string name="tr_push">Push</string>
+    <string name="tr_wipe">Wipe</string>
+    <string name="tr_cover">Cover</string>
+    <string name="tr_zoom">Zoom</string>
+    <string name="tr_apply_all">Apply to all</string>
+    <string name="tr_applied">Transition applied to this slide.</string>
+    <string name="tr_applied_all">Transition applied to all slides.</string>
+    <string name="slide_n">Slide %1$d</string>
+    <string name="table_size">%1$d rows × %2$d columns</string>
+    <string name="edit_table">Edit table</string>
+    <string name="table_add_row">+ Row</string>
+    <string name="table_add_col">+ Column</string>
+    <string name="table_del_row">− Row</string>
+    <string name="table_del_col">− Column</string>
+    <string name="read_list">Read as a list</string>
+    <string name="hidden_slide">hidden</string>
 </resources>

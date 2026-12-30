@@ -71,6 +71,8 @@ object SlideRenderer {
         dragId: Int? = null, dragDx: Float = 0f, dragDy: Float = 0f,
         /** While resizing: the shape's new box in screen pixels. */
         resizeId: Int? = null, resizeBox: RectF? = null,
+        /** While turning: the shape's new angle (degrees). */
+        rotateId: Int? = null, rotateDeg: Float = 0f,
     ) {
         val sx = w / slideW.toFloat(); val sy = h / slideH.toFloat()
         val bg = v.background?.let { rgb(it) } ?: Color.WHITE
@@ -87,17 +89,33 @@ object SlideRenderer {
         v.backgroundImage?.let { bytes -> picture(bytes, w, h)?.let { c.drawBitmap(it, null, full, Paint(Paint.FILTER_BITMAP_FLAG)) } }
         val dark = Color.luminance(bg) < 0.35f
         // The design first (never selectable), then the slide's own shapes.
+        accent = v.accent ?: 0x4472C4
         for (s in v.decor) drawShape(c, s, sx, sy, dark, false, "", null)
+        // The selection is drawn last and outside the slide's clip, so the turn handle shows above it.
+        var selection: (() -> Unit)? = null
         for (s in v.shapes) {
             val b = s.box ?: continue
             var r = RectF(b.x * sx, b.y * sy, (b.x + b.w) * sx, (b.y + b.h) * sy)
             if (s.id == dragId) r = RectF(r.left + dragDx, r.top + dragDy, r.right + dragDx, r.bottom + dragDy)
             if (s.id == resizeId && resizeBox != null) r = RectF(resizeBox)
-            drawShape(c, s, sx, sy, dark, editing, hint, r)
-            if (editing && s.id == selected) {
+            val rot = if (s.id == rotateId) rotateDeg else s.rotation
+            drawShape(c, s, sx, sy, dark, editing, hint, r, rot)
+            if (editing && s.id == selected) selection = {
                 // Sizes in dp (the same on every screen); a light edge under a dark line shows on any background.
                 val d = DENSITY
                 val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                // The frame and its handles turn with the shape.
+                c.save(); if (rot != 0f) c.rotate(rot, r.centerX(), r.centerY())
+                if (s.table == null) {
+                    // Turn handle: a stalk above the top edge with a round grip.
+                    val hx = r.centerX(); val hy = r.top - ROT_HANDLE_DP * d
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f * d; p.color = Color.WHITE; c.drawLine(hx, r.top, hx, hy, p)
+                    p.strokeWidth = 1.75f * d; p.color = 0xFF14403B.toInt(); c.drawLine(hx, r.top, hx, hy, p)
+                    p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(hx, hy, 9f * d, p)
+                    p.style = Paint.Style.STROKE; p.color = 0xFF14403B.toInt(); p.strokeWidth = 1.75f * d; c.drawCircle(hx, hy, 9f * d, p)
+                    // A small turning arrow inside the grip.
+                    c.drawArc(RectF(hx - 4.5f * d, hy - 4.5f * d, hx + 4.5f * d, hy + 4.5f * d), -60f, 270f, false, p)
+                }
                 p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f * d; p.color = Color.WHITE
                 c.drawRect(r, p)
                 p.strokeWidth = 1.75f * d; p.color = 0xFF14403B.toInt()
@@ -107,16 +125,28 @@ object SlideRenderer {
                     p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(x, y, 7f * d, p)
                     p.style = Paint.Style.STROKE; p.color = 0xFF14403B.toInt(); p.strokeWidth = 1.75f * d; c.drawCircle(x, y, 7f * d, p)
                 }
+                c.restore()
+                // While turning: the angle, in a pill beside the shape.
+                if (s.id == rotateId) {
+                    val label = "${Math.round(((rotateDeg % 360) + 360) % 360)}°"
+                    val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f * d; color = Color.WHITE; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+                    val tw = tp.measureText(label) + 16f * d
+                    val cy = r.top - (ROT_HANDLE_DP + 30f) * d
+                    p.style = Paint.Style.FILL; p.color = 0xE614403B.toInt()
+                    c.drawRoundRect(RectF(r.centerX() - tw / 2, cy - 12f * d, r.centerX() + tw / 2, cy + 12f * d), 12f * d, 12f * d, p)
+                    c.drawText(label, r.centerX(), cy + 5f * d, tp)
+                }
             }
         }
         c.restore()
+        selection?.invoke()
     }
 
-    private fun drawShape(c: Canvas, s: SlideShape, sx: Float, sy: Float, dark: Boolean, editing: Boolean, hint: String, box: RectF?) {
+    private fun drawShape(c: Canvas, s: SlideShape, sx: Float, sy: Float, dark: Boolean, editing: Boolean, hint: String, box: RectF?, rotation: Float = s.rotation) {
         val b = s.box ?: return
         val r = box ?: RectF(b.x * sx, b.y * sy, (b.x + b.w) * sx, (b.y + b.h) * sy)
         c.save()
-        if (s.rotation != 0f) c.rotate(s.rotation, r.centerX(), r.centerY())
+        if (rotation != 0f) c.rotate(rotation, r.centerX(), r.centerY())
         if (s.flipH || s.flipV) c.scale(if (s.flipH) -1f else 1f, if (s.flipV) -1f else 1f, r.centerX(), r.centerY())
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         when {
@@ -203,12 +233,22 @@ object SlideRenderer {
         val widths = s.colWidths?.takeIf { it.size == cols }?.map { it * sx } ?: List(cols) { r.width() / cols }
         val heights0 = s.rowHeights?.takeIf { it.size == rows.size }?.map { it * sy } ?: List(rows.size) { r.height() / rows.size }
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.75f * DENSITY; color = if (dark) 0x99FFFFFF.toInt() else 0x99404040.toInt() }
-        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) Color.WHITE else 0xFF1B1D1B.toInt(); textSize = (14 * EMU_PER_PT * sx).coerceAtLeast(6f) }
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) Color.WHITE else 0xFF1B1D1B.toInt(); textSize = (18 * EMU_PER_PT * sx).coerceAtLeast(6f) }
+        // Office's default table style (header row in the accent colour, light bands, white lines).
+        val styled = s.tableHeader || s.tableBands
+        val head = Paint().apply { color = rgb(accent) }
+        val band1 = Paint().apply { color = rgb(mix(accent, 0xFFFFFF, 0.72f)) }
+        val band2 = Paint().apply { color = rgb(mix(accent, 0xFFFFFF, 0.86f)) }
+        if (styled) { p.color = Color.WHITE; p.strokeWidth = 1.5f * DENSITY }
         var y = r.top
         rows.forEachIndexed { ri, row ->
             val hRow = heights0[ri]
+            val isHead = styled && s.tableHeader && ri == 0
+            if (styled) c.drawRect(r.left, y, r.right, y + hRow, when { isHead -> head; s.tableBands && (ri - (if (s.tableHeader) 1 else 0)) % 2 == 0 -> band1; else -> band2 })
             // Header row on a band, as Office's default table style shows it.
-            if (ri == 0) c.drawRect(r.left, y, r.right, y + hRow, Paint().apply { color = if (dark) 0x33FFFFFF else 0x224472C4 })
+            else if (ri == 0) c.drawRect(r.left, y, r.right, y + hRow, Paint().apply { color = if (dark) 0x33FFFFFF else 0x224472C4 })
+            tp.color = if (isHead) Color.WHITE else if (styled) 0xFF1B1D1B.toInt() else if (dark) Color.WHITE else 0xFF1B1D1B.toInt()
+            tp.isFakeBoldText = isHead
             var x = r.left
             for (ci in 0 until cols) {
                 val cw = widths[ci]
@@ -309,13 +349,41 @@ object SlideRenderer {
     /** Which of the slide's own shapes is under a tap (topmost first); the design is never picked. */
     fun hit(v: SlideView, slideW: Long, slideH: Long, w: Int, h: Int, x: Float, y: Float): SlideShape? {
         val sx = w / slideW.toFloat(); val sy = h / slideH.toFloat()
-        return v.shapes.lastOrNull { s -> s.box?.let { b -> x >= b.x * sx && x <= (b.x + b.w) * sx && y >= b.y * sy && y <= (b.y + b.h) * sy } == true }
+        return v.shapes.lastOrNull { s -> s.box?.let { b ->
+            // A turned shape is hit where it is drawn: the tap is turned back into its own frame.
+            val (px, py) = unturn(s, b, sx, sy, x, y)
+            px >= b.x * sx && px <= (b.x + b.w) * sx && py >= b.y * sy && py <= (b.y + b.h) * sy } == true }
+    }
+
+    private fun unturn(s: SlideShape, b: io.matita.engine.slides.Box, sx: Float, sy: Float, x: Float, y: Float): Pair<Float, Float> {
+        if (s.rotation == 0f) return x to y
+        val cx = (b.x + b.w / 2f) * sx; val cy = (b.y + b.h / 2f) * sy
+        val a = Math.toRadians(-s.rotation.toDouble()); val dx = x - cx; val dy = y - cy
+        return (cx + dx * Math.cos(a) - dy * Math.sin(a)).toFloat() to (cy + dx * Math.sin(a) + dy * Math.cos(a)).toFloat()
+    }
+
+    /** Height of the turn handle's stalk above the shape (dp). */
+    const val ROT_HANDLE_DP = 28f
+
+    /** Office's default accent, replaced by the theme's while drawing a slide. */
+    private var accent = 0x4472C4
+
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        fun ch(x: Int, sh: Int) = (x shr sh) and 255
+        fun m(sh: Int) = (ch(a, sh) + (ch(b, sh) - ch(a, sh)) * t).toInt()
+        return (m(16) shl 16) or (m(8) shl 8) or m(0)
     }
 
     /** Which corner handle of [s] is under the finger (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right), or -1. */
-    fun handleAt(s: SlideShape, slideW: Long, slideH: Long, w: Int, h: Int, x: Float, y: Float, radius: Float): Int {
+    fun handleAt(s: SlideShape, slideW: Long, slideH: Long, w: Int, h: Int, x0: Float, y0: Float, radius: Float): Int {
         val b = s.box ?: return -1
         val sx = w / slideW.toFloat(); val sy = h / slideH.toFloat()
+        val (x, y) = unturn(s, b, sx, sy, x0, y0)
+        // 4: the turn handle above the top edge (tables do not turn, as in PowerPoint).
+        if (s.table == null) {
+            val hx = (b.x + b.w / 2f) * sx; val hy = b.y * sy - ROT_HANDLE_DP * DENSITY
+            if ((hx - x) * (hx - x) + (hy - y) * (hy - y) <= radius * radius) return 4
+        }
         val pts = listOf(b.x * sx to b.y * sy, (b.x + b.w) * sx to b.y * sy, b.x * sx to (b.y + b.h) * sy, (b.x + b.w) * sx to (b.y + b.h) * sy)
         return pts.indexOfFirst { (px, py) -> (px - x) * (px - x) + (py - y) * (py - y) <= radius * radius }
     }

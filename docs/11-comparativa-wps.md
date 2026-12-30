@@ -58,7 +58,7 @@ Matita: resaltar, subrayar, tachar, lápiz, comentarios, texto, firma guardada, 
 3. **Rendimiento del editor** con documentos largos: de 15 ms a menos de 8 ms.
 4. ✅ **PDF** (hecho el 30-12-2026): rectángulo, círculo y flecha; tapar (corrector); marcas ✓ ✗ • ☐; fecha; 9 sellos con la fecha del día (Aprobado, Pagado, Recibido, Revisado, Final, Borrador, Confidencial, Rechazado, Urgente) — todo como anotaciones reales que otros lectores muestran y que se borran con la goma —, marca de agua gratis y pasar página con el volumen. Pendiente: recortar página.
 5. ✅ **Hojas** (hecho el 30-12-2026): formato condicional con vista previa en vivo antes de aplicar (mayor/menor/entre/igual, texto, repetidos, 10 mayores/menores, escala de color, barras de datos), valores permitidos con la lista como botones táctiles (en vez del desplegable diminuto), quitar duplicados que adivina la fila de títulos, proteger hoja con contraseña, gráficos reales dentro del .xlsx (barras, líneas, circular) y visor de los gráficos que trae el archivo, también los hechos en Excel. Pendiente: tabla dinámica.
-6. **Presentaciones**: transiciones, tablas y gráficos, tirador de giro, lectura en lista vertical.
+6. ✅ **Presentaciones** (hecho el 30-12-2026): transiciones (fundido, empujar, barrido, cubrir, zoom) con vista previa en bucle antes de aplicar y que se ven en la presentación y en PowerPoint; tablas con el estilo de Office y editor de celdas; tirador de giro con ajuste a 15°; leer en lista vertical con notas. Pendiente: gráficos dentro de la diapositiva.
 7. **Textos**: ✅ copiar formato (30-12-2026). Pendiente: control de cambios y comentarios, columnas, índice/navegación.
 
 ## Fallo de Matita encontrado durante la comparativa
