@@ -80,8 +80,11 @@ class DocumentIO(private val context: Context, private val library: LibraryRepos
      * Saves through a temp file: the document is fully generated first, so a
      * crash or exception while writing never truncates the user's file.
      */
-    suspend fun save(ref: DocRef, write: (OutputStream) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun save(ref: DocRef, keepVersion: Boolean = true, write: (OutputStream) -> Unit) = withContext(Dispatchers.IO) {
         val file = fileOf(ref)
+        // The file as it was becomes an earlier version (at most one every ten minutes).
+        if (keepVersion && (file == null || file.exists()))
+            Versions.keep(context, ref.uri, ref.name) { runCatching { if (file != null) file.inputStream() else open(ref) }.getOrNull() }
         if (file != null) {
             LibraryRepository.writeAtomically(file, write)
             return@withContext

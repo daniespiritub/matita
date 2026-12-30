@@ -186,6 +186,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
     var askRevert by remember { mutableStateOf(false) }
+    var showVersions by remember { mutableStateOf(false) }
 
     suspend fun load(fromRecovery: java.io.File?) {
         loaded = withContext(Dispatchers.IO) {
@@ -419,6 +420,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 if (ref?.isInternal == true) item(R.string.rename) { askRename = true }
                                 item(R.string.save_copy) { askCopy = true }
                                 if (original.canRestore) item(R.string.revert_opened) { askRevert = true }
+                                if (ref != null) item(R.string.versions) { scope.launch { if (dirty && !save(true)) return@launch; showVersions = true } }
                                 item(R.string.word_count) { showCounts = true }
                                 item(if (tts.speaking) R.string.stop_reading else R.string.read_aloud) {
                                     if (tts.speaking) tts.stop() else {
@@ -648,6 +650,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             dismissButton = { TextButton(onClick = { askRecovery = null; Recovery.clear(ctx, initialRef.uri, ext); scope.launch { runCatching { load(null) }.onFailure { error = it } } }) { Text(stringResource(R.string.discard)) } },
         )
     }
+    if (showVersions) ref?.let { r -> io.matita.app.ui.common.VersionsSheet(vm, r) { showVersions = false } }
     if (askRevert) io.matita.app.ui.common.ConfirmDialog(stringResource(R.string.revert_opened_q), stringResource(R.string.revert_opened_body), stringResource(R.string.revert_opened),
         onConfirm = { scope.launch { val r = ref; if (r != null && original.restore(r)) { original.clear(); vm.say(ctx.getString(R.string.reverted)); vm.replace(io.matita.app.ui.nav.Screen.Editor(r)) } } },
         onDismiss = { askRevert = false })

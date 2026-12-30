@@ -1184,4 +1184,13 @@
     <string name="my_country">País</string>
     <string name="my_phone">Teléfono</string>
     <string name="my_email">Correo electrónico</string>
+    <string name="versions">Versiones anteriores</string>
+    <string name="versions_note">Antes de cada guardado, Matita conserva el documento tal como estaba (como mucho uno cada 10 minutos, los últimos 20, durante 60 días), solo en este móvil.</string>
+    <string name="versions_none">Aún no hay versiones anteriores. Se guardará una la próxima vez que se guarde el documento.</string>
+    <string name="version_open">Abrir</string>
+    <string name="version_restore">Restaurar</string>
+    <string name="version_restore_q">¿Volver a esta versión?</string>
+    <string name="version_restore_body">El documento queda como estaba %1$s. Lo que tiene ahora se guarda como otra versión, así que podrás volver a ello.</string>
+    <string name="version_restored">Versión restaurada</string>
+    <string name="version_of">versión del %1$s</string>
 </resources>

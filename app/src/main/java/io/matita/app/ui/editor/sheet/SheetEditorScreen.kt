@@ -212,6 +212,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
     var askRevert by remember { mutableStateOf(false) }
+    var showVersions by remember { mutableStateOf(false) }
     suspend fun load(from: java.io.File?) {
         session = withContext(Dispatchers.IO) {
             val open = { from?.inputStream() ?: vm.io.open(initialRef) }
@@ -514,6 +515,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                             val frozen = s?.isTopRowFrozen(sheet) == true && version >= 0
                             DropdownMenuItem(text = { Text(stringResource(if (frozen) R.string.unfreeze_row else R.string.freeze_row)) }, onClick = { menu = false; mutate { it.setTopRowFrozen(sheet, !frozen) } })
                             HorizontalDivider()
+                            DropdownMenuItem(text = { Text(stringResource(R.string.versions)) }, onClick = { menu = false; scope.launch { if (state == SaveState.DIRTY && !save(true)) return@launch; showVersions = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_pdf)) }, onClick = { menu = false; exportPdf { f -> scope.launch { val e = vm.library.import("", f.name, f.inputStream()); vm.say(ctx.getString(R.string.exported_to_library, e.name)) } } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, onClick = { menu = false; exportPdf { f -> Printing.printFile(ctx, f, initialRef.name) } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, onClick = {
@@ -786,6 +788,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             confirmButton = { Button(onClick = { askRecovery = null; scope.launch { runCatching { load(f) }.onFailure { error = it } } }) { Text(stringResource(R.string.recover)) } },
             dismissButton = { TextButton(onClick = { askRecovery = null; Recovery.clear(ctx, initialRef.uri, ext); scope.launch { runCatching { load(null) }.onFailure { error = it } } }) { Text(stringResource(R.string.discard)) } })
     }
+    if (showVersions) io.matita.app.ui.common.VersionsSheet(vm, ref) { showVersions = false }
     if (askRevert) io.matita.app.ui.common.ConfirmDialog(stringResource(R.string.revert_opened_q), stringResource(R.string.revert_opened_body), stringResource(R.string.revert_opened),
         onConfirm = { scope.launch { val r = ref; if (r != null && original.restore(r)) { original.clear(); vm.say(ctx.getString(R.string.reverted)); vm.replace(io.matita.app.ui.nav.Screen.Editor(r)) } } },
         onDismiss = { askRevert = false })

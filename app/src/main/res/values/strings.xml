@@ -1185,4 +1185,13 @@
     <string name="my_country">Country</string>
     <string name="my_phone">Phone</string>
     <string name="my_email">Email</string>
+    <string name="versions">Earlier versions</string>
+    <string name="versions_note">Before each save Matita keeps the document as it was (at most one every 10 minutes, the last 20, for 60 days), only on this phone.</string>
+    <string name="versions_none">No earlier versions yet. One is kept the next time the document is saved.</string>
+    <string name="version_open">Open</string>
+    <string name="version_restore">Restore</string>
+    <string name="version_restore_q">Go back to this version?</string>
+    <string name="version_restore_body">The document becomes as it was %1$s. What it has now is kept as another version, so you can come back to it.</string>
+    <string name="version_restored">Version restored</string>
+    <string name="version_of">version of %1$s</string>
 </resources>

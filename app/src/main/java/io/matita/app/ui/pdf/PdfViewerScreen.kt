@@ -272,6 +272,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     var panel by remember { mutableStateOf<String?>(null) } // thumbs, outline, comments, goto
     var openLink by remember { mutableStateOf<String?>(null) }
     var showNote by remember { mutableStateOf<String?>(null) }
+    var showVersions by remember { mutableStateOf(false) }
     var markStyle by rememberSaveable { mutableStateOf(io.matita.pdf.MarkStyle.HIGHLIGHT) }
     var pen by rememberSaveable { mutableIntStateOf(PENS[0].first) }
     val pencil = markStyle == io.matita.pdf.MarkStyle.INK
@@ -436,6 +437,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                             item(R.string.tool_protect) { vm.go(Screen.PdfTool(PdfToolKind.PROTECT, listOf(ref), password)) }
                             item(R.string.tool_compress) { vm.go(Screen.PdfTool(PdfToolKind.COMPRESS, listOf(ref), password)) }
                             item(R.string.tool_pdf_to_images) { vm.go(Screen.PdfTool(PdfToolKind.PDF_TO_IMAGES, listOf(ref), password)) }
+                            item(R.string.versions) { showVersions = true }
                             item(R.string.print) { doc?.plainFile?.let { Printing.printFile(ctx, it, ref.name) } ?: Printing.printPdf(ctx, ref, vm.io) }
                             item(R.string.share) { ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(ref)), ctx.getString(R.string.share_with))) }
                         }
@@ -731,6 +733,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
         }
     }
 
+    if (showVersions) io.matita.app.ui.common.VersionsSheet(vm, ref) { showVersions = false }
     editLine?.let { (pageIndex, line) ->
         EditTextLineDialog(line, onDismiss = { editLine = null }) { newText ->
             editLine = null
