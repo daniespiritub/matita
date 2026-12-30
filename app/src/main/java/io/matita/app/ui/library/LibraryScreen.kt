@@ -115,6 +115,9 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
     var family by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(screen.family) }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var entries by remember { mutableStateOf(emptyList<LibEntry>()) }
+    // Search inside documents: the line where the words appear, by file; and whether it is still looking.
+    var snippets by remember { mutableStateOf(emptyMap<String, String>()) }
+    var lookingInside by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<LibDialog?>(null) }
 
     fun refOf(e: LibEntry) = DocRef(prefix + e.path, e.name)
@@ -134,10 +137,26 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
     LaunchedEffect(version) { if (!screen.privateDocs) totalFiles = repo.allFiles().size }
 
     LaunchedEffect(version, family, query, screen.folder) {
+        snippets = emptyMap()
         entries = when {
             query.isNotBlank() -> repo.search(query)
             family != null -> repo.allFiles().filter { DocFormat.fromName(it.name).family == family }
             else -> repo.list(screen.folder)
+        }
+        // Then inside the documents (names first: they show at once).
+        if (query.isNotBlank() && !screen.privateDocs) {
+            kotlinx.coroutines.delay(250)
+            lookingInside = true
+            try {
+                val all = repo.allFiles()
+                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val job = coroutineContext[kotlinx.coroutines.Job]
+                    io.matita.app.data.ContentIndex.search(ctx, all, query) { job?.isActive != false }
+                }
+                snippets = found
+                val byName = entries.map { it.path }.toSet()
+                entries = entries + all.filter { it.path in found && it.path !in byName }
+            } finally { lookingInside = false }
         }
     }
 
@@ -266,7 +285,7 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
                 }))
             }
             items(shown, key = { it.path }) { e ->
-                EntryRow(e,
+                EntryRow(e, snippet = snippets[e.path], query = query,
                     selected = e.path in picked, selecting = selecting,
                     onLongPress = { if (e.path in picked) picked.remove(e.path) else picked.add(e.path) },
                     onOpen = {
@@ -363,7 +382,7 @@ enum class EntryAction { RENAME, DUPLICATE, MOVE, SHARE, EXPORT, FAVORITE, PROTE
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun EntryRow(e: LibEntry, onOpen: () -> Unit, onAction: (EntryAction) -> Unit, privateArea: Boolean,
+private fun EntryRow(e: LibEntry, snippet: String? = null, query: String = "", onOpen: () -> Unit, onAction: (EntryAction) -> Unit, privateArea: Boolean,
                      selected: Boolean = false, selecting: Boolean = false, onLongPress: () -> Unit = {}) {
     var menu by remember { mutableStateOf(false) }
     ListItem(
@@ -380,7 +399,23 @@ private fun EntryRow(e: LibEntry, onOpen: () -> Unit, onAction: (EntryAction) ->
         },
         headlineContent = { Text(e.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
-            Text(listOfNotNull(if (e.isFolder) null else humanSize(e.size), io.matita.app.ui.common.relativeTime(e.modified)).joinToString(" · "))
+            Column {
+                Text(listOfNotNull(if (e.isFolder) null else humanSize(e.size), io.matita.app.ui.common.relativeTime(e.modified)).joinToString(" · "))
+                // Found inside: the line, with the words picked out.
+                if (snippet != null) {
+                    val accent = MaterialTheme.colorScheme.primary
+                    val shown = androidx.compose.ui.text.buildAnnotatedString {
+                        append(snippet)
+                        val f = io.matita.app.data.ContentIndex.fold(snippet); val q = io.matita.app.data.ContentIndex.fold(query).trim()
+                        var i = if (q.isEmpty()) -1 else f.indexOf(q)
+                        while (i >= 0 && f.length == snippet.length) {
+                            addStyle(androidx.compose.ui.text.SpanStyle(color = accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), i, i + q.length)
+                            i = f.indexOf(q, i + q.length)
+                        }
+                    }
+                    Text(shown, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
         },
         trailingContent = {
             if (!selecting) Box {

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The Matita authors
 package io.matita.app
 
+import io.matita.app.data.ContentIndex
 import io.matita.engine.PoiLimits
 import android.app.Application
 import io.matita.app.data.DocumentIO
@@ -41,6 +42,9 @@ class MatitaApp : Application() {
             privateLibrary.purgeOlderThan()
             cleanTemp()
             cleanOriginals(this@MatitaApp)
+            // Search inside documents: read ahead, quietly, once the app has settled.
+            kotlinx.coroutines.delay(8_000)
+            runCatching { val files = library.allFiles(); ContentIndex.prune(this@MatitaApp, files); ContentIndex.warm(this@MatitaApp, files) }
         }
     }
 
