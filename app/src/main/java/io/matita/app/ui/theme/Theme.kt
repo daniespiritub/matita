@@ -40,7 +40,7 @@ object Brand {
     val Accent = Color(0xFF3451D1)
     val Text = Color(0xFF3451D1)
     val Sheet = Color(0xFF1B8A57)
-    val Slides = Color(0xFFD2612B)
+    val Slides = Color(0xFFC2541F) // deep enough for white text (4.5:1)
     val Pdf = Color(0xFFD23F3F)
     val Scan = Color(0xFF7A4DD6)
     val Files = Color(0xFF5B6270)
@@ -62,30 +62,37 @@ private val Light = lightColorScheme(
     primary = Brand.Accent, onPrimary = Color.White,
     primaryContainer = Color(0xFFE2E7FF), onPrimaryContainer = Color(0xFF0F1F66),
     secondary = Color(0xFF575E70), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE8EAF1), onSecondaryContainer = Color(0xFF1B1F2A),
-    tertiary = Color(0xFF1B8A57),
+    // Chosen things (chips, tabs, tonal buttons) carry a clear cobalt tint, not a grey.
+    secondaryContainer = Color(0xFFE0E6FF), onSecondaryContainer = Color(0xFF142070),
+    tertiary = Color(0xFF1B8A57), tertiaryContainer = Color(0xFFD5F2E2), onTertiaryContainer = Color(0xFF0A3D24),
     background = Color(0xFFF6F7F9), onBackground = Color(0xFF15171B),
     surface = Color(0xFFF6F7F9), onSurface = Color(0xFF15171B),
     surfaceVariant = Color(0xFFE9EAEE), onSurfaceVariant = Color(0xFF5A5E67),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1F2F5),
     surfaceContainer = Color(0xFFEBECF0), surfaceContainerHigh = Color(0xFFE5E6EB), surfaceContainerHighest = Color(0xFFDFE0E6),
     outline = Color(0xFF878B94), outlineVariant = Color(0xFFDDDEE3),
-    error = Color(0xFFC62828),
+    error = Color(0xFFC62828), errorContainer = Color(0xFFFDE7E7), onErrorContainer = Color(0xFF5F1010),
+    // Every role set: nothing falls back to Material's default lilac (snackbars, scrims, tints).
+    inverseSurface = Color(0xFF23252B), inverseOnSurface = Color(0xFFF1F2F5), inversePrimary = Color(0xFFAAB8FF),
+    surfaceTint = Brand.Accent, surfaceBright = Color.White, surfaceDim = Color(0xFFDCDDE2), scrim = Color.Black,
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFAAB8FF), onPrimary = Color(0xFF0B1A5C),
-    primaryContainer = Color(0xFF26357C), onPrimaryContainer = Color(0xFFDDE2FF),
+    // Dark: a livelier cobalt, chosen things clearly tinted, cards lifted off the ground.
+    primary = Color(0xFF9DAFFF), onPrimary = Color(0xFF09175A),
+    primaryContainer = Color(0xFF2B3D9E), onPrimaryContainer = Color(0xFFE4E8FF),
     secondary = Color(0xFFBFC4D2), onSecondary = Color(0xFF282D38),
-    secondaryContainer = Color(0xFF2B2F38), onSecondaryContainer = Color(0xFFDDE1EC),
-    tertiary = Color(0xFF7FD6A7),
-    background = Color(0xFF0F1012), onBackground = Color(0xFFE7E8EC),
-    surface = Color(0xFF0F1012), onSurface = Color(0xFFE7E8EC),
-    surfaceVariant = Color(0xFF24262B), onSurfaceVariant = Color(0xFFA9ADB6),
-    surfaceContainerLowest = Color(0xFF191A1E), surfaceContainerLow = Color(0xFF15161A),
-    surfaceContainer = Color(0xFF1D1F23), surfaceContainerHigh = Color(0xFF25272C), surfaceContainerHighest = Color(0xFF2F3137),
-    outline = Color(0xFF6F737C), outlineVariant = Color(0xFF2E3036),
-    error = Color(0xFFFF8A80),
+    secondaryContainer = Color(0xFF263569), onSecondaryContainer = Color(0xFFE1E6FF),
+    tertiary = Color(0xFF7FD6A7), tertiaryContainer = Color(0xFF16452D), onTertiaryContainer = Color(0xFFC9F1DA),
+    background = Color(0xFF0D0E11), onBackground = Color(0xFFECEDF1),
+    surface = Color(0xFF0D0E11), onSurface = Color(0xFFECEDF1),
+    surfaceVariant = Color(0xFF25282E), onSurfaceVariant = Color(0xFFB0B4BD),
+    surfaceContainerLowest = Color(0xFF1A1C21), surfaceContainerLow = Color(0xFF15171B),
+    surfaceContainer = Color(0xFF1E2025), surfaceContainerHigh = Color(0xFF272A30), surfaceContainerHighest = Color(0xFF31343B),
+    outline = Color(0xFF737782), outlineVariant = Color(0xFF32353C),
+    error = Color(0xFFFF8A80), errorContainer = Color(0xFF5C1A1A), onErrorContainer = Color(0xFFFFDAD6),
+    inverseSurface = Color(0xFFE7E8EC), inverseOnSurface = Color(0xFF1B1D22), inversePrimary = Brand.Accent,
+    surfaceTint = Color(0xFF9DAFFF), surfaceBright = Color(0xFF2C2F35), surfaceDim = Color(0xFF0D0E11), scrim = Color.Black,
 )
 
 /** WCAG AAA-oriented variants: pure black/white text, strong outlines. */

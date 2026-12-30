@@ -64,13 +64,15 @@ object SlideRenderer {
         val titleH = if (ch.title != null) (r.height() * 0.13f).coerceIn(14f, 64f) else 0f
         // Drawn at one comfortable size and scaled to the box: a thumbnail looks like the slide, small.
         val w = 900; val h = (900f * (r.height() - titleH) / r.width()).toInt().coerceIn(180, 1400)
-        val key = "chart:" + ch.hashCode() + ":" + w + "x" + h
+        // …and drawn at the box's own pixels, so its text is as crisp as the rest of the slide.
+        val k = (r.width() / w).coerceIn(0.25f, 3f)
+        val key = "chart:" + ch.hashCode() + ":" + w + "x" + h + "@" + (k * 100).toInt()
         val bmp = images.get(key) ?: runCatching {
             io.matita.app.ui.editor.sheet.render(when (ch.kind) {
                 io.matita.engine.sheet.FileChartKind.BAR -> io.matita.app.ui.editor.sheet.ChartKind.BAR
                 io.matita.engine.sheet.FileChartKind.LINE -> io.matita.app.ui.editor.sheet.ChartKind.LINE
                 io.matita.engine.sheet.FileChartKind.PIE -> io.matita.app.ui.editor.sheet.ChartKind.PIE
-            }, ch.categories, ch.series, ch.names, w, h)
+            }, ch.categories, ch.series, ch.names, w, h, k)
         }.getOrNull()?.also { images.put(key, it) }
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawRect(r, p)

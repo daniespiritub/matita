@@ -1141,10 +1141,12 @@ private fun pageWidthPt(d: PdfDoc, i: Int): Float = d.geometry.getOrNull(i)?.let
 @Composable
 private fun PageThumb(d: PdfDoc, i: Int, current: Boolean, onClick: () -> Unit) {
     var bmp by remember(d, i) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(d, i) { bmp = withContext(Dispatchers.IO) { runCatching { d.render(i, 260) }.getOrNull() } }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f / d.ratio(i)).background(Color.White)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f / d.ratio(i)).background(Color.White)
             .border(if (current) 3.dp else 1.dp, if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+            // Rendered at the pixels it takes on screen: a sharp page, not a stretched small one.
+            val px = constraints.maxWidth.coerceIn(64, 1200)
+            LaunchedEffect(d, i, px) { bmp = withContext(Dispatchers.IO) { runCatching { d.render(i, px) }.getOrNull() } }
             bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
         }
         Text((i + 1).toString(), style = MaterialTheme.typography.labelMedium, fontWeight = if (current) androidx.compose.ui.text.font.FontWeight.Bold else null)

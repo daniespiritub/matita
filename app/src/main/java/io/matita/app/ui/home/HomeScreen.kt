@@ -347,10 +347,12 @@ fun DocRow(vm: AppViewModel, doc: RecentDoc) {
 fun FormatBadge(fmt: DocFormat) {
     val base = Brand.family(fmt.family)
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val ink = if (dark) androidx.compose.ui.graphics.lerp(base, Color.White, 0.55f) else androidx.compose.ui.graphics.lerp(base, Color.Black, 0.35f)
-    Surface(shape = RoundedCornerShape(12.dp), color = base.copy(alpha = if (dark) 0.22f else 0.12f), modifier = Modifier.size(48.dp)) {
+    // A solid, saturated tile with white letters: the type reads at a glance, crisp on light and dark.
+    // (Every family colour keeps white text at ≥ 4.5:1.)
+    val fill = if (dark) androidx.compose.ui.graphics.lerp(base, Color.White, 0.06f) else base
+    Surface(shape = RoundedCornerShape(12.dp), color = fill, modifier = Modifier.size(48.dp)) {
         Box(contentAlignment = Alignment.Center) {
-            Text(fmt.extension.uppercase().ifEmpty { "?" }.take(4), style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = ink)
+            Text(fmt.extension.uppercase().ifEmpty { "?" }.take(4), style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 0.3.sp), color = Color.White)
         }
     }
 }

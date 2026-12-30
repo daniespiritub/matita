@@ -88,8 +88,10 @@ fun MatitaTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -
 @Composable
 fun IconSquare(icon: ImageVector, tint0: Color, size: androidx.compose.ui.unit.Dp = 48.dp, selected: Boolean = false) {
     val neutral = tint0 == io.matita.app.ui.theme.Brand.Neutral
-    val tint = if (neutral) MaterialTheme.colorScheme.onSurfaceVariant else readable(tint0)
-    val bg = if (neutral) MaterialTheme.colorScheme.secondaryContainer else tint.copy(alpha = 0.12f)
+    // Neutral tools stay neutral; a document family gets its colour solid with a white icon,
+    // the same language as the format badges.
+    val tint = if (neutral) MaterialTheme.colorScheme.onSurfaceVariant else Color.White
+    val bg = if (neutral) MaterialTheme.colorScheme.surfaceContainerHigh else tint0
     val shape = RoundedCornerShape(size * 0.3f)
     Box(
         Modifier.size(size).clip(shape).background(bg)

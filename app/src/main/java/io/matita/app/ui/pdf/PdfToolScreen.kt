@@ -552,7 +552,9 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
         LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(pages, key = { i, p -> "${p.source}-$i" }) { i, p ->
                 var bmp by remember(p.source) { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(p.source) { bmp = withContext(Dispatchers.IO) { runCatching { d.render(p.source, 300) }.getOrNull() } }
+                // Rendered at the thumbnail's real width (adaptive grid: wider in landscape), so it stays sharp.
+                val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { 180.dp.roundToPx() }
+                LaunchedEffect(p.source, thumbPx) { bmp = withContext(Dispatchers.IO) { runCatching { d.render(p.source, thumbPx) }.getOrNull() } }
                 Surface(shape = MaterialTheme.shapes.medium, color = if (p.selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                     onClick = { pages[i] = p.copy(selected = !p.selected) }) {
                     Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {

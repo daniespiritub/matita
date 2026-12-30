@@ -4,21 +4,23 @@ Derived from the shipped build (2026-12-14). Direction: the category standard ex
 
 ## Principles
 - The document and the task are the subject; the interface recedes.
-- Colour is rare and meaningful: one cobalt accent for primary actions, selection and links; document-type hues only on format badges and the three "create" cards.
+- Colour is meaningful and confident, never dull (user, 2026-12-30: "nada apagado ni desenfocado"): one cobalt accent for primary actions, selection and links; document-type hues as **solid** tiles with white letters/icons (format badges, family icon squares); chosen states always carry a clear cobalt tint, never a grey.
+- Crisp: every bitmap the UI draws (page thumbnails, chart previews, slide charts) is rendered at the pixels it occupies, never stretched.
 - Every icon is paired with a text label; every touch target is ≥ 48 dp (rows ≥ 80 dp in simple mode).
 
 ## Colour (Material roles, `ui/theme/Theme.kt`)
 | Role | Light | Dark |
 |---|---|---|
-| background / surface | #F6F7F9 | #0F1012 |
-| surfaceContainerLowest (cards, groups) | #FFFFFF | #191A1E |
+| background / surface | #F6F7F9 | #0D0E11 |
+| surfaceContainerLowest (cards, groups) | #FFFFFF | #1A1C21 |
 | surfaceContainerHigh (search pill) | #E5E6EB | #25272C |
-| primary (accent) | #3451D1 | #AAB8FF |
-| primaryContainer ("continue" card) | #E2E7FF | #26357C |
+| primary (accent) | #3451D1 | #9DAFFF |
+| primaryContainer ("continue" card) | #E2E7FF | #2B3D9E |
+| secondaryContainer (selected chips, tabs, tonal buttons) | #E0E6FF | #263569 |
 | onSurface / onSurfaceVariant | #15171B / #5A5E67 | #E7E8EC / #A9ADB6 |
 | outlineVariant (hairlines) | #DDDEE3 | #2E3036 |
 
-Document families (badges, create cards): text #3451D1, sheet #1B8A57, slides #D2612B, PDF #D23F3F, image #7A4DD6, other #5B6270. Badge ink is darkened (light) or lightened (dark) to keep ≥ 4.5:1. High-contrast variants replace text with pure black/white.
+Document families (badges, create cards): text #3451D1, sheet #1B8A57, slides #C2541F, PDF #D23F3F, image #7A4DD6, other #5B6270 — each keeps white text at ≥ 4.5:1, so badges and family icon squares are solid fills with white. All Material roles are set (inverse surface, scrim, containers): nothing falls back to the default lilac. High-contrast variants replace text with pure black/white.
 
 ## Type
 Figtree (variable, SIL OFL 1.1, bundled) across the whole Material scale. Headlines 700 with slight negative tracking; titles 600; body 400 (bodyLarge 25 sp line height); labels 500–600. Always `sp`, scaled by the system setting × in-app text size (simple mode × 1.12).
@@ -27,12 +29,12 @@ Figtree (variable, SIL OFL 1.1, bundled) across the whole Material scale. Headli
 Corners: 8 / 12 / 16 / 22 / 28 dp (extraSmall → extraLarge). Groups and cards 20–22 dp, icon squares 30 % of their size, search pill fully rounded. Flat, tonal surfaces; no drop shadows (FAB elevation 0).
 
 ## Components (`ui/common/Components.kt`)
-- **IconSquare**: outlined icon (50 % of the square) on a neutral `secondaryContainer`, or a 12 % family tint for document types; `selected` adds a 2 dp primary ring (pinned tools).
+- **IconSquare**: outlined icon (50 % of the square) on neutral `surfaceContainerHigh`, or white on the solid family colour for document types; `selected` adds a 2 dp primary ring (pinned tools).
 - **ActionGroup + BigActionRow**: one white rounded surface, rows of icon square + title (titleLarge) + hint + chevron, inset hairline dividers (84 dp). Simple-mode home and the guides list.
 - **ContinueCard**: the last document as a row (badge, name, "opened …", chevron) on primaryContainer. No label above it.
 - **CreateCard**: white card, family-tinted icon square, titleSmall label.
 - **ToolTile**: icon square 56 dp + label; long-press pins (advanced mode).
-- **FormatBadge**: 48 dp, 12 dp corners, extension in labelLarge.
+- **FormatBadge**: 48 dp, 12 dp corners, solid family colour, extension in bold white labelLarge.
 - Search: filled pill on surfaceContainerHigh, no indicator line.
 - **ToolStart**: first state of a tool that needs a file (PDF tools, OCR, scanner without camera permission): neutral 72 dp icon square, headlineSmall title, one-sentence bodyLarge explanation, one full-width primary button (optional outlined secondary). Centred, max 480 dp.
 - **Settings groups**: `ActionGroup(dividerInset = 16.dp)` holding radio rows, switch rows and `LinkRow`s (neutral outlined icon, bodyLarge label, chevron or open-in-new for browser links; destructive rows in `error`). Explanations go under the group as footers (bodyMedium, onSurfaceVariant), never as loose paragraphs between controls. Slider step ticks hidden.

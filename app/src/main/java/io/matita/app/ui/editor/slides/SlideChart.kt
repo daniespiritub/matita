@@ -99,18 +99,21 @@ fun SlideChartDialog(initial: SheetChart?, onDone: (FileChartKind, String?, List
         }
         @Composable fun titleField() = OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.chart_title_field)) })
         // The chart as it will look: drawn at the shape of the box that shows it.
-        @Composable fun preview(m: Modifier, w: Int, h: Int) {
-            val bmp = remember(kind, values.hashCode(), names.toList(), cats.toList(), tick, w, h) {
-                if (!ok) null else runCatching {
-                    io.matita.app.ui.editor.sheet.render(when (kind) { FileChartKind.BAR -> ChartKind.BAR; FileChartKind.LINE -> ChartKind.LINE; FileChartKind.PIE -> ChartKind.PIE },
-                        cats.toList(), values, names.toList(), w, h)
-                }.getOrNull()
-            }
+        @Composable fun preview(m: Modifier, w: Int, @Suppress("UNUSED_PARAMETER") h: Int) {
             Surface(shape = RoundedCornerShape(16.dp), color = Color.White, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = m) {
                 Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (title.isNotBlank()) Text(title.trim(), color = Color(0xFF202124), style = MaterialTheme.typography.titleSmall, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        // Laid out at [w] wide with the box's own shape, drawn at its real pixels: sharp, no bands.
+                        val pw = constraints.maxWidth.coerceAtLeast(1); val ph = constraints.maxHeight.coerceAtLeast(1)
+                        val lh = (w * ph / pw.toFloat()).toInt().coerceIn(160, 2000)
+                        val bmp = remember(kind, values.hashCode(), names.toList(), cats.toList(), tick, pw, ph) {
+                            if (!ok) null else runCatching {
+                                io.matita.app.ui.editor.sheet.render(when (kind) { FileChartKind.BAR -> ChartKind.BAR; FileChartKind.LINE -> ChartKind.LINE; FileChartKind.PIE -> ChartKind.PIE },
+                                    cats.toList(), values, names.toList(), w, lh, pw / w.toFloat())
+                            }.getOrNull()
+                        }
                         if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                         else Text(stringResource(R.string.chart_no_numbers), color = Color(0xFF5F6368), textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
                     }

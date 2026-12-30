@@ -62,7 +62,6 @@ fun ChartDialog(vm: AppViewModel, s: SheetSession, sheet: Int, selected: CellRan
     val cats = body.map { labels[it] }
     val series: List<List<Double?>> = cols.map { c -> body.map { nums[it].getOrNull(c) } }
     val names = cols.map { c -> if (headerRow) shown.first().getOrNull(c).orEmpty() else "S$c" }
-    val bmp = remember(kind, range) { render(kind, cats, series, names, 1000, 640) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -75,8 +74,11 @@ fun ChartDialog(vm: AppViewModel, s: SheetSession, sheet: Int, selected: CellRan
                     }
                 }
                 if (series.isEmpty()) Text(stringResource(R.string.chart_no_numbers))
-                else Image(bmp.asImageBitmap(), stringResource(R.string.chart), Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+                else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    val px = constraints.maxWidth.coerceAtLeast(1)
+                    val bmp = remember(kind, range, px) { render(kind, cats, series, names, 1000, 640, px / 1000f) }
+                    Image(bmp.asImageBitmap(), stringResource(R.string.chart), Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+                }
                 if (kind == ChartKind.PIE && series.size > 1) Text(stringResource(R.string.chart_pie_first, names.first()), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(if (onInsert != null) R.string.chart_note_insert else R.string.chart_note), style = MaterialTheme.typography.bodySmall)
             }
@@ -88,7 +90,7 @@ fun ChartDialog(vm: AppViewModel, s: SheetSession, sheet: Int, selected: CellRan
             }) { Text(stringResource(R.string.chart_insert)) }
             else TextButton(enabled = series.isNotEmpty(), onClick = {
                 scope.launch {
-                    val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                    val bytes = ByteArrayOutputStream().also { render(kind, cats, series, names, 1000, 640, 2f).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
                     val e = vm.library.createFile("", ctx.getString(R.string.chart) + ".png") { it.write(bytes) }
                     vm.say(ctx.getString(R.string.exported_to_library, e.name)); onDismiss()
                 }
@@ -99,7 +101,7 @@ fun ChartDialog(vm: AppViewModel, s: SheetSession, sheet: Int, selected: CellRan
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
                 if (onInsert != null) TextButton(enabled = series.isNotEmpty(), onClick = {
                     scope.launch {
-                        val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                        val bytes = ByteArrayOutputStream().also { render(kind, cats, series, names, 1000, 640, 2f).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
                         val e = vm.library.createFile("", ctx.getString(R.string.chart) + ".png") { it.write(bytes) }
                         vm.say(ctx.getString(R.string.exported_to_library, e.name)); onDismiss()
                     }
@@ -115,9 +117,12 @@ private val COLORS = intArrayOf(0xFF4F6BED.toInt(), 0xFF2BA88A.toInt(), 0xFFF2A5
  * Draws a chart as a clean image: round-number scale, soft grid, bars with rounded tops and their
  * values when there is room, a donut with percentages for parts of a whole.
  */
-fun render(kind: ChartKind, cats: List<String>, series: List<List<Double?>>, names: List<String>, w: Int, h: Int): Bitmap {
-    val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+fun render(kind: ChartKind, cats: List<String>, series: List<List<Double?>>, names: List<String>, w: Int, h: Int, scale: Float = 1f): Bitmap {
+    // Laid out at w × h, drawn [scale] times larger: as sharp as the screen, same proportions.
+    val k = scale.coerceIn(0.25f, 4f)
+    val b = Bitmap.createBitmap((w * k).toInt().coerceAtLeast(1), (h * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val c = Canvas(b)
+    c.scale(k, k)
     c.drawColor(android.graphics.Color.WHITE)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val ink = 0xFF44474E.toInt()
