@@ -132,7 +132,7 @@ class DocumentIO(private val context: Context, private val library: LibraryRepos
 
     fun tempFile(ext: String): File {
         val dir = File(context.cacheDir, "tmp").apply { mkdirs() }
-        return File.createTempFile("t", ".$ext", dir)
+        return File.createTempFile("matita-", ".$ext", dir) // Java needs a prefix of 3 characters or more
     }
 
     /** A content URI other apps can read (FileProvider for internal files). */
