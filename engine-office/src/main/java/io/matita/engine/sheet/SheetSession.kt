@@ -50,6 +50,9 @@ data class CellView(
     val spanRows: Int = 1,
     /** Part of a merged block other than its top-left cell: drawn as part of that cell. */
     val covered: Boolean = false,
+    /** Conditional data bar: how much of the cell it fills (0..1) and its colour. */
+    val bar: Float? = null,
+    val barColor: Int? = null,
 ) {
     companion object { const val TOP = 1; const val RIGHT = 2; const val BOTTOM = 4; const val LEFT = 8 }
 }
@@ -120,8 +123,11 @@ class SheetSession private constructor(
             cached(c)?.also { resultType = c.cachedFormulaResultType } ?: run { isError = true; "#ERROR" }
         }
         if (resultType == CellType.ERROR) isError = true
+        // Conditional formatting, evaluated as Excel does (only on cells that show something).
+        val look = if (display.isNotEmpty()) look(sheet, row, col, c) else null
         return CellView(
-            textColor = fontColor(font),
+            bar = look?.bar, barColor = look?.barColor,
+            textColor = look?.text ?: fontColor(font),
             borders = (if (style.borderTop != BorderStyle.NONE) CellView.TOP else 0) or (if (style.borderRight != BorderStyle.NONE) CellView.RIGHT else 0) or
                 (if (style.borderBottom != BorderStyle.NONE) CellView.BOTTOM else 0) or (if (style.borderLeft != BorderStyle.NONE) CellView.LEFT else 0),
             wrap = style.wrapText,
@@ -138,7 +144,7 @@ class SheetSession private constructor(
                 HorizontalAlignment.RIGHT -> CellAlign.RIGHT
                 else -> CellAlign.GENERAL
             },
-            fill = fillOf(style),
+            fill = look?.fill ?: fillOf(style),
             isNumber = resultType == CellType.NUMERIC,
             isError = isError,
         )
@@ -167,7 +173,7 @@ class SheetSession private constructor(
     // Merged blocks change only with structure edits; reading them for every cell would be slow.
     private val mergeCache = HashMap<Int, List<CellRangeAddress>>()
     private fun merges(sheet: Int) = mergeCache.getOrPut(sheet) { workbook.getSheetAt(sheet).mergedRegions }
-    private fun structureChanged() { mergeCache.clear(); evaluator.clearAllCachedResultValues() }
+    private fun structureChanged() { mergeCache.clear(); evaluator.clearAllCachedResultValues(); dataChanged(); cfChanged() }
 
     /**
      * Sets a cell from what the user typed, understood in their language (see [CellInput]):
@@ -181,6 +187,7 @@ class SheetSession private constructor(
         val c = r.getCell(col) ?: r.createCell(col)
         val p = CellInput.parse(input, locale)
         write(c, p)
+        dataChanged()
         // Only what depends on this cell is recalculated (not the whole workbook on every entry).
         if (p is Parsed.Formula) evaluator.clearAllCachedResultValues() else runCatching { evaluator.notifyUpdateCell(c) }.onFailure { evaluator.clearAllCachedResultValues() }
     }
@@ -189,7 +196,7 @@ class SheetSession private constructor(
     fun clear(sheet: Int, range: CellRangeAddress) {
         val s = workbook.getSheetAt(sheet)
         for (r in range.firstRow..range.lastRow) for (c in range.firstColumn..range.lastColumn) s.getRow(r)?.getCell(c)?.setBlank()
-        evaluator.clearAllCachedResultValues()
+        evaluator.clearAllCachedResultValues(); dataChanged()
     }
 
     /** What a cell holds, to copy it elsewhere: its formula moves with it, like Excel's copy and paste. */
@@ -339,23 +346,9 @@ class SheetSession private constructor(
      */
     fun sort(sheet: Int, range: CellRangeAddress, byColumn: Int, ascending: Boolean) {
         val s = workbook.getSheetAt(sheet)
-        class Snap(val type: CellType, val num: Double, val str: String?, val bool: Boolean, val formula: String?, val err: Byte, val style: org.apache.poi.ss.usermodel.CellStyle?)
-        class RowSnap(val src: Int, val cells: List<Snap?>, val key: Any?)
         val collator = java.text.Collator.getInstance(locale).apply { strength = java.text.Collator.SECONDARY }
-        val k = byColumn - range.firstColumn
-        val rows = (range.firstRow..range.lastRow).map { r ->
-            val cells = (range.firstColumn..range.lastColumn).map { c ->
-                s.getRow(r)?.getCell(c)?.let { cell ->
-                    Snap(cell.cellType,
-                        if (cell.cellType == CellType.NUMERIC) cell.numericCellValue else 0.0,
-                        if (cell.cellType == CellType.STRING) cell.stringCellValue else null,
-                        cell.cellType == CellType.BOOLEAN && cell.booleanCellValue,
-                        if (cell.cellType == CellType.FORMULA) cell.cellFormula else null,
-                        if (cell.cellType == CellType.ERROR) cell.errorCellValue else 0,
-                        cell.cellStyle)
-                }
-            }
-            val keyCell = s.getRow(r)?.getCell(byColumn)
+        val rows = snapRows(s, range).map { row ->
+            val keyCell = s.getRow(row.src)?.getCell(byColumn)
             val key: Any? = keyCell?.let { kc ->
                 val v = runCatching { evaluator.evaluate(kc) }.getOrNull()
                 when (v?.cellType) {
@@ -365,7 +358,7 @@ class SheetSession private constructor(
                     else -> null
                 }
             }
-            RowSnap(r, cells, key)
+            row to key
         }
         fun rank(x: Any) = when (x) { is Double -> 0; is String -> 1; else -> 2 }
         val byValue = Comparator<Any> { x, y ->
@@ -376,14 +369,63 @@ class SheetSession private constructor(
                 else -> (x as Boolean).compareTo(y as Boolean)
             }
         }
-        val filled = rows.filter { it.key != null }.sortedWith(compareBy(if (ascending) byValue else byValue.reversed()) { it.key!! })
-        val sorted = filled + rows.filter { it.key == null } // blanks last, in their original order
-        sorted.forEachIndexed { i, row ->
+        val filled = rows.filter { it.second != null }.sortedWith(compareBy(if (ascending) byValue else byValue.reversed()) { it.second!! })
+        writeRows(sheet, range, (filled + rows.filter { it.second == null }).map { it.first }) // blanks last, in their original order
+    }
+
+    /**
+     * Removes the rows of [range] that repeat an earlier row (same values in all its columns, capitals
+     * not counted), as Excel's «Remove duplicates»: the first one stays, the rest close up inside
+     * the range with their formulas and formats. [header]: the first row is titles and is kept.
+     * @return how many rows were removed.
+     */
+    fun removeDuplicates(sheet: Int, range: CellRangeAddress, header: Boolean): Int {
+        val first = if (header) range.firstRow + 1 else range.firstRow
+        if (first > range.lastRow) return 0
+        val body = CellRangeAddress(first, range.lastRow, range.firstColumn, range.lastColumn)
+        val s = workbook.getSheetAt(sheet)
+        val rows = snapRows(s, body)
+        val seen = HashSet<String>()
+        val keep = rows.filter { r ->
+            seen.add((body.firstColumn..body.lastColumn).joinToString("\u0001") { c ->
+                s.getRow(r.src)?.getCell(c)?.let { runCatching { formatter.formatCellValue(it, evaluator) }.getOrDefault("") }.orEmpty().trim().lowercase(locale)
+            })
+        }
+        if (keep.size == rows.size) return 0
+        writeRows(sheet, body, keep)
+        return rows.size - keep.size
+    }
+
+    private class Snap(val type: CellType, val num: Double, val str: String?, val bool: Boolean, val formula: String?, val err: Byte, val style: org.apache.poi.ss.usermodel.CellStyle?)
+    private class RowSnap(val src: Int, val cells: List<Snap?>)
+
+    /** Each row of [range] as it is: exact values and types, formulas and styles. */
+    private fun snapRows(s: org.apache.poi.ss.usermodel.Sheet, range: CellRangeAddress): List<RowSnap> =
+        (range.firstRow..range.lastRow).map { r ->
+            RowSnap(r, (range.firstColumn..range.lastColumn).map { c ->
+                s.getRow(r)?.getCell(c)?.let { cell ->
+                    Snap(cell.cellType,
+                        if (cell.cellType == CellType.NUMERIC) cell.numericCellValue else 0.0,
+                        if (cell.cellType == CellType.STRING) cell.stringCellValue else null,
+                        cell.cellType == CellType.BOOLEAN && cell.booleanCellValue,
+                        if (cell.cellType == CellType.FORMULA) cell.cellFormula else null,
+                        if (cell.cellType == CellType.ERROR) cell.errorCellValue else 0,
+                        cell.cellStyle)
+                }
+            })
+        }
+
+    /** Writes [rows] from the top of [range] (formulas follow their row); rows of the range left over are emptied. */
+    private fun writeRows(sheet: Int, range: CellRangeAddress, rows: List<RowSnap>) {
+        val s = workbook.getSheetAt(sheet)
+        for (i in 0..(range.lastRow - range.firstRow)) {
             val r = range.firstRow + i
-            row.cells.forEachIndexed { j, snap ->
+            val row = rows.getOrNull(i)
+            for (j in 0..(range.lastColumn - range.firstColumn)) {
                 val c = range.firstColumn + j
+                val snap = row?.cells?.getOrNull(j)
                 val target = (s.getRow(r) ?: s.createRow(r)).let { it.getCell(c) ?: it.createCell(c) }
-                if (snap == null) { target.setBlank(); target.cellStyle = workbook.getCellStyleAt(0); return@forEachIndexed }
+                if (snap == null) { target.setBlank(); target.cellStyle = workbook.getCellStyleAt(0); continue }
                 when (snap.type) {
                     CellType.NUMERIC -> target.setCellValue(snap.num)
                     CellType.STRING -> target.setCellValue(snap.str)
@@ -395,7 +437,7 @@ class SheetSession private constructor(
                 snap.style?.let { target.cellStyle = it }
             }
         }
-        evaluator.clearAllCachedResultValues()
+        evaluator.clearAllCachedResultValues(); dataChanged()
     }
 
     /** A formula as it reads after moving [delta] rows: relative references follow, absolute ($A$1) do not. */
@@ -492,6 +534,385 @@ class SheetSession private constructor(
 
     fun displayRange(sheet: Int, range: CellRangeAddress): List<List<String>> =
         (range.firstRow..range.lastRow).map { r -> (range.firstColumn..range.lastColumn).map { c -> cell(sheet, r, c).display } }
+
+    // ------------------------------------------------------------ conditional formatting
+
+    private val cfEvalDelegate = lazy { org.apache.poi.ss.formula.ConditionalFormattingEvaluator(workbook, evaluator as org.apache.poi.ss.formula.WorkbookEvaluatorProvider) }
+    private val cfEval by cfEvalDelegate
+    private val cfCount = HashMap<Int, Int>()
+    private val scaleStats = HashMap<String, Pair<Double, Double>>()
+
+    /** Values changed: conditional formats are evaluated again. */
+    private fun dataChanged() {
+        if (cfEvalDelegate.isInitialized()) cfEval.clearAllCachedValues()
+        scaleStats.clear()
+    }
+
+    /** Rules changed. */
+    private fun cfChanged() {
+        if (cfEvalDelegate.isInitialized()) { cfEval.clearAllCachedFormats(); cfEval.clearAllCachedValues() }
+        cfCount.clear(); scaleStats.clear()
+    }
+
+    private fun cfRules(sheet: Int) = cfCount.getOrPut(sheet) { runCatching { workbook.getSheetAt(sheet).sheetConditionalFormatting.numConditionalFormattings }.getOrDefault(0) }
+
+    private class Look(val fill: Int?, val text: Int?, val bar: Float?, val barColor: Int?)
+
+    /** What the sheet's conditional formatting gives a cell: fill, text colour, data bar. */
+    private fun look(sheet: Int, row: Int, col: Int, c: Cell): Look? {
+        if (cfRules(sheet) == 0) return null
+        var fill: Int? = null; var text: Int? = null; var bar: Float? = null; var barColor: Int? = null
+        // Rules by priority: the first one that sets something wins, as in Excel.
+        runCatching {
+            for (r in cfEval.getConditionalFormattingForCell(CellReference(workbook.getSheetName(sheet), row, col, false, false))) {
+                val rule = r.rule
+                if (fill == null) rule.patternFormatting?.let { pf -> fill = colorRgb(pf.fillBackgroundColorColor) ?: colorRgb(pf.fillForegroundColorColor) }
+                if (text == null) rule.fontFormatting?.let { ff -> text = colorRgb(ff.fontColor) }
+            }
+        }
+        // Colour scales and data bars depend on the lowest and highest value of their range (POI does not evaluate them).
+        val v = runCatching { evaluator.evaluate(c)?.takeIf { it.cellType == CellType.NUMERIC }?.numberValue }.getOrNull()
+        if (v != null) runCatching {
+            val scf = workbook.getSheetAt(sheet).sheetConditionalFormatting
+            for (i in 0 until scf.numConditionalFormattings) {
+                val f = scf.getConditionalFormattingAt(i)
+                val ranges = f.formattingRanges
+                if (ranges.none { it.isInRange(row, col) }) continue
+                for (k in 0 until f.numberOfRules) {
+                    val rule = f.getRule(k)
+                    when (rule.conditionType) {
+                        org.apache.poi.ss.usermodel.ConditionType.COLOR_SCALE -> if (fill == null) {
+                            val colors = rule.colorScaleFormatting.colors.mapNotNull { colorRgb(it) }
+                            if (colors.size >= 2) fill = scaleColor(colors, fraction(sheet, ranges, v))
+                        }
+                        org.apache.poi.ss.usermodel.ConditionType.DATA_BAR -> if (bar == null) {
+                            // Excel's default: the smallest value still shows a short bar.
+                            bar = 0.1f + 0.9f * fraction(sheet, ranges, v); barColor = colorRgb(rule.dataBarFormatting.color) ?: 0x638EC6
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+        return if (fill == null && text == null && bar == null) null else Look(fill, text, bar, barColor)
+    }
+
+    /** Where [v] sits between the lowest and highest number of [ranges] (0..1). */
+    private fun fraction(sheet: Int, ranges: Array<CellRangeAddress>, v: Double): Float {
+        val key = "$sheet|" + ranges.joinToString(",") { it.formatAsString() }
+        val (lo, hi) = scaleStats.getOrPut(key) {
+            val all = ranges.flatMap { numbers(sheet, it).flatten().filterNotNull() }
+            (all.minOrNull() ?: 0.0) to (all.maxOrNull() ?: 0.0)
+        }
+        return if (hi <= lo) 0.5f else ((v - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f)
+    }
+
+    private fun scaleColor(colors: List<Int>, t: Float): Int {
+        val seg = (colors.size - 1) * t
+        val i = seg.toInt().coerceAtMost(colors.size - 2)
+        val f = seg - i
+        fun ch(c: Int, sh: Int) = (c shr sh) and 255
+        fun mix(sh: Int) = (ch(colors[i], sh) + (ch(colors[i + 1], sh) - ch(colors[i], sh)) * f).toInt().coerceIn(0, 255)
+        return (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    }
+
+    private fun colorRgb(c: org.apache.poi.ss.usermodel.Color?): Int? = runCatching {
+        when (c) {
+            is org.apache.poi.ss.usermodel.ExtendedColor -> (c.rgbWithTint ?: c.rgb)?.let { rgbInt(it) }
+            is org.apache.poi.hssf.util.HSSFColor -> c.triplet.let { t -> (t[0].toInt() shl 16) or (t[1].toInt() shl 8) or t[2].toInt() }
+            else -> null
+        }
+    }.getOrNull()
+
+    private fun extColor(rgb: Int): org.apache.poi.ss.usermodel.ExtendedColor =
+        workbook.creationHelper.createExtendedColor().apply { this.rgb = byteArrayOf((rgb shr 16).toByte(), (rgb shr 8).toByte(), rgb.toByte()) }
+
+    /** Adds a highlight rule to [range]; newer rules come after the ones already there. */
+    fun addHighlight(sheet: Int, range: CellRangeAddress, h: Highlight) {
+        val scf = workbook.getSheetAt(sheet).sheetConditionalFormatting
+        val first = CellReference(range.firstRow, range.firstColumn).formatAsString()
+        val all = range.formatAsString(null, true)
+        fun num(d: Double) = java.math.BigDecimal.valueOf(d).stripTrailingZeros().toPlainString()
+        val rule: org.apache.poi.ss.usermodel.ConditionalFormattingRule = when (h) {
+            is Highlight.Compare -> when (h.op) {
+                Highlight.Op.GREATER -> scf.createConditionalFormattingRule(org.apache.poi.ss.usermodel.ComparisonOperator.GT, num(h.a))
+                Highlight.Op.LESS -> scf.createConditionalFormattingRule(org.apache.poi.ss.usermodel.ComparisonOperator.LT, num(h.a))
+                Highlight.Op.EQUAL -> scf.createConditionalFormattingRule(org.apache.poi.ss.usermodel.ComparisonOperator.EQUAL, num(h.a))
+                Highlight.Op.BETWEEN -> { val b = h.b ?: h.a
+                    scf.createConditionalFormattingRule(org.apache.poi.ss.usermodel.ComparisonOperator.BETWEEN, num(minOf(h.a, b)), num(maxOf(h.a, b))) }
+            }
+            is Highlight.Contains -> scf.createConditionalFormattingRule("NOT(ISERROR(SEARCH(\"" + h.text.replace("\"", "\"\"") + "\",$first)))")
+            is Highlight.Duplicates -> scf.createConditionalFormattingRule("AND($first<>\"\",COUNTIF($all,$first)>1)")
+            is Highlight.Top -> scf.createConditionalFormattingRule("AND(ISNUMBER($first),$first" + (if (h.bottom) "<=SMALL(" else ">=LARGE(") + "$all,${h.n.coerceAtLeast(1)}))")
+            is Highlight.Scale -> scf.createConditionalFormattingColorScaleRule().also { r ->
+                val cs = r.colorScaleFormatting
+                cs.numControlPoints = 2
+                cs.thresholds = arrayOf(cs.createThreshold().apply { rangeType = org.apache.poi.ss.usermodel.ConditionalFormattingThreshold.RangeType.MIN },
+                    cs.createThreshold().apply { rangeType = org.apache.poi.ss.usermodel.ConditionalFormattingThreshold.RangeType.MAX })
+                cs.colors = arrayOf(extColor(h.low), extColor(h.high))
+            }
+            is Highlight.Bars -> scf.createConditionalFormattingRule(extColor(h.color))
+        }
+        val (fill, text) = when (h) {
+            is Highlight.Compare -> h.fill to h.textColor
+            is Highlight.Contains -> h.fill to h.textColor
+            is Highlight.Duplicates -> h.fill to h.textColor
+            is Highlight.Top -> h.fill to h.textColor
+            else -> null to null
+        }
+        if (fill != null) rule.createPatternFormatting().apply {
+            fillPattern = org.apache.poi.ss.usermodel.PatternFormatting.SOLID_FOREGROUND
+            setFillBackgroundColor(extColor(fill))
+        }
+        if (text != null) rule.createFontFormatting().setFontColor(extColor(text))
+        scf.addConditionalFormatting(arrayOf(range), rule)
+        cfChanged()
+    }
+
+    /** Whether any highlight rule touches [range]. */
+    fun hasHighlights(sheet: Int, range: CellRangeAddress): Boolean = runCatching {
+        val scf = workbook.getSheetAt(sheet).sheetConditionalFormatting
+        (0 until scf.numConditionalFormattings).any { i -> scf.getConditionalFormattingAt(i).formattingRanges.any { it.intersects(range) } }
+    }.getOrDefault(false)
+
+    /** Removes the highlight rules that touch [range]. @return how many were removed. */
+    fun clearHighlights(sheet: Int, range: CellRangeAddress): Int {
+        val scf = workbook.getSheetAt(sheet).sheetConditionalFormatting
+        var n = 0
+        for (i in scf.numConditionalFormattings - 1 downTo 0)
+            if (scf.getConditionalFormattingAt(i).formattingRanges.any { it.intersects(range) }) { scf.removeConditionalFormatting(i); n++ }
+        cfChanged()
+        return n
+    }
+
+    // ------------------------------------------------------------ data validation
+
+    /** Cell rules can be written (XLSX). */
+    val supportsRules: Boolean get() = workbook is XSSFWorkbook
+
+    /** Sets what the cells of [range] accept (null: anything). Replaces the rules that touched it. */
+    fun setRule(sheet: Int, range: CellRangeAddress, rule: CellRule?) {
+        val s = workbook.getSheetAt(sheet)
+        removeRules(s, range)
+        if (rule == null) return
+        val h = s.dataValidationHelper
+        val constraint = when (rule) {
+            is CellRule.OneOf -> {
+                val items = rule.items.map { it.replace(",", " ").replace("\"", "'").trim() }.filter { it.isNotEmpty() }.distinct()
+                if (items.isEmpty()) return
+                // Excel keeps a written list in a 255-character formula.
+                if (items.joinToString(",").length > 255) throw SheetException("list_too_long", "List too long")
+                h.createExplicitListConstraint(items.toTypedArray())
+            }
+            is CellRule.Number -> {
+                fun num(d: Double) = java.math.BigDecimal.valueOf(d).stripTrailingZeros().toPlainString()
+                val b = rule.b?.let { num(it) }
+                if (rule.whole) h.createIntegerConstraint(rule.op, num(rule.a), b) else h.createDecimalConstraint(rule.op, num(rule.a), b)
+            }
+        }
+        val dv = h.createValidation(constraint, org.apache.poi.ss.util.CellRangeAddressList(range.firstRow, range.lastRow, range.firstColumn, range.lastColumn))
+        dv.showErrorBox = true
+        dv.emptyCellAllowed = true
+        // XSSF writes this flag inverted: "true" shows the drop-down arrow in Excel.
+        if (dv is org.apache.poi.xssf.usermodel.XSSFDataValidation && rule is CellRule.OneOf) dv.suppressDropDownArrow = true
+        s.addValidationData(dv)
+    }
+
+    private fun removeRules(s: org.apache.poi.ss.usermodel.Sheet, range: CellRangeAddress) {
+        val ws = (s as? org.apache.poi.xssf.usermodel.XSSFSheet)?.ctWorksheet ?: return
+        if (!ws.isSetDataValidations) return
+        val list = ws.dataValidations
+        for (i in list.sizeOfDataValidationArray() - 1 downTo 0) {
+            val refs = list.getDataValidationArray(i).sqref?.map { it.toString() }.orEmpty().flatMap { it.split(' ') }.filter { it.isNotBlank() }
+            if (refs.any { runCatching { CellRangeAddress.valueOf(it).intersects(range) }.getOrDefault(false) }) list.removeDataValidation(i)
+        }
+        if (list.sizeOfDataValidationArray() == 0) ws.unsetDataValidations() else list.count = list.sizeOfDataValidationArray().toLong()
+    }
+
+    /** What cell ([row], [col]) accepts, or null when it takes anything (or the rule is one Matita does not check). */
+    fun ruleAt(sheet: Int, row: Int, col: Int): CellRule? = runCatching {
+        val s = workbook.getSheetAt(sheet)
+        val dv = s.dataValidations.lastOrNull { d -> d.regions.cellRangeAddresses.any { it.isInRange(row, col) } } ?: return null
+        val c = dv.validationConstraint
+        when (c.validationType) {
+            org.apache.poi.ss.usermodel.DataValidationConstraint.ValidationType.LIST ->
+                CellRule.OneOf(c.explicitListValues?.toList() ?: listFrom(sheet, c.formula1) ?: return null)
+            org.apache.poi.ss.usermodel.DataValidationConstraint.ValidationType.INTEGER,
+            org.apache.poi.ss.usermodel.DataValidationConstraint.ValidationType.DECIMAL,
+            org.apache.poi.ss.usermodel.DataValidationConstraint.ValidationType.DATE ->
+                CellRule.Number(c.operator, c.formula1?.toDoubleOrNull() ?: return null, c.formula2?.toDoubleOrNull(),
+                    c.validationType == org.apache.poi.ss.usermodel.DataValidationConstraint.ValidationType.INTEGER)
+            else -> null
+        }
+    }.getOrNull()
+
+    /** Values of the cells a list rule points to ("$A$1:$A$5", "Lists!$B$2:$B$9" or a name). */
+    private fun listFrom(sheet: Int, formula: String?): List<String>? {
+        var f = formula?.trim()?.removePrefix("=") ?: return null
+        workbook.getName(f)?.let { f = it.refersToFormula }
+        val area = org.apache.poi.ss.util.AreaReference(f, workbook.spreadsheetVersion)
+        val target = area.firstCell.sheetName?.let { workbook.getSheetIndex(it) }?.takeIf { it >= 0 } ?: sheet
+        return area.allReferencedCells.map { ref -> workbook.getSheetAt(target).getRow(ref.row)?.getCell(ref.col.toInt())?.let { formatter.formatCellValue(it, evaluator) }.orEmpty() }
+            .filter { it.isNotBlank() }.distinct()
+    }
+
+    /** Whether typing [input] in the cell keeps to its rule (empty and formulas always do). */
+    fun accepts(sheet: Int, row: Int, col: Int, input: String): Boolean {
+        val rule = ruleAt(sheet, row, col) ?: return true
+        val t = input.trim()
+        if (t.isEmpty() || t.startsWith("=")) return true
+        return when (rule) {
+            is CellRule.OneOf -> rule.items.any { it.trim().equals(t, ignoreCase = true) }
+            is CellRule.Number -> {
+                val v = when (val p = CellInput.parse(t, locale)) { is Parsed.Number -> p.value; is Parsed.DateTime -> p.serial; else -> return false }
+                if (rule.whole && v != Math.floor(v)) return false
+                val a = rule.a; val b = rule.b ?: a
+                when (rule.op) {
+                    org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.BETWEEN -> v >= minOf(a, b) && v <= maxOf(a, b)
+                    org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.NOT_BETWEEN -> v < minOf(a, b) || v > maxOf(a, b)
+                    org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.EQUAL -> v == a
+                    org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.NOT_EQUAL -> v != a
+                    org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.GREATER_THAN -> v > a
+                    org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.LESS_THAN -> v < a
+                    org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.GREATER_OR_EQUAL -> v >= a
+                    org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.LESS_OR_EQUAL -> v <= a
+                    else -> true
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ protection
+
+    fun isProtected(sheet: Int): Boolean = runCatching { workbook.getSheetAt(sheet).protect }.getOrDefault(false)
+
+    /** Protects the sheet as Excel does (cells stay locked unless their format unlocks them); empty password: none. */
+    fun protect(sheet: Int, password: String) {
+        val s = workbook.getSheetAt(sheet)
+        if (password.isEmpty() && s is org.apache.poi.xssf.usermodel.XSSFSheet) s.enableLocking() else s.protectSheet(password)
+    }
+
+    /** Removes the protection if [password] is right (or the sheet has none). */
+    fun unprotect(sheet: Int, password: String): Boolean {
+        val s = workbook.getSheetAt(sheet)
+        val ok = when (s) {
+            is org.apache.poi.xssf.usermodel.XSSFSheet -> {
+                val p = s.ctWorksheet.sheetProtection
+                val hasPassword = p != null && (p.isSetPassword || p.isSetHashValue)
+                !hasPassword || s.validateSheetPassword(password)
+            }
+            is org.apache.poi.hssf.usermodel.HSSFSheet -> s.password.toInt() == 0 ||
+                s.password == org.apache.poi.poifs.crypt.CryptoFunctions.createXorVerifier1(password).toShort()
+            else -> false
+        }
+        if (ok) {
+            s.protectSheet(null)
+            (s as? org.apache.poi.xssf.usermodel.XSSFSheet)?.ctWorksheet?.let { if (it.isSetSheetProtection) it.unsetSheetProtection() }
+        }
+        return ok
+    }
+
+    /** A protected sheet only lets people type in the cells its format unlocks (Excel's rule). */
+    fun canEdit(sheet: Int, row: Int, col: Int): Boolean =
+        !isProtected(sheet) || workbook.getSheetAt(sheet).getRow(row)?.getCell(col)?.cellStyle?.locked == false
+
+    // ------------------------------------------------------------ charts in the file
+
+    /** Real charts can be written into the file (XLSX). */
+    val supportsCharts: Boolean get() = workbook is XSSFWorkbook
+
+    /**
+     * Inserts a real chart (Excel's own kind, which other apps show and edit) beside [range]:
+     * first column = categories, other columns with numbers = series, a first row without
+     * numbers = series names. PIE takes the first series.
+     */
+    fun insertChart(sheet: Int, range: CellRangeAddress, kind: FileChartKind, title: String?) {
+        val s = workbook.getSheetAt(sheet) as? org.apache.poi.xssf.usermodel.XSSFSheet ?: throw SheetException("charts", "Charts need an XLSX file")
+        val nums = numbers(sheet, range)
+        val header = nums.size > 1 && nums.first().drop(1).all { it == null }
+        val first = range.firstRow + if (header) 1 else 0
+        if (first > range.lastRow) throw SheetException("chart_empty", "No numbers")
+        val valueCols = (range.firstColumn + 1..range.lastColumn).filter { c -> nums.drop(if (header) 1 else 0).any { it.getOrNull(c - range.firstColumn) != null } }
+        if (valueCols.isEmpty()) throw SheetException("chart_empty", "No numbers")
+        val drawing = s.createDrawingPatriarch()
+        val anchor = drawing.createAnchor(0, 0, 0, 0, range.lastColumn + 2, range.firstRow, range.lastColumn + 10, range.firstRow + 16)
+        val chart = drawing.createChart(anchor)
+        if (!title.isNullOrBlank()) { chart.setTitleText(title); chart.titleOverlay = false }
+        chart.orAddLegend.position = org.apache.poi.xddf.usermodel.chart.LegendPosition.BOTTOM
+        val cats = org.apache.poi.xddf.usermodel.chart.XDDFDataSourcesFactory.fromStringCellRange(s, CellRangeAddress(first, range.lastRow, range.firstColumn, range.firstColumn))
+        val data = if (kind == FileChartKind.PIE) chart.createData(org.apache.poi.xddf.usermodel.chart.ChartTypes.PIE, null, null)
+        else {
+            val bottom = chart.createCategoryAxis(org.apache.poi.xddf.usermodel.chart.AxisPosition.BOTTOM)
+            val left = chart.createValueAxis(org.apache.poi.xddf.usermodel.chart.AxisPosition.LEFT)
+            left.crosses = org.apache.poi.xddf.usermodel.chart.AxisCrosses.AUTO_ZERO
+            chart.createData(if (kind == FileChartKind.BAR) org.apache.poi.xddf.usermodel.chart.ChartTypes.BAR else org.apache.poi.xddf.usermodel.chart.ChartTypes.LINE, bottom, left)
+        }
+        (if (kind == FileChartKind.PIE) valueCols.take(1) else valueCols).forEach { c ->
+            val vals = org.apache.poi.xddf.usermodel.chart.XDDFDataSourcesFactory.fromNumericCellRange(s, CellRangeAddress(first, range.lastRow, c, c))
+            val ser = data.addSeries(cats, vals)
+            if (header) ser.setTitle(cell(sheet, range.firstRow, c).display, CellReference(range.firstRow, c))
+            (ser as? org.apache.poi.xddf.usermodel.chart.XDDFLineChartData.Series)?.let { it.setMarkerStyle(org.apache.poi.xddf.usermodel.chart.MarkerStyle.CIRCLE); it.setSmooth(false) }
+        }
+        when (data) {
+            is org.apache.poi.xddf.usermodel.chart.XDDFBarChartData -> { data.barDirection = org.apache.poi.xddf.usermodel.chart.BarDirection.COL; data.setVaryColors(false) }
+            is org.apache.poi.xddf.usermodel.chart.XDDFPieChartData -> data.setVaryColors(true)
+            is org.apache.poi.xddf.usermodel.chart.XDDFLineChartData -> data.setVaryColors(false)
+        }
+        chart.plot(data)
+    }
+
+    /** The charts stored in a sheet, with their cells' current values (from Excel, Sheets or Matita). */
+    fun charts(sheet: Int): List<SheetChart> {
+        val s = workbook.getSheetAt(sheet) as? org.apache.poi.xssf.usermodel.XSSFSheet ?: return emptyList()
+        val d = runCatching { s.drawingPatriarch }.getOrNull() ?: return emptyList()
+        return d.charts.mapNotNull { ch ->
+            runCatching {
+                val plots = ch.chartSeries
+                val data = plots.firstOrNull() ?: return@runCatching null
+                val kind = when (data) {
+                    is org.apache.poi.xddf.usermodel.chart.XDDFPieChartData, is org.apache.poi.xddf.usermodel.chart.XDDFDoughnutChartData -> FileChartKind.PIE
+                    is org.apache.poi.xddf.usermodel.chart.XDDFLineChartData, is org.apache.poi.xddf.usermodel.chart.XDDFScatterChartData -> FileChartKind.LINE
+                    else -> FileChartKind.BAR
+                }
+                val series = (0 until data.seriesCount).map { data.getSeries(it) }
+                val cats = series.firstOrNull()?.categoryData?.let { src -> sourceValues(sheet, src).map { it?.let { v -> if (v is Double) java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString() else v.toString() }.orEmpty() } }.orEmpty()
+                val values = series.map { ser -> sourceValues(sheet, ser.valuesData).map { (it as? Number)?.toDouble() ?: (it as? String)?.toDoubleOrNull() } }
+                val names = series.mapIndexed { i, ser -> seriesName(ser) ?: "${i + 1}" }
+                SheetChart(kind, runCatching { ch.titleText?.string }.getOrNull()?.takeIf { it.isNotBlank() }, cats, names, values)
+            }.getOrNull()
+        }
+    }
+
+    /** A chart's data as the cells hold it now (the file's cached copy only when the cells cannot be read). */
+    private fun sourceValues(sheet: Int, src: org.apache.poi.xddf.usermodel.chart.XDDFDataSource<*>): List<Any?> {
+        if (src.isReference) runCatching {
+            val area = org.apache.poi.ss.util.AreaReference(src.dataRangeReference, workbook.spreadsheetVersion)
+            val target = area.firstCell.sheetName?.let { workbook.getSheetIndex(it) }?.takeIf { it >= 0 } ?: sheet
+            return area.allReferencedCells.map { ref ->
+                workbook.getSheetAt(target).getRow(ref.row)?.getCell(ref.col.toInt())?.let { c ->
+                    val v = runCatching { evaluator.evaluate(c) }.getOrNull()
+                    when (v?.cellType) { CellType.NUMERIC -> v.numberValue; CellType.STRING -> v.stringValue; CellType.BOOLEAN -> v.booleanValue.toString(); else -> null }
+                }
+            }
+        }
+        return (0 until src.pointCount).map { runCatching { src.getPointAt(it) }.getOrNull() }
+    }
+
+    private fun seriesName(ser: org.apache.poi.xddf.usermodel.chart.XDDFChartData.Series): String? = runCatching {
+        val m = generateSequence<Class<*>>(ser.javaClass) { it.superclass }.firstNotNullOf { k -> runCatching { k.getDeclaredMethod("getSeriesText") }.getOrNull() }
+        m.isAccessible = true
+        val tx = m.invoke(ser) as? org.openxmlformats.schemas.drawingml.x2006.chart.CTSerTx ?: return null
+        when {
+            tx.isSetV -> tx.v
+            tx.isSetStrRef -> {
+                val ref = tx.strRef
+                runCatching { CellReference(ref.f).let { r -> workbook.getSheet(r.sheetName ?: workbook.getSheetName(0))?.getRow(r.row)?.getCell(r.col.toInt())?.let { formatter.formatCellValue(it, evaluator) } } }.getOrNull()
+                    ?: ref.strCache?.ptList?.firstOrNull()?.v
+            }
+            else -> null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
 
     override fun close() = workbook.close()
 

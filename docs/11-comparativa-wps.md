@@ -57,7 +57,7 @@ Matita: resaltar, subrayar, tachar, lápiz, comentarios, texto, firma guardada, 
 2. ✅ **Aspecto fiel al abrir** (hecho el 30-12-2026): colores de los estilos (Título 1 azul), espacio antes y después de cada párrafo como en el archivo, y «Vista de página» con las páginas tal como se imprimen.
 3. **Rendimiento del editor** con documentos largos: de 15 ms a menos de 8 ms.
 4. ✅ **PDF** (hecho el 30-12-2026): rectángulo, círculo y flecha; tapar (corrector); marcas ✓ ✗ • ☐; fecha; 9 sellos con la fecha del día (Aprobado, Pagado, Recibido, Revisado, Final, Borrador, Confidencial, Rechazado, Urgente) — todo como anotaciones reales que otros lectores muestran y que se borran con la goma —, marca de agua gratis y pasar página con el volumen. Pendiente: recortar página.
-5. **Hojas**: gráficos dentro del archivo, formato condicional, validación de datos, quitar duplicados, proteger hoja.
+5. ✅ **Hojas** (hecho el 30-12-2026): formato condicional con vista previa en vivo antes de aplicar (mayor/menor/entre/igual, texto, repetidos, 10 mayores/menores, escala de color, barras de datos), valores permitidos con la lista como botones táctiles (en vez del desplegable diminuto), quitar duplicados que adivina la fila de títulos, proteger hoja con contraseña, gráficos reales dentro del .xlsx (barras, líneas, circular) y visor de los gráficos que trae el archivo, también los hechos en Excel. Pendiente: tabla dinámica.
 6. **Presentaciones**: transiciones, tablas y gráficos, tirador de giro, lectura en lista vertical.
 7. **Textos**: ✅ copiar formato (30-12-2026). Pendiente: control de cambios y comentarios, columnas, índice/navegación.
 

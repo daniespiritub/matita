@@ -32,6 +32,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Highlight
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.PlaylistRemove
+import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
@@ -201,6 +206,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var formulaError by remember { mutableStateOf<String?>(null) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var cellMenu by remember { mutableStateOf(false) }
+    var wrongPassword by remember { mutableStateOf(false) }
 
     val original = remember { io.matita.app.ui.editor.OriginalCopy(ctx, vm.io, initialRef.uri) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { original.clear() } }
@@ -238,11 +244,33 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
 
     LaunchedEffect(sel, sheet, version, s) { if (s != null && !editing) { input = s.cell(sheet, sel.r1, sel.c1).input; caret = input.length } }
 
+    /** What a cell's rule allows, said to the person who typed something else. */
+    fun refusal(r: io.matita.engine.sheet.CellRule): String = when (r) {
+        is io.matita.engine.sheet.CellRule.OneOf -> ctx.getString(R.string.rule_refused_list, r.items.take(8).joinToString(", ") + if (r.items.size > 8) "…" else "")
+        is io.matita.engine.sheet.CellRule.Number -> {
+            val kind = ctx.getString(if (r.whole) R.string.rule_kind_whole else R.string.rule_kind_number)
+            val nf = { d: Double -> io.matita.engine.sheet.CellInput.numberText(d, java.util.Locale.getDefault()) }
+            when (r.op) {
+                org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.BETWEEN -> ctx.getString(R.string.rule_refused_between, kind, nf(r.a), nf(r.b ?: r.a))
+                org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.GREATER_OR_EQUAL, org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.GREATER_THAN -> ctx.getString(R.string.rule_refused_min, kind, nf(r.a))
+                org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.LESS_OR_EQUAL, org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.LESS_THAN -> ctx.getString(R.string.rule_refused_max, kind, nf(r.a))
+                else -> ctx.getString(R.string.rule_refused)
+            }
+        }
+    }
+
     /** Writes what is being typed into the selected cell. False when it is not valid (the text stays in the bar). */
     fun commit(moveDown: Boolean): Boolean {
         val ss = s ?: return false
         return try {
             val before = ss.cell(sheet, sel.r1, sel.c1).input
+            if (input != before && !ss.canEdit(sheet, sel.r1, sel.c1)) {
+                formulaError = ctx.getString(R.string.protected_cell); return false
+            }
+            if (input != before && !ss.accepts(sheet, sel.r1, sel.c1, input)) {
+                // Like Excel's stop message: the value is not written and the bar says what is allowed.
+                formulaError = ss.ruleAt(sheet, sel.r1, sel.c1)?.let { refusal(it) } ?: ctx.getString(R.string.rule_refused); return false
+            }
             if (input != before) {
                 ss.setCell(sheet, sel.r1, sel.c1, input.trim())
                 record(UndoStep.CellChange(sheet, sel.r1, sel.c1, before, input.trim())); changed()
@@ -259,9 +287,11 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     fun settle(): Boolean = !editing || commit(false)
 
     /** Any change other than typing in one cell: the workbook is kept first so it can be undone. */
-    fun mutate(block: (SheetSession) -> Unit) {
+    fun mutate(guard: Boolean = true, block: (SheetSession) -> Unit) {
         val ss = s ?: return
         if (!settle()) return
+        // A protected sheet only takes typing in its unlocked cells (Excel's default protection).
+        if (guard && ss.isProtected(sheet)) { vm.say(ctx.getString(R.string.protected_sheet_action)); return }
         val before = runCatching { ss.snapshot() }.getOrNull()
         try { block(ss) } catch (t: Throwable) { vm.say(friendlyError(ctx, t)); return }
         before?.let { record(UndoStep.Whole(it)) }
@@ -487,6 +517,13 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 menu = false
                                 scope.launch { if (state == SaveState.DIRTY && !save(true)) return@launch; ctx.startActivity(Intent.createChooser(vm.io.shareIntent(listOf(ref)), ctx.getString(R.string.share_with))) }
                             })
+                            if (s != null && format != DocFormat.CSV) DropdownMenuItem(text = { Text(stringResource(if (s.isProtected(sheet) && version >= 0) R.string.unprotect_sheet else R.string.protect_sheet)) },
+                                leadingIcon = { Icon(if (s.isProtected(sheet)) Icons.Outlined.LockOpen else Icons.Outlined.Lock, null) },
+                                onClick = { menu = false; wrongPassword = false
+                                    if (!s.isProtected(sheet)) dialog = "protect"
+                                    // No password: unprotect at once; otherwise ask for it.
+                                    else { val before = runCatching { s.snapshot() }.getOrNull()
+                                        if (s.unprotect(sheet, "")) { before?.let { record(UndoStep.Whole(it)) }; changed(); vm.say(ctx.getString(R.string.unprotected)) } else dialog = "unprotect" } })
                             if (original.canRestore) DropdownMenuItem(text = { Text(stringResource(R.string.revert_opened)) }, onClick = { menu = false; askRevert = true })
                         }
                     }
@@ -532,7 +569,7 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                         else -> dialog = a
                     }
                 }, rangeMode = rangeMode, onRangeMode = { rangeMode = !rangeMode }, current = if (s != null) cell(sel.r1, sel.c1) else null)
-                SheetTabs(s.sheetNames, sheet, onSelect = { if (settle()) { sheet = it; sel = Sel(0, 0); filter = null } }, onAdd = { mutate { sheet = it.addSheet(ctx.getString(R.string.default_sheet_tab)) }; sel = Sel(0, 0); filter = null },
+                SheetTabs(s.sheetNames, sheet, onSelect = { if (settle()) { sheet = it; sel = Sel(0, 0); filter = null } }, onAdd = { mutate(guard = false) { sheet = it.addSheet(ctx.getString(R.string.default_sheet_tab)) }; sel = Sel(0, 0); filter = null },
                     onRename = { dialog = "renameSheet" }, onDelete = { dialog = "deleteSheet" })
                 }
             }
@@ -544,6 +581,9 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 s == null -> Box(Modifier.fillMaxSize()) { CircularProgressIndicator(Modifier.align(Alignment.Center)) }
                 else -> {
                     if (format == DocFormat.CSV) Notice(stringResource(R.string.csv_note))
+                    if (s.isProtected(sheet) && version >= 0) Notice(stringResource(R.string.protected_note))
+                    val charts = remember(s, sheet, version) { s.charts(sheet) }
+                    val listRule = remember(s, sheet, version, sel) { if (sel.single) s.ruleAt(sheet, sel.r1, sel.c1) as? io.matita.engine.sheet.CellRule.OneOf else null }
                     val locale = java.util.Locale.getDefault()
                     // While writing a formula: the functions that match what is being typed, and the arguments of the one being filled in.
                     val fnPrefix = if (editing && input.startsWith("=")) Regex("([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9.]*)$").find(input.take(caret))?.groupValues?.get(1)
@@ -569,6 +609,20 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                         },
                         hint = hint, editing = editing,
                     )
+                    // The cell takes one of a list: its values as chips, one tap writes it (Excel's drop-down, made for fingers).
+                    androidx.compose.animation.AnimatedVisibility(listRule != null || charts.isNotEmpty()) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (charts.isNotEmpty()) androidx.compose.material3.AssistChip(onClick = { dialog = "charts" },
+                            label = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.charts_in_sheet, charts.size, charts.size)) },
+                            leadingIcon = { Icon(Icons.Outlined.BarChart, null) })
+                        listRule?.items?.forEach { item ->
+                            val current = cell(sel.r1, sel.c1).display.trim().equals(item, true)
+                            androidx.compose.material3.FilterChip(current, onClick = {
+                                if (!settle()) return@FilterChip
+                                input = item; editing = true; commit(false)
+                            }, label = { Text(item) })
+                        }
+                    } }
                     filter?.let { f ->
                         InputChip(selected = true, onClick = { filter = null }, label = { Text(stringResource(R.string.filter_active, SheetSession.columnName(f.col), f.text)) },
                             trailingIcon = { Icon(Icons.Outlined.Close, stringResource(R.string.filter_remove)) }, modifier = Modifier.padding(horizontal = 8.dp))
@@ -647,7 +701,43 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
         }, onDismiss = { dialog = null })
         "filter" -> TextInputDialog(stringResource(R.string.filter_title, SheetSession.columnName(sel.c1)), filter?.text ?: "", stringResource(R.string.filter_contains), stringResource(R.string.apply),
             onConfirm = { t -> filter = ViewFilter(sel.c1, t) }, onDismiss = { dialog = null })
-        "chart" -> s?.let { ChartDialog(vm, it, sheet, if (sel.single) null else sel.range) { dialog = null } }
+        "chart" -> s?.let { ChartDialog(vm, it, sheet, if (sel.single) null else sel.range,
+            onInsert = if (it.supportsCharts) { { range, kind -> mutate { ss -> ss.insertChart(sheet, range, kind, null) }; vm.say(ctx.getString(R.string.chart_inserted)) } } else null) { dialog = null } }
+        "charts" -> s?.let { ss -> SheetChartsDialog(remember(version, sheet) { ss.charts(sheet) }) { dialog = null } }
+        "highlight" -> s?.let { ss ->
+            val range = if (sel.single) ss.usedSize(sheet).let { (r, c) -> CellRangeAddress(0, r - 1, sel.c1, sel.c1).let { col -> if (r > 1) CellRangeAddress(1, r - 1, sel.c1, sel.c1) else col } } else sel.range
+            if (ss.isProtected(sheet)) { dialog = null; vm.say(ctx.getString(R.string.protected_sheet_action)) }
+            else HighlightSheet(ss, sheet, range, onApply = { h -> mutate { it.addHighlight(sheet, range, h) } },
+                onClear = if (ss.hasHighlights(sheet, range)) { { mutate { it.clearHighlights(sheet, range) } } } else null, onDismiss = { dialog = null })
+        }
+        "rule" -> s?.let { ss ->
+            when {
+                !ss.supportsRules -> { dialog = null; vm.say(ctx.getString(R.string.rule_xlsx_only)) }
+                ss.isProtected(sheet) -> { dialog = null; vm.say(ctx.getString(R.string.protected_sheet_action)) }
+                else -> RuleDialog(ss, sheet, sel.range, onApply = { r -> mutate { it.setRule(sheet, sel.range, r) } }, onDismiss = { dialog = null })
+            }
+        }
+        "dups" -> s?.let { ss ->
+            val (rows, cols) = ss.usedSize(sheet)
+            val range = if (sel.single) CellRangeAddress(0, rows - 1, 0, cols - 1) else sel.range
+            // Titles: a first row of text above columns that hold numbers, or written in bold.
+            val guess = remember(range, version) {
+                val top = CellRangeAddress(range.firstRow, range.firstRow, range.firstColumn, range.lastColumn)
+                range.lastRow > range.firstRow && ss.numbers(sheet, top).flatten().all { it == null } && ss.displayRange(sheet, top).flatten().any { it.isNotBlank() } &&
+                    ((range.firstColumn..range.lastColumn).any { c -> ss.cell(sheet, range.firstRow, c).bold } ||
+                        ss.numbers(sheet, CellRangeAddress(range.firstRow + 1, minOf(range.lastRow, range.firstRow + 50), range.firstColumn, range.lastColumn)).flatten().any { it != null })
+            }
+            DuplicatesDialog(range, guess, onApply = { header ->
+                var n = 0
+                mutate { n = it.removeDuplicates(sheet, range, header) }
+                vm.say(if (n == 0) ctx.getString(R.string.dup_none) else ctx.resources.getQuantityString(R.plurals.dup_removed, n, n))
+            }, onDismiss = { dialog = null })
+        }
+        "protect" -> ProtectDialog(true, false, onConfirm = { pw -> mutate(guard = false) { it.protect(sheet, pw) }; dialog = null; vm.say(ctx.getString(R.string.protected_done)) }, onDismiss = { dialog = null })
+        "unprotect" -> s?.let { ss -> ProtectDialog(false, wrongPassword, onConfirm = { pw ->
+            val before = runCatching { ss.snapshot() }.getOrNull()
+            if (ss.unprotect(sheet, pw)) { before?.let { record(UndoStep.Whole(it)) }; changed(); dialog = null; vm.say(ctx.getString(R.string.unprotected)) } else wrongPassword = true
+        }, onDismiss = { dialog = null }) }
         "renameSheet" -> s?.let { ss ->
             val taken = stringResource(R.string.sheet_name_taken); val tooLong = stringResource(R.string.sheet_name_too_long); val badChars = stringResource(R.string.sheet_name_bad_chars)
             TextInputDialog(stringResource(R.string.rename_sheet), ss.sheetNames[sheet], stringResource(R.string.name), stringResource(R.string.rename),
@@ -919,6 +1009,12 @@ private fun CellBox(v: CellView, width: Dp, allow: Dp, height: Dp, inRange: Bool
     Box(
         Modifier.width(width).height(height)
             .then(if (v.fill != null) Modifier.background(Color(0xFF000000.toInt() or v.fill!!)) else Modifier)
+            // Conditional data bar, under the value.
+            .then(if (v.bar != null) Modifier.drawBehind {
+                val inset = 3.dp.toPx()
+                drawRect(Color(0xFF000000.toInt() or (v.barColor ?: 0x638EC6)).copy(alpha = 0.55f), androidx.compose.ui.geometry.Offset(0f, inset),
+                    androidx.compose.ui.geometry.Size(size.width * v.bar!!, size.height - 2 * inset))
+            } else Modifier)
             // The selection tints the cell without hiding its own colour.
             .then(if (inRange && !active) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) else Modifier)
             .hairlines(line).fileBorders(v.borders)
@@ -976,6 +1072,9 @@ private fun SheetToolbar(simple: Boolean, onAction: (String) -> Unit, rangeMode:
             b(Icons.Outlined.ArrowDownward, R.string.sort_desc, "sortDesc")
             b(Icons.Outlined.FilterAlt, R.string.filter, "filter")
             b(Icons.Outlined.BarChart, R.string.chart, "chart")
+            b(Icons.Outlined.Highlight, R.string.cf_short, "highlight")
+            b(Icons.Outlined.Rule, R.string.rule_short, "rule")
+            b(Icons.Outlined.PlaylistRemove, R.string.dup_short, "dups")
         }
     }
 }

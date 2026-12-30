@@ -133,4 +133,100 @@ class SheetSessionTest {
         s.setTopRowFrozen(0, true)
         assertTrue(s.isTopRowFrozen(0))
     }
+
+    private fun reopen(s: SheetSession) = SheetSession.open(ByteArrayInputStream(ByteArrayOutputStream().also { s.save(it) }.toByteArray()), es)
+
+    /** Highlight rules are written into the file and shown on the cells that meet them. */
+    @Test fun highlightsAreSavedAndShown() {
+        val s = table()
+        s.addHighlight(0, CellRangeAddress(1, 3, 1, 1), io.matita.engine.sheet.Highlight.Compare(io.matita.engine.sheet.Highlight.Op.GREATER, 2.5, fill = 0xF4CCCC, textColor = 0x990000))
+        s.addHighlight(0, CellRangeAddress(1, 3, 3, 3), io.matita.engine.sheet.Highlight.Bars(0x638EC6))
+        s.addHighlight(0, CellRangeAddress(1, 3, 2, 2), io.matita.engine.sheet.Highlight.Scale(0xFFFFFF, 0x57BB8A))
+        val r = reopen(s)
+        assertEquals(0xF4CCCC, r.cell(0, 1, 1).fill)   // 3 > 2,5
+        assertEquals(0x990000, r.cell(0, 1, 1).textColor)
+        assertEquals(null, r.cell(0, 3, 1).fill)        // 2 is not
+        // Totals 4,5 · 5 · 8: the biggest has the longest bar.
+        assertTrue(r.cell(0, 3, 3).bar!! > r.cell(0, 2, 3).bar!!)
+        assertEquals(0x638EC6, r.cell(0, 3, 3).barColor)
+        assertEquals(0x57BB8A, r.cell(0, 3, 2).fill)    // price 4 is the highest: full colour
+        assertEquals(0xFFFFFF, r.cell(0, 2, 2).fill)    // 0,5 the lowest
+        // Changing a value moves the highlight with it.
+        r.setCell(0, 3, 1, "9")
+        assertEquals(0xF4CCCC, r.cell(0, 3, 1).fill)
+        assertTrue(r.hasHighlights(0, CellRangeAddress(1, 1, 1, 1)))
+        assertEquals(1, r.clearHighlights(0, CellRangeAddress(1, 3, 1, 1)))
+        assertEquals(null, r.cell(0, 3, 1).fill)
+    }
+
+    @Test fun duplicatesAndTextHighlights() {
+        val s = table()
+        s.setCell(0, 4, 0, "peras")
+        s.addHighlight(0, CellRangeAddress(1, 4, 0, 0), io.matita.engine.sheet.Highlight.Duplicates(0xFCE8B2))
+        s.addHighlight(0, CellRangeAddress(1, 4, 0, 0), io.matita.engine.sheet.Highlight.Contains("zan", 0xC9DAF8))
+        assertEquals(0xFCE8B2, s.cell(0, 1, 0).fill)
+        assertEquals(0xFCE8B2, s.cell(0, 4, 0).fill)
+        assertEquals(0xC9DAF8, s.cell(0, 2, 0).fill)   // Manzanas
+        assertEquals(null, s.cell(0, 3, 0).fill)        // Uvas
+    }
+
+    /** «Remove duplicates» keeps the first row of each, closes up the rest and keeps formulas right. */
+    @Test fun removeDuplicatesKeepsTheFirst() {
+        val s = table()
+        listOf("Peras", "3", "1,5", "=B5*C5", "15/03/2025", "007").forEachIndexed { c, v -> s.setCell(0, 4, c, v) }
+        s.setCell(0, 5, 0, "Kiwis"); s.setCell(0, 5, 1, "1"); s.setCell(0, 5, 2, "2"); s.setCell(0, 5, 3, "=B6*C6")
+        assertEquals(1, s.removeDuplicates(0, CellRangeAddress(0, 5, 0, 5), header = true))
+        assertEquals(listOf("Producto", "Peras", "Manzanas", "Uvas", "Kiwis", ""), (0..5).map { s.cell(0, it, 0).display })
+        assertEquals("=B5*C5", s.cell(0, 4, 3).input)
+        assertEquals("2", s.cell(0, 4, 3).display)
+        assertEquals(0, s.removeDuplicates(0, CellRangeAddress(0, 5, 0, 5), header = true))
+    }
+
+    @Test fun cellRulesAreSavedAndChecked() {
+        val s = table()
+        s.setRule(0, CellRangeAddress(1, 10, 0, 0), io.matita.engine.sheet.CellRule.OneOf(listOf("Peras", "Manzanas", "Uvas")))
+        s.setRule(0, CellRangeAddress(1, 10, 1, 1), io.matita.engine.sheet.CellRule.Number(org.apache.poi.ss.usermodel.DataValidationConstraint.OperatorType.BETWEEN, 1.0, 100.0, whole = true))
+        val r = reopen(s)
+        assertEquals(io.matita.engine.sheet.CellRule.OneOf(listOf("Peras", "Manzanas", "Uvas")), r.ruleAt(0, 5, 0))
+        assertTrue(r.accepts(0, 5, 0, "uvas"))
+        assertTrue(!r.accepts(0, 5, 0, "Kiwis"))
+        assertTrue(r.accepts(0, 5, 1, "50"))
+        assertTrue(!r.accepts(0, 5, 1, "2,5"))   // whole numbers only
+        assertTrue(!r.accepts(0, 5, 1, "500"))
+        assertTrue(r.accepts(0, 5, 1, ""))
+        assertEquals(null, r.ruleAt(0, 0, 0))
+        r.setRule(0, CellRangeAddress(1, 10, 0, 0), null)
+        assertEquals(null, r.ruleAt(0, 5, 0))
+        assertTrue(r.ruleAt(0, 5, 1) != null)
+    }
+
+    @Test fun protectionWithPassword() {
+        val s = table()
+        s.protect(0, "clave")
+        val r = reopen(s)
+        assertTrue(r.isProtected(0))
+        assertTrue(!r.canEdit(0, 1, 1))
+        assertTrue(!r.unprotect(0, "otra"))
+        assertTrue(r.isProtected(0))
+        assertTrue(r.unprotect(0, "clave"))
+        assertTrue(!reopen(r).isProtected(0))
+        val n = table(); n.protect(0, ""); assertTrue(reopen(n).isProtected(0)); assertTrue(n.unprotect(0, ""))
+    }
+
+    /** A chart Matita inserts is a real one: read back from the file with the values its cells hold now. */
+    @Test fun chartsInTheFile() {
+        val s = table()
+        s.insertChart(0, CellRangeAddress(0, 3, 0, 2), io.matita.engine.sheet.FileChartKind.BAR, "Ventas")
+        val r = reopen(s)
+        val ch = r.charts(0).single()
+        assertEquals(io.matita.engine.sheet.FileChartKind.BAR, ch.kind)
+        assertEquals("Ventas", ch.title)
+        assertEquals(listOf("Peras", "Manzanas", "Uvas"), ch.categories)
+        assertEquals(listOf("Cantidad", "Precio"), ch.names)
+        assertEquals(listOf(3.0, 10.0, 2.0), ch.series[0])
+        r.setCell(0, 1, 1, "7")
+        assertEquals(7.0, r.charts(0).single().series[0][0])
+        r.insertChart(0, CellRangeAddress(0, 3, 0, 1), io.matita.engine.sheet.FileChartKind.PIE, null)
+        assertEquals(io.matita.engine.sheet.FileChartKind.PIE, reopen(r).charts(0)[1].kind)
+    }
 }
