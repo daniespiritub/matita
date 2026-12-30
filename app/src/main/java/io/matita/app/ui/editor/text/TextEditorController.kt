@@ -672,8 +672,8 @@ class TextEditorController(
                 else t.getSpans(0, t.length, RevisionMarkSpan::class.java).firstOrNull { it.id == id } ?: t.getSpans(0, t.length, DeletionMarkSpan::class.java).firstOrNull { it.id == id }
             if (sp != null) {
                 val a = t.getSpanStart(sp).coerceAtLeast(0); val b = t.getSpanEnd(sp).coerceAtLeast(a)
+                et.requestFocus(); if (b > a) et.setSelection(a, b) else et.setSelection(a)
                 et.post {
-                    et.requestFocus(); if (b > a) et.setSelection(a, b) else et.setSelection(a)
                     // Shown, not typed into: the keyboard stays down until the person taps the text.
                     (context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                         .hideSoftInputFromWindow(et.windowToken, 0)

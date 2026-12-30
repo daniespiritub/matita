@@ -310,4 +310,35 @@ class TextEditorTest {
         // The file's colours are untouched.
         assertEquals(listOf(TextRun("Hola ", RunStyle(color = 0xC00000)), TextRun("mundo", RunStyle())), runsOf(c))
     }
+
+    /** Headings list and review marks: titles found where they are; comment and change marks shown, and found again. */
+    @Test fun outlineAndReviewMarks() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val paras = listOf(
+            WordParagraph(0, listOf(TextRun("Capítulo uno")), styleId = "Heading1", headingLevel = 1),
+            WordParagraph(1, listOf(TextRun("Texto con una nota y algo nuevo.")), marks = listOf(
+                io.matita.engine.word.TextMark(io.matita.engine.word.TextMark.Kind.COMMENT, "7", 14, 18),
+                io.matita.engine.word.TextMark(io.matita.engine.word.TextMark.Kind.INSERT, "3", 21, 31))),
+            WordParagraph(2, listOf(TextRun("Parte A")), styleId = "Heading2", headingLevel = 2),
+        )
+        val content = WordContent(listOf(WordBlock.Text(paras)), "", "", false, emptyList())
+        var c: TextEditorController? = null
+        main { c = TextEditorController(ctx, content, false, 1f, TextEditorController.Labels("h", "f", "o", "b")) }
+        val e = c!!
+        main {
+            assertEquals(listOf("Capítulo uno" to 1, "Parte A" to 2), e.outline().map { it.title to it.level })
+            assertEquals(listOf(0, 2), e.outline().map { it.para })
+            assertTrue(e.goToMark("7", comment = true))
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync() // the selection is set on the next turn
+        main {
+            val et = e.focused!!
+            assertEquals("nota", et.text.substring(et.selectionStart, et.selectionEnd))
+            assertTrue(e.goToMark("3", comment = false))
+            assertFalse(e.goToMark("99", comment = true))
+        }
+        // Marks are not written back: the text and its runs stay as they were.
+        assertEquals("Texto con una nota y algo nuevo.", (e.content().blocks.first() as WordBlock.Text).paragraphs[1].text)
+        assertFalse(e.dirty.value)
+    }
 }
