@@ -341,6 +341,14 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     BackHandler(enabled = !dirty && mode != Mode.READ && placing == null) { mode = Mode.READ }
 
     val page by remember { derivedStateOf { list.firstVisibleItemIndex } }
+    /** «Text view»: the text flowed to the phone's width. */
+    var textView by remember { mutableStateOf(false) }
+    var textPage by remember { mutableStateOf(-1) }
+    if (textView) PdfTextView(vm, ref, password, page, onPage = { textPage = it }, onDismiss = {
+        textView = false
+        // Back in the pages at the one that was being read.
+        if (textPage >= 0) scope.launch { list.scrollToItem(textPage) }
+    })
     // Volume keys: next / previous page while reading (only when chosen in the menu).
     DisposableEffect(volumePages, mode, doc) {
         val d0 = doc
@@ -402,6 +410,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                             }
                             item(R.string.go_to_page) { panel = "goto" }
                             item(R.string.page_look) { panel = "look" }
+                            item(R.string.text_view) { textView = true }
                             item(R.string.tool_watermark) { vm.go(Screen.PdfTool(PdfToolKind.WATERMARK, listOf(ref), password)) }
                             DropdownMenuItem(text = { Text(stringResource(R.string.volume_pages)) }, onClick = { volumePages = !volumePages; prefs.edit().putBoolean("volume_pages", volumePages).apply(); menu = false },
                                 trailingIcon = { androidx.compose.material3.Checkbox(volumePages, null) })

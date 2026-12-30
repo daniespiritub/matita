@@ -279,6 +279,7 @@ fun ReadingList(s: SlidesSession, key: String, onPick: (Int) -> Unit, onDismiss:
     val (sw, sh) = s.size
     var notes by remember { mutableStateOf(true) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        io.matita.app.ui.common.FillScreenWindow()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.fillMaxSize()) {
                 TopAppBar(

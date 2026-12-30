@@ -15,7 +15,7 @@ Revisión práctica del 30-12-2026 en el Galaxy S21 (Android 15). WPS Office 4,6
 | | WPS | Matita 0.2.0 |
 |---|---|---|
 | Aspecto al abrir | Página como en Word (colores de estilo, márgenes, saltos de página reales) | Texto continuo sobre papel; el título del estilo sale negro, no en el azul del tema |
-| Vista móvil (texto al ancho, justificado y con guiones) | Sí («Ajustar a la pantalla») | **No** |
+| Vista móvil (texto al ancho, justificado y con guiones) | Sí («Ajustar a la pantalla») | **No** (sí desde la 0.3.0: «Modo lectura») |
 | Formato | Negrita… superíndice, estilos, fuente, tamaño, colores, copiar formato | Igual (copiar formato añadido después de la comparativa) |
 | Listas | Viñetas, numeración, niveles, renumerar/continuar | Viñetas, numeración, niveles |
 | Columnas | Una, dos, tres, izquierda, derecha | No |
@@ -53,9 +53,9 @@ Matita: resaltar, subrayar, tachar, lápiz, comentarios, texto, firma guardada, 
 
 ## Lo que conviene adoptar (por prioridad)
 
-1. **Vista móvil para leer** documentos y PDF (texto recolocado al ancho, justificado, con guiones) y abrir los documentos en modo lectura con un botón «Editar» claro.
+1. ✅ **Vista móvil para leer** (0.3.0): «Modo lectura» en documentos (justificado con guiones, papel/sepia/noche, tamaño, botón «Editar» claro, se recuerda) y «Vista de texto» en PDF (el texto recolocado al ancho del móvil).
 2. ✅ **Aspecto fiel al abrir** (hecho el 30-12-2026): colores de los estilos (Título 1 azul), espacio antes y después de cada párrafo como en el archivo, y «Vista de página» con las páginas tal como se imprimen.
-3. **Rendimiento del editor** con documentos largos: de 15 ms a menos de 8 ms.
+3. ✅ **Rendimiento del editor** (0.3.0): 7 ms por fotograma al escribir en el documento de 1.500 párrafos (antes 15 ms; WPS 5 ms).
 4. ✅ **PDF** (hecho el 30-12-2026): rectángulo, círculo y flecha; tapar (corrector); marcas ✓ ✗ • ☐; fecha; 9 sellos con la fecha del día (Aprobado, Pagado, Recibido, Revisado, Final, Borrador, Confidencial, Rechazado, Urgente) — todo como anotaciones reales que otros lectores muestran y que se borran con la goma —, marca de agua gratis y pasar página con el volumen. Pendiente: recortar página.
 5. ✅ **Hojas** (hecho el 30-12-2026): formato condicional con vista previa en vivo antes de aplicar (mayor/menor/entre/igual, texto, repetidos, 10 mayores/menores, escala de color, barras de datos), valores permitidos con la lista como botones táctiles (en vez del desplegable diminuto), quitar duplicados que adivina la fila de títulos, proteger hoja con contraseña, gráficos reales dentro del .xlsx (barras, líneas, circular) y visor de los gráficos que trae el archivo, también los hechos en Excel. Pendiente: tabla dinámica.
 6. ✅ **Presentaciones** (hecho el 30-12-2026): transiciones (fundido, empujar, barrido, cubrir, zoom) con vista previa en bucle antes de aplicar y que se ven en la presentación y en PowerPoint; tablas con el estilo de Office y editor de celdas; tirador de giro con ajuste a 15°; leer en lista vertical con notas. Pendiente: gráficos dentro de la diapositiva.

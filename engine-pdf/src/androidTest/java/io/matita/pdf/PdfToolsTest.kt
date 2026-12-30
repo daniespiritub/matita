@@ -213,4 +213,21 @@ class PdfToolsTest {
         val small = PdfTools.toBytes { PdfTools.compress(s(photoPdf), null, 800, 0.5f, it) }
         assertTrue("compress should shrink a photo PDF (${photoPdf.size} -> ${small.size})", small.size < photoPdf.size / 2)
     }
+
+    /** Text view: lines of a page flow back into paragraphs; titles and split words come out right. */
+    @Test fun linesBecomeParagraphs() {
+        val page = "Capítulo 1: El comienzo\n" +
+            "La canción del pájaro suena en la mañana y se oye por todo el va-\n" +
+            "lle mientras el sol sube despacio sobre las montañas del norte.\n" +
+            "Fin del párrafo.\n" +
+            "\n" +
+            "Otro párrafo que empieza aquí y sigue en una segunda línea de\n" +
+            "texto normal, sin nada especial que comentar más que esto."
+        val p = PdfTools.paragraphs(page)
+        org.junit.Assert.assertEquals("Capítulo 1: El comienzo", p[0])
+        org.junit.Assert.assertTrue(p[1], p[1].contains(" valle mientras "))
+        org.junit.Assert.assertTrue(p[1], p[1].endsWith("Fin del párrafo."))
+        org.junit.Assert.assertEquals(3, p.size)
+        org.junit.Assert.assertTrue(p[2].startsWith("Otro párrafo que empieza aquí y sigue en una segunda línea de texto normal"))
+    }
 }

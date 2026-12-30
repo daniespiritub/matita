@@ -29,6 +29,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.focus.focusRequester
@@ -208,6 +212,14 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
 
     val l = loaded
     val controller = remember(l) { l?.let { TextEditorController(ctx, it.content, isTxt, zoom, labels) } }
+    // Reading view: remembered, so whoever reads mostly gets documents opened for reading.
+    val readPrefs = remember { ctx.getSharedPreferences("text_editor", android.content.Context.MODE_PRIVATE) }
+    var reading by remember { mutableStateOf(readPrefs.getBoolean("reading", false)) }
+    var readLook by remember { mutableStateOf(runCatching { TextEditorController.ReadLook.valueOf(readPrefs.getString("look", null) ?: "PAPER") }.getOrDefault(TextEditorController.ReadLook.PAPER)) }
+    LaunchedEffect(controller, reading, readLook) {
+        controller?.setReading(reading, readLook)
+        readPrefs.edit().putBoolean("reading", reading).putString("look", readLook.name).apply()
+    }
     val dirty by (controller?.dirty ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsState()
     // Undoing back to what is in the file makes the document saved again.
     LaunchedEffect(dirty) { if (state != SaveState.SAVING) state = if (dirty) SaveState.DIRTY else if (state == SaveState.DIRTY) SaveState.SAVED else state }
@@ -378,7 +390,14 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                     }
                 },
                 actions = {
-                    if (controller != null) {
+                    if (controller != null && reading) {
+                        // Reading: one clear way back to editing.
+                        FilledTonalButton(onClick = { reading = false }, modifier = Modifier.padding(end = 4.dp)) {
+                            Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.edit))
+                        }
+                    }
+                    if (controller != null && !reading) {
+                        IconButton(onClick = { reading = true }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.reading_view)) }
                         IconButton(onClick = { controller.undo() }, enabled = tick >= 0 && controller.canUndo()) { Icon(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.undo)) }
                         IconButton(onClick = { controller.redo() }, enabled = tick >= 0 && controller.canRedo()) { Icon(Icons.AutoMirrored.Outlined.Redo, stringResource(R.string.redo)) }
                         if (simple) FilledTonalButton(onClick = { scope.launch { save(false) } }, enabled = state != SaveState.SAVING) { Text(stringResource(R.string.save)) }
@@ -429,7 +448,10 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 },
             )
         },
-        bottomBar = { if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, l.content.styleInfo, onColor = { colorFor = it }, onPicture = { pickPicture.launch(arrayOf("image/*")) },
+        bottomBar = { if (controller != null && reading) ReadingBar(readLook, onLook = { readLook = it },
+            onSmaller = { controller.setZoom((controller.zoomLevel.value / 1.15f).coerceIn(0.6f, 2.5f)) },
+            onBigger = { controller.setZoom((controller.zoomLevel.value * 1.15f).coerceIn(0.6f, 2.5f)) })
+            else if (controller != null && !isTxt) FormatBar(controller, tick, simple, l!!.content.paragraphStyles, l.content.styleInfo, onColor = { colorFor = it }, onPicture = { pickPicture.launch(arrayOf("image/*")) },
             onLink = { askLink = true }, onTable = { askTable = true }) },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.surfaceContainer)) {
@@ -985,6 +1007,28 @@ private fun PagePreview(vm: AppViewModel, file: java.io.File, onPrint: () -> Uni
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The reading view's bar: text size and colours, big enough for any finger. */
+@Composable
+private fun ReadingBar(look: TextEditorController.ReadLook, onLook: (TextEditorController.ReadLook) -> Unit, onSmaller: () -> Unit, onBigger: () -> Unit) {
+    Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedIconButton(onClick = onSmaller) { Text("A", style = MaterialTheme.typography.labelLarge) }
+            androidx.compose.material3.OutlinedIconButton(onClick = onBigger) { Text("A", style = MaterialTheme.typography.titleLarge) }
+            Spacer(Modifier.width(8.dp))
+            listOf(TextEditorController.ReadLook.PAPER to R.string.look_paper, TextEditorController.ReadLook.SEPIA to R.string.look_sepia, TextEditorController.ReadLook.NIGHT to R.string.look_night).forEach { (l, label) ->
+                val on = look == l
+                Surface(onClick = { onLook(l) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = Color(0xFF000000.toInt() or l.page),
+                    border = androidx.compose.foundation.BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.semantics { selected = on }) {
+                    Text(stringResource(label), color = Color(0xFF000000.toInt() or l.ink), style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
             }
         }

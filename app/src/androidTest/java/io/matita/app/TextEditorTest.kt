@@ -288,4 +288,26 @@ class TextEditorTest {
         assertEquals(listOf(TextRun("rojo", RunStyle(color = 0xC00000, bold = true)), TextRun(" ", RunStyle()), TextRun("normal", RunStyle(color = 0xC00000, bold = true))), runsOf(c))
         assertEquals(null, c.copiedFormat.value)
     }
+
+    /** Reading view: nothing can be typed, the document stays saved, and editing comes back as it was. */
+    @Test fun readingViewIsReadOnlyAndReversible() {
+        val c = controller(TextRun("Hola ", RunStyle(color = 0xC00000)), TextRun("mundo", RunStyle()))
+        main { c.setReading(true, TextEditorController.ReadLook.NIGHT) }
+        main {
+            val et = c.focused!!
+            assertEquals(null, et.keyListener)
+            assertTrue(et.text.getSpans(0, et.length(), io.matita.app.ui.editor.text.ReadInkSpan::class.java).isNotEmpty())
+        }
+        assertFalse(c.dirty.value)
+        main { c.setReading(false, TextEditorController.ReadLook.NIGHT) }
+        main {
+            val et = c.focused!!
+            assertTrue(et.keyListener != null)
+            assertTrue(et.inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
+            assertTrue(et.text.getSpans(0, et.length(), io.matita.app.ui.editor.text.ReadInkSpan::class.java).isEmpty())
+        }
+        assertFalse(c.dirty.value)
+        // The file's colours are untouched.
+        assertEquals(listOf(TextRun("Hola ", RunStyle(color = 0xC00000)), TextRun("mundo", RunStyle())), runsOf(c))
+    }
 }

@@ -117,6 +117,18 @@ class FontNameSpan(val name: String) : MetricAffectingSpan() {
 /** Size the paragraph's style gives text without a size of its own (never saved as the text's own size). */
 class InheritedSizeSpan(val pt: Float) : RelativeSizeSpan(pt / BASE_PT)
 
+/**
+ * Reading view's colours: applied after every other span (set last), it turns each colour of the
+ * text into the chosen look's (paper, sepia, night). Only on screen; removed when editing again.
+ */
+class ReadInkSpan(val map: (Int) -> Int) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+    override fun updateDrawState(tp: android.text.TextPaint) {
+        tp.color = map(tp.color)
+        if (tp.bgColor != 0) tp.bgColor = map(tp.bgColor)
+        tp.linkColor = map(tp.linkColor)
+    }
+}
+
 /** The colour a paragraph's style gives text without a colour of its own (only shown: never written to the file as a run colour). */
 class StyleColorSpan(val rgb: Int) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
     override fun updateDrawState(tp: android.text.TextPaint) {
@@ -154,6 +166,8 @@ class ParaSpan(
     override fun drawLeadingMargin(c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int, text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?) {
         if (!list || !first || text !is Spanned || text.getSpanStart(this) != start) return
         val style = p.style
+        val color = p.color
+        INK?.let { p.color = it(color) }
         p.style = Paint.Style.FILL
         val margin = BULLET_MARGIN * (level + 1)
         val kind = listKind ?: io.matita.engine.word.ListKind.BULLET
@@ -173,6 +187,7 @@ class ParaSpan(
             c.drawText(l, if (dir > 0) right - w else right, baseline.toFloat(), p)
         }
         p.style = style
+        p.color = color
     }
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
         val k = lineSpacing
@@ -198,6 +213,8 @@ class ParaSpan(
         var BULLET_MARGIN = 48
         /** Pixels per document point (0 = no space between paragraphs, e.g. when the PDF lays them out itself). */
         var PX_PER_PT = 0f
+        /** Reading view: how bullets and numbers are recoloured (null: as they are). */
+        var INK: ((Int) -> Int)? = null
     }
 }
 

@@ -1046,4 +1046,10 @@
     <string name="table_del_col">− Colonna</string>
     <string name="read_list">Leggi come elenco</string>
     <string name="hidden_slide">nascosta</string>
+    <string name="reading_view">Modalità lettura</string>
+    <string name="look_paper">Carta</string>
+    <string name="look_sepia">Seppia</string>
+    <string name="look_night">Notte</string>
+    <string name="text_view">Vista testo</string>
+    <string name="text_view_empty">Questo PDF non ha testo, solo immagini delle pagine. Usa «Testo da una foto» per leggerlo.</string>
 </resources>

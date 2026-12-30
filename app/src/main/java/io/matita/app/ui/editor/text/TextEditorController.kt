@@ -80,8 +80,13 @@ class DocEditText(context: Context) : EditText(context) {
         @Suppress("SENSELESS_COMPARISON") if (justify != null) scheduleJustify() // called by the super constructor, before the field exists
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); scheduleJustify() }
+    /** Reading view: every paragraph justified (with hyphenation the lines stay even). */
+    var readingJustify = false
+        set(v) { field = v; scheduleJustify() }
+
     private fun updateJustify() {
         if (android.os.Build.VERSION.SDK_INT < 26) return
+        if (readingJustify) { if (justificationMode != android.text.Layout.JUSTIFICATION_MODE_INTER_WORD) justificationMode = android.text.Layout.JUSTIFICATION_MODE_INTER_WORD; return }
         val l = layout ?: return
         val t = text ?: return
         var anyJustified = false
@@ -223,8 +228,9 @@ private class History(private val et: EditText, private val onStep: (History) ->
  * TalkBack support for free.
  */
 /** Paragraphs and characters per piece of a long text (see blockChunks). */
-private const val PIECE = 24
-private const val PIECE_CHARS = 7_000
+// Each key press re-lays out its whole piece: small pieces keep typing fast in long documents.
+private const val PIECE = 10
+private const val PIECE_CHARS = 3_000
 
 class TextEditorController(
     private val context: Context,
@@ -262,6 +268,8 @@ class TextEditorController(
         var reshaped = false
         val table = TableLayout(context)
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        /** «Add row» under the table (hidden while reading). */
+        var bar: View? = null
         fun texts() = rows.map { r -> r.map { it.text.toString() } }
     }
     private val tables = mutableListOf<TableView>()
@@ -477,13 +485,17 @@ class TextEditorController(
         et.addTextChangedListener(object : TextWatcher {
             /** Backspace that joins a list item to the paragraph above: take the bullet off instead (as Word does). */
             private var unlistAt = -1
+            /** The change adds or removes a paragraph break: list numbers may move. */
+            private var structural = false
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
                 unlistAt = -1
+                structural = s != null && count > 0 && (start until minOf(start + count, s.length)).any { s[it] == '\n' }
                 if (internalEdit || plainOnly || s !is Spanned || count != 1 || after != 0 || s[start] != '\n' || start + 1 > s.length) return
                 val next = RichText.paraAt(s, start + 1, start + 1)
                 if (next?.list == true) unlistAt = start
             }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (s != null && count > 0 && (start until minOf(start + count, s.length)).any { s[it] == '\n' }) structural = true
                 val p = pending
                 if (p != null && count > 0 && !plainOnly) {
                     val ed = et.text
@@ -509,7 +521,8 @@ class TextEditorController(
                     }
                 }
                 h.touched()
-                if (!plainOnly) renumber()
+                // Numbering is document-wide: only redone when paragraphs come or go, not on every letter.
+                if (!plainOnly && structural) renumber()
             }
         })
         et.onSelection = { _, _ -> pending = null; selectionTick.value++ }
@@ -670,6 +683,7 @@ class TextEditorController(
                 setOnClickListener { addRow(tv, tv.rows.size, null); tv.rows.last().firstOrNull()?.requestFocus() }
             })
             tv.box.addView(bar)
+            tv.bar = bar
         }
         return tv.box
     }
@@ -812,6 +826,76 @@ class TextEditorController(
     private var newPicturesSinceSave = 0
 
     fun setZoom(z: Float) { zoomLevel.value = z; applyZoom(z) }
+
+    // ----------------------------------------------------------- reading view
+
+    enum class ReadLook(val page: Int, val ink: Int) { PAPER(0xFFFFFF, 0x000000), SEPIA(0xF6EEDC, 0x4B3A2A), NIGHT(0x1C1B1F, 0xE6E1E5) }
+
+    /** True while the document is shown for reading (nothing can be typed; Edit brings the editor back). */
+    val reading = MutableStateFlow(false)
+    private val inputTypes = HashMap<EditText, Int>()
+
+    /**
+     * The reading view, as on an e-reader: no keyboard, text justified with hyphenation and better
+     * line breaks, in paper, sepia or night colours. Colours are changed on the text itself (every
+     * coloured word keeps its relative look), pictures keep theirs. Nothing in the file changes.
+     */
+    fun setReading(on: Boolean, look: ReadLook) {
+        reading.value = on
+        val fields: List<EditText> = textBlocks + tableCells.flatten().flatten() + listOfNotNull(header, footer)
+        if (on) (context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0)
+        val ink: ((Int) -> Int)? = if (on && look != ReadLook.PAPER) readMatrix(look).let { m -> { c: Int -> mapColor(m, c) } } else null
+        ParaSpan.INK = ink
+        for (et in fields) {
+            if (on) {
+                if (!inputTypes.containsKey(et)) inputTypes[et] = et.inputType
+                et.clearFocus()
+                et.keyListener = null
+                et.isCursorVisible = false
+            } else inputTypes.remove(et)?.let { t -> et.inputType = t; et.isCursorVisible = true; et.isFocusable = true; et.isFocusableInTouchMode = true }
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                et.hyphenationFrequency = if (on) android.text.Layout.HYPHENATION_FREQUENCY_FULL else android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                et.breakStrategy = if (on) android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY else android.text.Layout.BREAK_STRATEGY_SIMPLE
+            }
+            // Each colour of the text, passed through the look (pictures keep theirs).
+            val t = et.text
+            t.getSpans(0, t.length, ReadInkSpan::class.java).forEach { t.removeSpan(it) }
+            if (ink != null) t.setSpan(ReadInkSpan(ink), 0, t.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            (et.background as? GradientDrawable)?.setColor(0xFF000000.toInt() or (if (on) look.page else if (et in tableCells.flatten().flatten()) 0xFFFFFF else 0xF3F4F6))
+            et.invalidate()
+        }
+        tables.forEach { it.bar?.visibility = if (on) View.GONE else View.VISIBLE }
+        textBlocks.forEach { it.readingJustify = on }
+        (paper.background as? GradientDrawable)?.setColor(0xFF000000.toInt() or (if (on) look.page else 0xFFFFFF))
+    }
+
+    private fun mapColor(m: android.graphics.ColorMatrix, c: Int): Int {
+        val a = m.array
+        val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
+        fun ch(i: Int) = (a[i] * r + a[i + 1] * g + a[i + 2] * b + a[i + 4]).toInt().coerceIn(0, 255)
+        return (c and 0xFF000000.toInt()) or (ch(0) shl 16) or (ch(5) shl 8) or ch(10)
+    }
+
+    /** Maps the document's colours to the look: black to its ink, white to its page, hues kept (night inverts lightness). */
+    private fun readMatrix(look: ReadLook): android.graphics.ColorMatrix {
+        fun ch(c: Int, sh: Int) = ((c shr sh) and 255).toFloat()
+        val m = android.graphics.ColorMatrix()
+        if (look == ReadLook.NIGHT) {
+            // Invert, then turn the hues half a circle: dark text becomes light, red stays reddish.
+            m.set(floatArrayOf(-1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))
+            m.postConcat(android.graphics.ColorMatrix(floatArrayOf(-0.574f, 1.43f, 0.144f, 0f, 0f, 0.426f, 0.43f, 0.144f, 0f, 0f, 0.426f, 1.43f, -0.856f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+        }
+        // Black → ink, white → page (for night, after inverting: black page, white text).
+        val lo = if (look == ReadLook.NIGHT) look.page else look.ink
+        val hi = if (look == ReadLook.NIGHT) look.ink else look.page
+        val scale = android.graphics.ColorMatrix(floatArrayOf(
+            (ch(hi, 16) - ch(lo, 16)) / 255f, 0f, 0f, 0f, ch(lo, 16),
+            0f, (ch(hi, 8) - ch(lo, 8)) / 255f, 0f, 0f, ch(lo, 8),
+            0f, 0f, (ch(hi, 0) - ch(lo, 0)) / 255f, 0f, ch(lo, 0),
+            0f, 0f, 0f, 1f, 0f))
+        m.postConcat(scale)
+        return m
+    }
 
     private fun applyZoom(z: Float) {
         baseSp = 17f * z

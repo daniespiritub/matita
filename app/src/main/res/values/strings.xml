@@ -1047,4 +1047,10 @@
     <string name="table_del_col">− Column</string>
     <string name="read_list">Read as a list</string>
     <string name="hidden_slide">hidden</string>
+    <string name="reading_view">Reading view</string>
+    <string name="look_paper">Paper</string>
+    <string name="look_sepia">Sepia</string>
+    <string name="look_night">Night</string>
+    <string name="text_view">Text view</string>
+    <string name="text_view_empty">This PDF has no text, only pictures of pages. Use «Text from a photo» to read it.</string>
 </resources>

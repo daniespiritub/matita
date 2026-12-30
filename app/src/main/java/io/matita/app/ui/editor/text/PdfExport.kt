@@ -76,7 +76,7 @@ object PdfExport {
      * thread); the copy is then laid out in the background.
      */
     fun snapshot(areas: List<Any>): List<Any> = areas.map { a ->
-        if (a is CharSequence) android.text.SpannableStringBuilder(a).also { sb -> sb.getSpans(0, sb.length, FindMark::class.java).forEach { sb.removeSpan(it) } } else a
+        if (a is CharSequence) android.text.SpannableStringBuilder(a).also { sb -> sb.getSpans(0, sb.length, FindMark::class.java).forEach { sb.removeSpan(it) }; sb.getSpans(0, sb.length, ReadInkSpan::class.java).forEach { sb.removeSpan(it) } } else a
     }
 
     /**
@@ -104,10 +104,11 @@ object PdfExport {
     }
 
     fun write(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream, density: Float = 2.75f, page: Page? = null) {
-        val savedMargin = ParaSpan.BULLET_MARGIN; val savedPx = ParaSpan.PX_PER_PT
+        val savedMargin = ParaSpan.BULLET_MARGIN; val savedPx = ParaSpan.PX_PER_PT; val savedInk = ParaSpan.INK
+        ParaSpan.INK = null
         // Paragraph spacing is laid out here, paragraph by paragraph, not by the spans.
         ParaSpan.BULLET_MARGIN = 16; ParaSpan.PX_PER_PT = 0f
-        try { writePages(areas, header, footer, pageNumbers, out, density, page ?: A4) } finally { ParaSpan.BULLET_MARGIN = savedMargin; ParaSpan.PX_PER_PT = savedPx }
+        try { writePages(areas, header, footer, pageNumbers, out, density, page ?: A4) } finally { ParaSpan.BULLET_MARGIN = savedMargin; ParaSpan.PX_PER_PT = savedPx; ParaSpan.INK = savedInk }
     }
 
     /** Space after a paragraph, in points: headings and text breathe, list items stay together. */

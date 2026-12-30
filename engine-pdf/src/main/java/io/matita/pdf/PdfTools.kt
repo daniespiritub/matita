@@ -224,6 +224,36 @@ object PdfTools {
             s.getText(d)
         }
 
+    /**
+     * Lines of a page joined back into paragraphs, as the text flows: a line break inside a sentence
+     * becomes a space, a word split with a hyphen at the end of a line is joined, and a paragraph
+     * ends after a blank line or a line that closes a sentence well short of the others.
+     */
+    fun paragraphs(pageText: String): List<String> {
+        val lines = pageText.replace("\r", "").split('\n').map { it.trimEnd() }
+        val full = lines.filter { it.isNotBlank() }.map { it.length }.sorted().let { if (it.isEmpty()) 0 else it[it.size * 3 / 4] }
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        fun flush() { if (cur.isNotBlank()) out += cur.toString().trim(); cur.setLength(0) }
+        var prevShort = false
+        for (raw in lines) {
+            val line = raw.trim()
+            if (line.isEmpty()) { flush(); prevShort = false; continue }
+            // A short line without a full stop, followed by one starting with a capital: a title on its own.
+            if (cur.isNotEmpty() && prevShort && line.first().isUpperCase() && cur.last() !in ",-") flush()
+            prevShort = full > 0 && raw.length < full * 0.75 && line.last() !in ".,;:!?"
+            if (cur.isNotEmpty()) {
+                if (cur.endsWith("-") && cur.length > 1 && cur[cur.length - 2].isLetter() && line.first().isLowerCase()) cur.setLength(cur.length - 1)
+                else cur.append(' ')
+            }
+            cur.append(line)
+            val ends = line.last() in ".!?:;»\")”"
+            if (ends && full > 0 && raw.length < full * 0.8) flush()
+        }
+        flush()
+        return out
+    }
+
     /** Embedded raster images, in page order. */
     fun extractImages(input: InputStream, password: String?, onImage: (page: Int, index: Int, bitmap: Bitmap) -> Unit): Int {
         var count = 0
