@@ -1,0 +1,1 @@
+Reading view for documents (justified, paper/sepia/night) and text view for PDFs. PDF: shapes, stamps, form marks, free watermark. Texts: style colours, page view, copy format. Sheets: conditional formatting, allowed values, remove duplicates, protect sheet, charts inside the file. Slides: transitions, tables, rotate shapes, read as a list. Faster typing in long documents.
