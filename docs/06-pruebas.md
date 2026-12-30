@@ -101,6 +101,8 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
 
 44. Comparativa con WPS Office (2026-12-30) en el S21, mismos archivos en Descargas/Comparativa. Documento largo de 1.500 párrafos: WPS 5 ms por fotograma al escribir; Matita 0.2.0 de producción 15 ms. Encontrado y corregido: guardar un documento abierto desde fuera de Mis documentos (Descargas, otra app) fallaba siempre con «Algo ha fallado con este archivo» porque el archivo temporal tenía un prefijo de una letra (`File.createTempFile` exige 3); también afectaba a abrir algunos PDF externos. Test `DocumentIOTest.savingADocumentOutsideTheLibraryWorks`.
 
+45. PDF, herramientas nuevas: en el S21 rectángulo, flecha, ✓, fecha y sello «APROBADO» con fecha sobre contrato.pdf → Guardar → la copia anotada los muestra igual (releídos del archivo). Marca de agua «CONFIDENCIAL» en las 12 páginas de libro.pdf. Pasar página con el volumen (1 → 3 → 2) y desactivarlo. Tests `PdfToolsTest.shapesMarksAndStamps` (crea las 10 clases de marca, comprueba su apariencia propia, las relee y las borra) y `watermarkOnEveryPage`.
+
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 
 - **Escáner con la cámara sobre papel real** (compila y la pantalla de permisos funciona, pero la detección de bordes y la captura automática no se han validado con documentos físicos).

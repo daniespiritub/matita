@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.outlined.MergeType
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.BrandingWatermark
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Draw
@@ -83,6 +84,7 @@ enum class Tool(val title: Int, val simpleTitle: Int, val hint: Int, val icon: I
     PROTECT_PDF(R.string.tool_protect, R.string.tool_protect_simple, R.string.hint_protect, Icons.Outlined.Lock, Brand.Neutral, ToolCategory.PDF),
     UNLOCK_PDF(R.string.tool_unlock, R.string.tool_unlock_simple, R.string.hint_unlock, Icons.Outlined.LockOpen, Brand.Neutral, ToolCategory.PDF),
     COMPRESS_PDF(R.string.tool_compress, R.string.tool_compress_simple, R.string.hint_compress, Icons.Outlined.Compress, Brand.Neutral, ToolCategory.PDF),
+    WATERMARK_PDF(R.string.tool_watermark, R.string.tool_watermark_simple, R.string.hint_watermark, Icons.Outlined.BrandingWatermark, Brand.Neutral, ToolCategory.PDF),
     IMAGES_TO_PDF(R.string.tool_images_to_pdf, R.string.tool_images_to_pdf_simple, R.string.hint_images_to_pdf, Icons.Outlined.PhotoLibrary, Brand.Neutral, ToolCategory.CONVERT),
     TO_PDF(R.string.tool_to_pdf, R.string.tool_to_pdf_simple, R.string.hint_to_pdf, Icons.Outlined.Article, Brand.Neutral, ToolCategory.CONVERT),
     PDF_TO_IMAGES(R.string.tool_pdf_to_images, R.string.tool_pdf_to_images_simple, R.string.hint_pdf_to_images, Icons.Outlined.Image, Brand.Neutral, ToolCategory.CONVERT),
@@ -175,6 +177,7 @@ fun rememberToolRunner(vm: AppViewModel): ToolRunner {
             Tool.PROTECT_PDF -> vm.go(Screen.PdfTool(PdfToolKind.PROTECT))
             Tool.UNLOCK_PDF -> vm.go(Screen.PdfTool(PdfToolKind.UNLOCK))
             Tool.COMPRESS_PDF -> vm.go(Screen.PdfTool(PdfToolKind.COMPRESS))
+            Tool.WATERMARK_PDF -> vm.go(Screen.PdfTool(PdfToolKind.WATERMARK))
             Tool.IMAGES_TO_PDF -> vm.go(Screen.PdfTool(PdfToolKind.IMAGES_TO_PDF))
             Tool.TO_PDF -> vm.go(Screen.PdfTool(PdfToolKind.TO_PDF))
             Tool.PDF_TO_IMAGES -> vm.go(Screen.PdfTool(PdfToolKind.PDF_TO_IMAGES))

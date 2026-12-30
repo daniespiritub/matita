@@ -69,6 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -182,7 +183,7 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
 
     val title = stringResource(when (kind) {
         PdfToolKind.MERGE -> R.string.tool_merge; PdfToolKind.ORGANIZE -> R.string.tool_organize; PdfToolKind.PROTECT -> R.string.tool_protect
-        PdfToolKind.UNLOCK -> R.string.tool_unlock; PdfToolKind.COMPRESS -> R.string.tool_compress; PdfToolKind.IMAGES_TO_PDF -> R.string.tool_images_to_pdf
+        PdfToolKind.UNLOCK -> R.string.tool_unlock; PdfToolKind.COMPRESS -> R.string.tool_compress; PdfToolKind.WATERMARK -> R.string.tool_watermark; PdfToolKind.IMAGES_TO_PDF -> R.string.tool_images_to_pdf
         PdfToolKind.PDF_TO_IMAGES -> R.string.tool_pdf_to_images; PdfToolKind.EXTRACT_TEXT -> R.string.tool_extract_text
         PdfToolKind.EXTRACT_IMAGES -> R.string.tool_extract_images; PdfToolKind.TO_PDF -> R.string.tool_to_pdf
     })
@@ -200,7 +201,7 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                 val tool = when (kind) {
                     PdfToolKind.MERGE -> io.matita.app.ui.home.Tool.MERGE_PDF; PdfToolKind.ORGANIZE -> io.matita.app.ui.home.Tool.ORGANIZE_PDF
                     PdfToolKind.PROTECT -> io.matita.app.ui.home.Tool.PROTECT_PDF; PdfToolKind.UNLOCK -> io.matita.app.ui.home.Tool.UNLOCK_PDF
-                    PdfToolKind.COMPRESS -> io.matita.app.ui.home.Tool.COMPRESS_PDF; PdfToolKind.IMAGES_TO_PDF -> io.matita.app.ui.home.Tool.IMAGES_TO_PDF
+                    PdfToolKind.COMPRESS -> io.matita.app.ui.home.Tool.COMPRESS_PDF; PdfToolKind.WATERMARK -> io.matita.app.ui.home.Tool.WATERMARK_PDF; PdfToolKind.IMAGES_TO_PDF -> io.matita.app.ui.home.Tool.IMAGES_TO_PDF
                     PdfToolKind.PDF_TO_IMAGES -> io.matita.app.ui.home.Tool.PDF_TO_IMAGES; PdfToolKind.EXTRACT_TEXT -> io.matita.app.ui.home.Tool.EXTRACT_TEXT
                     PdfToolKind.EXTRACT_IMAGES -> io.matita.app.ui.home.Tool.EXTRACT_IMAGES; PdfToolKind.TO_PDF -> io.matita.app.ui.home.Tool.TO_PDF
                 }
@@ -291,6 +292,35 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                         val typed = p
                         run(onWrongPassword = { wrong = true }) { listOf(pdfCopy(vm, inputs.first(), ctx.getString(R.string.suffix_unlocked)) { i, o -> PdfTools.unlock(i, typed, o) }) }
                     }) { Text(stringResource(R.string.unlock_now)) }
+                }
+                PdfToolKind.WATERMARK -> {
+                    // Free and written into the pages (not an annotation anyone can delete with a tap).
+                    val defaultText = stringResource(R.string.stamp_confidential).uppercase()
+                    var text by remember { mutableStateOf(defaultText) }
+                    var rgb by remember { mutableStateOf(0x9E9E9E) }
+                    var opacity by remember { mutableStateOf(0.18f) }
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        SourceLine(inputs.first(), pick)
+                        Text(stringResource(R.string.watermark_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        androidx.compose.material3.OutlinedTextField(text, { text = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.watermark_text)) })
+                        Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState())) {
+                            for ((c, name) in listOf(0x9E9E9E to R.string.color_gray, 0xC62828 to R.string.color_red, 0x1565C0 to R.string.color_blue, 0x2E7D32 to R.string.color_green)) {
+                                FilterChip(rgb == c, { rgb = c }, { Text(stringResource(name)) }, modifier = Modifier.padding(end = 6.dp),
+                                    leadingIcon = { androidx.compose.foundation.layout.Box(Modifier.size(16.dp).background(Color(0xFF000000.toInt() or c), androidx.compose.foundation.shape.CircleShape)) })
+                            }
+                        }
+                        Text(stringResource(R.string.watermark_strength, (opacity * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
+                        androidx.compose.material3.Slider(opacity, { opacity = it }, valueRange = 0.08f..0.45f)
+                        // What it will look like.
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 150.dp).background(Color.White, MaterialTheme.shapes.medium).clip(MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+                            Text(text, color = Color(0xFF000000.toInt() or rgb).copy(alpha = opacity), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                style = MaterialTheme.typography.titleLarge, maxLines = 1, modifier = Modifier.graphicsLayer { rotationZ = -30f })
+                        }
+                        Button(enabled = text.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp), onClick = {
+                            val t = text.trim(); val c = rgb; val o = opacity
+                            run { listOf(pdfCopy(vm, inputs.first(), ctx.getString(R.string.suffix_watermark)) { i, out -> PdfTools.watermark(i, password, t, c, o, out) }) }
+                        }) { Text(stringResource(R.string.watermark_now)) }
+                    }
                 }
                 PdfToolKind.COMPRESS -> {
                     var level by remember { mutableStateOf(1) }

@@ -36,6 +36,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val locked = mutableStateOf(false)
     /** Set when something needs the phone's screen lock and there is none: explains how to add one. */
     val needScreenLock = mutableStateOf(false)
+    /** Set by a screen that uses the volume keys (true = volume down); returns true when it used the key. */
+    var volumeKeys: ((Boolean) -> Boolean)? = null
     /** Photos shared to Matita, waiting for the person to say what to do with them. */
     val sharedImages = mutableStateOf<List<io.matita.app.data.DocRef>?>(null)
     var lastBackground = 0L

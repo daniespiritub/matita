@@ -49,13 +49,30 @@ data class PdfMark(val kind: Kind, val rects: List<PdfRect>, val rgb: Int, val t
 /** How marked text looks: a marker over it, a line under it, or a line through it. */
 enum class MarkStyle { HIGHLIGHT, UNDERLINE, STRIKE,
     /** Freehand pen: the "rects" are the points of one stroke (x, y; zero size), in PDF user space. */
-    INK }
+    INK,
+    /** Shapes drawn with a finger: the rect is the box (an arrow: two zero-size rects, start and end). */
+    SQUARE, CIRCLE, ARROW,
+    /** A white box over something (a corrector). It covers; it does not delete what is underneath. */
+    COVER,
+    /** Marks for filling in a paper form: the rect is the mark's square. */
+    CHECK, CROSS, DOT, BOX,
+    /** A rubber stamp (its text, e.g. "APROBADO\n30/12/2026") and a plain date. */
+    STAMP, DATE;
+
+    /** Drawn by dragging from one corner to the other (or from start to end). */
+    val isShape get() = this == SQUARE || this == CIRCLE || this == ARROW || this == COVER
+    /** Placed with a tap. */
+    val isPlaced get() = this == CHECK || this == CROSS || this == DOT || this == BOX || this == STAMP || this == DATE
+}
+
+/** Line width of shapes, in points. */
+const val SHAPE_WIDTH_PT = 1.6f
 
 /** Width of the pen line, in points (about a ballpoint pen). */
 const val INK_WIDTH_PT = 1.8f
 
 /** A highlight to add: one rectangle per line, in PDF user space, with its colour (0xRRGGBB). */
-data class PdfHighlight(val page: Int, val rects: List<PdfRect>, val rgb: Int, val style: MarkStyle = MarkStyle.HIGHLIGHT)
+data class PdfHighlight(val page: Int, val rects: List<PdfRect>, val rgb: Int, val style: MarkStyle = MarkStyle.HIGHLIGHT, val text: String? = null)
 
 /** A link on a page: to a web address or to another page of the document. */
 data class PdfLink(val rect: PdfRect, val uri: String?, val page: Int?)
@@ -360,13 +377,14 @@ object PdfTools {
             // Removals first, by (page, annotation index) as read by [marks]; highest index first per page.
             for ((page, list) in remove.groupBy({ it.first }, { it.second })) {
                 val annots = d.getPage(page).annotations
-                for (idx in list.distinct().sortedDescending()) if (idx in annots.indices && (annots[idx] is PDAnnotationTextMarkup || annots[idx].subtype == SUBTYPE_INK)) annots.removeAt(idx)
+                for (idx in list.distinct().sortedDescending()) if (idx in annots.indices && removable(annots[idx])) annots.removeAt(idx)
                 d.getPage(page).annotations = annots
             }
             for (it in items) {
                 val page = it.page; val rects = it.rects; val rgb = it.rgb
                 if (rects.isEmpty()) continue
                 if (it.style == MarkStyle.INK) { d.getPage(page).annotations.add(inkAnnotation(d, rects, rgb, note)); continue }
+                if (it.style.isShape || it.style.isPlaced) { d.getPage(page).annotations.add(markAnnotation(d, it)); continue }
                 val a = PDAnnotationTextMarkup(when (it.style) {
                     MarkStyle.UNDERLINE -> PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE
                     MarkStyle.STRIKE -> PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
@@ -390,6 +408,155 @@ object PdfTools {
     }
 
     private const val SUBTYPE_INK = "Ink"
+    /** Which Matita mark an annotation is (other readers ignore this key). */
+    private val MATITA_MARK = com.tom_roush.pdfbox.cos.COSName.getPDFName("MatitaMark")
+
+    private fun removable(a: com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation) =
+        a is PDAnnotationTextMarkup || a.subtype == SUBTYPE_INK || a is com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquareCircle ||
+            a is com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLine || a is com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationRubberStamp
+
+    private fun pdColor(rgb: Int) = com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor(
+        floatArrayOf((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f),
+        com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE,
+    )
+
+    /**
+     * Shapes, a corrector box, form marks and stamps as real annotations: other PDF readers show them
+     * (each carries its own appearance) and can move or delete them.
+     */
+    private fun markAnnotation(d: PDDocument, h: PdfHighlight): com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation {
+        val r = h.rects.first()
+        val border = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary().apply { width = SHAPE_WIDTH_PT }
+        val a: com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation = when (h.style) {
+            MarkStyle.SQUARE, MarkStyle.CIRCLE, MarkStyle.COVER -> {
+                val sc = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquareCircle(
+                    if (h.style == MarkStyle.CIRCLE) com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquareCircle.SUB_TYPE_CIRCLE
+                    else com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquareCircle.SUB_TYPE_SQUARE)
+                sc.rectangle = PDRectangle(r.x, r.y, r.w, r.h)
+                if (h.style == MarkStyle.COVER) { sc.color = pdColor(0xFFFFFF); sc.interiorColor = pdColor(0xFFFFFF) } else sc.color = pdColor(h.rgb)
+                sc.borderStyle = border
+                sc.constructAppearances(d)
+                sc
+            }
+            MarkStyle.ARROW -> {
+                val e = h.rects.getOrElse(1) { r }
+                val ln = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLine()
+                ln.line = floatArrayOf(r.x, r.y, e.x, e.y)
+                ln.endPointEndingStyle = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLine.LE_OPEN_ARROW
+                val pad = 10f
+                ln.rectangle = PDRectangle(minOf(r.x, e.x) - pad, minOf(r.y, e.y) - pad, kotlin.math.abs(e.x - r.x) + 2 * pad, kotlin.math.abs(e.y - r.y) + 2 * pad)
+                ln.color = pdColor(h.rgb)
+                ln.borderStyle = border
+                ln.constructAppearances(d)
+                ln
+            }
+            else -> {
+                val st = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationRubberStamp()
+                st.rectangle = PDRectangle(r.x, r.y, r.w, r.h)
+                st.color = pdColor(h.rgb)
+                if (h.text != null) st.contents = h.text
+                st.appearance = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary().apply { setNormalAppearance(markAppearance(d, h, r.w, r.h)) }
+                st
+            }
+        }
+        a.cosObject.setName(MATITA_MARK, h.style.name)
+        a.annotationFlags = 4 // printed
+        return a
+    }
+
+    /** How a form mark, a stamp or a date looks, drawn in a box of [w] × [h] points. */
+    private fun markAppearance(d: PDDocument, h: PdfHighlight, w: Float, h0: Float): com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream {
+        val ap = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream(d)
+        ap.bBox = PDRectangle(w, h0)
+        ap.resources = com.tom_roush.pdfbox.pdmodel.PDResources()
+        val r = (h.rgb shr 16 and 255) / 255f; val g = (h.rgb shr 8 and 255) / 255f; val b = (h.rgb and 255) / 255f
+        PDPageContentStream(d, ap).use { cs ->
+            cs.setStrokingColor(r, g, b); cs.setNonStrokingColor(r, g, b)
+            val lw = (minOf(w, h0) * 0.12f).coerceIn(1.2f, 2.6f)
+            cs.setLineWidth(lw); cs.setLineCapStyle(1); cs.setLineJoinStyle(1)
+            when (h.style) {
+                MarkStyle.CHECK -> { cs.moveTo(w * 0.15f, h0 * 0.5f); cs.lineTo(w * 0.4f, h0 * 0.2f); cs.lineTo(w * 0.88f, h0 * 0.85f); cs.stroke() }
+                MarkStyle.CROSS -> { cs.moveTo(w * 0.18f, h0 * 0.18f); cs.lineTo(w * 0.82f, h0 * 0.82f); cs.moveTo(w * 0.18f, h0 * 0.82f); cs.lineTo(w * 0.82f, h0 * 0.18f); cs.stroke() }
+                MarkStyle.DOT -> { circle(cs, w / 2, h0 / 2, minOf(w, h0) * 0.28f); cs.fill() }
+                MarkStyle.BOX -> { cs.addRect(w * 0.12f, h0 * 0.12f, w * 0.76f, h0 * 0.76f); cs.stroke() }
+                MarkStyle.DATE -> {
+                    val size = h0 * 0.72f
+                    cs.beginText(); cs.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA, size)
+                    cs.newLineAtOffset(1f, h0 * 0.24f); cs.showText(winAnsi(h.text.orEmpty())); cs.endText()
+                }
+                else -> { // STAMP: a frame with the words, and smaller lines under them (the date)
+                    cs.setLineWidth(2f)
+                    cs.addRect(1.5f, 1.5f, w - 3f, h0 - 3f); cs.stroke()
+                    val lines = h.text.orEmpty().split('\n')
+                    val big = stampTitleSize(h0, lines.size)
+                    var y = h0 - 6f - big * 0.82f
+                    lines.forEachIndexed { k, line ->
+                        val size = if (k == 0) big else big * 0.55f
+                        val font = if (k == 0) com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD else com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA
+                        val tw = font.getStringWidth(winAnsi(line)) / 1000f * size
+                        cs.beginText(); cs.setFont(font, size); cs.newLineAtOffset((w - tw) / 2, y); cs.showText(winAnsi(line)); cs.endText()
+                        y -= (if (k == 0) size * 0.95f else size * 1.25f)
+                    }
+                }
+            }
+        }
+        return ap
+    }
+
+    /** Size of a stamp's main word for a stamp [h] points tall with [lines] lines. */
+    fun stampTitleSize(h: Float, lines: Int): Float = if (lines <= 1) h * 0.58f else h * 0.42f
+
+    /** Box size (points) of a stamp with [text] whose main word is [titlePt] points. */
+    fun stampSize(text: String, titlePt: Float = 16f): PdfRect {
+        val lines = text.split('\n')
+        val wTitle = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(winAnsi(lines.first())) / 1000f * titlePt
+        val wRest = lines.drop(1).maxOfOrNull { com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(winAnsi(it)) / 1000f * titlePt * 0.55f } ?: 0f
+        val h = if (lines.size <= 1) titlePt / 0.58f else titlePt / 0.42f
+        return PdfRect(0f, 0f, maxOf(wTitle, wRest) + 16f, h)
+    }
+
+    /** Width (points) of a date written at [sizePt]. */
+    fun dateWidth(text: String, sizePt: Float): Float = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(winAnsi(text)) / 1000f * sizePt + 2f
+
+    /** Only characters the standard PDF fonts can write (accents of Spanish and Italian are fine). */
+    private fun winAnsi(t: String) = t.map { c -> if (c.code < 256 || c == '€') c else '?' }.joinToString("")
+
+    private fun circle(cs: PDPageContentStream, cx: Float, cy: Float, r: Float) {
+        val k = 0.5523f * r
+        cs.moveTo(cx + r, cy)
+        cs.curveTo(cx + r, cy + k, cx + k, cy + r, cx, cy + r)
+        cs.curveTo(cx - k, cy + r, cx - r, cy + k, cx - r, cy)
+        cs.curveTo(cx - r, cy - k, cx - k, cy - r, cx, cy - r)
+        cs.curveTo(cx + k, cy - r, cx + r, cy - k, cx + r, cy)
+    }
+
+    /**
+     * A text watermark on every page (diagonal, light, written into the pages themselves so it
+     * cannot be removed as easily as an annotation).
+     */
+    fun watermark(input: InputStream, password: String?, text: String, rgb: Int, opacity: Float, out: OutputStream) {
+        load(input, password).use { d ->
+            val font = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD
+            val t = winAnsi(text)
+            for (page in d.pages) {
+                val box = page.cropBox
+                val diag = kotlin.math.hypot(box.width, box.height)
+                val size = (diag * 0.75f / (font.getStringWidth(t) / 1000f).coerceAtLeast(1f)).coerceIn(18f, 160f)
+                val tw = font.getStringWidth(t) / 1000f * size
+                val gs = com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState().apply { nonStrokingAlphaConstant = opacity.coerceIn(0.05f, 1f) }
+                PDPageContentStream(d, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                    cs.setGraphicsStateParameters(gs)
+                    cs.setNonStrokingColor((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f)
+                    val angle = kotlin.math.atan2(box.height, box.width)
+                    val cx = box.lowerLeftX + box.width / 2; val cy = box.lowerLeftY + box.height / 2
+                    val m = com.tom_roush.pdfbox.util.Matrix.getRotateInstance(angle.toDouble(), cx, cy)
+                    m.translate(-tw / 2, -size * 0.35f)
+                    cs.beginText(); cs.setFont(font, size); cs.setTextMatrix(m); cs.showText(t); cs.endText()
+                }
+            }
+            d.save(out)
+        }
+    }
 
     /** A real Ink annotation (a pen stroke other PDF readers show and can delete). */
     private fun inkAnnotation(d: PDDocument, points: List<PdfRect>, rgb: Int, note: String?): com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationMarkup {
@@ -442,6 +609,19 @@ object PdfTools {
             }
             is PDAnnotationText -> a.rectangle?.let { r ->
                 PdfMark(PdfMark.Kind.NOTE, listOf(PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)), rgb ?: 0xFFD54F, a.contents, index)
+            }
+            is com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquareCircle -> a.rectangle?.let { r ->
+                val cover = a.cosObject.getNameAsString(MATITA_MARK) == MarkStyle.COVER.name
+                val style = if (cover) MarkStyle.COVER else if (a.subtype == com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquareCircle.SUB_TYPE_CIRCLE) MarkStyle.CIRCLE else MarkStyle.SQUARE
+                PdfMark(PdfMark.Kind.HIGHLIGHT, listOf(PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)), rgb ?: 0xC62828, a.contents, index, style)
+            }
+            is com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLine -> a.line?.takeIf { it.size >= 4 }?.let { l ->
+                PdfMark(PdfMark.Kind.HIGHLIGHT, listOf(PdfRect(l[0], l[1], 0f, 0f), PdfRect(l[2], l[3], 0f, 0f)), rgb ?: 0xC62828, a.contents, index, MarkStyle.ARROW)
+            }
+            is com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationRubberStamp -> a.rectangle?.let { r ->
+                val style = a.cosObject.getNameAsString(MATITA_MARK)?.let { n -> MarkStyle.entries.firstOrNull { it.name == n } } ?: MarkStyle.STAMP
+                PdfMark(PdfMark.Kind.HIGHLIGHT, listOf(PdfRect(r.lowerLeftX, r.lowerLeftY, r.width, r.height)), rgb ?: 0xC62828,
+                    a.contents ?: a.cosObject.getNameAsString(com.tom_roush.pdfbox.cos.COSName.NAME), index, style)
             }
             // Pen strokes (Matita's and other apps'): one mark per stroke, same annotation index so erasing removes the whole drawing.
             else -> if (a.subtype == SUBTYPE_INK) inkStrokes(a).map { pts -> PdfMark(PdfMark.Kind.HIGHLIGHT, pts, rgb ?: 0x1565C0, a.contents, index, MarkStyle.INK) } else null

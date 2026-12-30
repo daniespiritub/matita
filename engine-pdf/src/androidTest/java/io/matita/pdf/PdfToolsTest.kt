@@ -127,6 +127,46 @@ class PdfToolsTest {
         PdfTools.load(s(erased)).use { assertEquals(0, it.getPage(0).annotations.size) }
     }
 
+    /** Shapes, corrector, form marks, stamps and dates: real annotations, read back with their kind, and erasable. */
+    @Test fun shapesMarksAndStamps() {
+        val pdf = textPdf("Hola")
+        val box = PdfRect(100f, 500f, 60f, 40f)
+        val items = listOf(
+            PdfHighlight(0, listOf(box), 0xC62828, MarkStyle.SQUARE),
+            PdfHighlight(0, listOf(box), 0xC62828, MarkStyle.CIRCLE),
+            PdfHighlight(0, listOf(PdfRect(50f, 50f, 0f, 0f), PdfRect(200f, 120f, 0f, 0f)), 0x1565C0, MarkStyle.ARROW),
+            PdfHighlight(0, listOf(box), 0xFFFFFF, MarkStyle.COVER),
+            PdfHighlight(0, listOf(PdfRect(300f, 300f, 14f, 14f)), 0x1565C0, MarkStyle.CHECK),
+            PdfHighlight(0, listOf(PdfRect(320f, 300f, 14f, 14f)), 0x1565C0, MarkStyle.CROSS),
+            PdfHighlight(0, listOf(PdfRect(340f, 300f, 14f, 14f)), 0x1565C0, MarkStyle.DOT),
+            PdfHighlight(0, listOf(PdfRect(360f, 300f, 14f, 14f)), 0x1565C0, MarkStyle.BOX),
+            PdfHighlight(0, listOf(PdfRect(100f, 200f, 130f, 50f)), 0xC62828, MarkStyle.STAMP, "APROBADO\n30/12/2026"),
+            PdfHighlight(0, listOf(PdfRect(100f, 150f, 70f, 14f)), 0x1A237E, MarkStyle.DATE, "30/12/2026"),
+        )
+        val out = PdfTools.toBytes { PdfTools.highlights(s(pdf), null, items, emptyList(), null, it) }
+        val marks = PdfTools.load(s(out)).use { d ->
+            assertTrue(d.getPage(0).annotations.all { it.appearance?.normalAppearance != null })
+            PdfTools.marks(d.getPage(0))
+        }
+        assertEquals(items.map { it.style }, marks.map { it.style })
+        assertEquals("APROBADO\n30/12/2026", marks.first { it.style == MarkStyle.STAMP }.text)
+        assertEquals(listOf(PdfRect(50f, 50f, 0f, 0f), PdfRect(200f, 120f, 0f, 0f)), marks.first { it.style == MarkStyle.ARROW }.rects)
+        // Everything can be erased again.
+        val erased = PdfTools.toBytes { PdfTools.highlights(s(out), null, emptyList(), marks.map { 0 to it.index }, null, it) }
+        PdfTools.load(s(erased)).use { assertEquals(0, it.getPage(0).annotations.size) }
+    }
+
+    /** The watermark is written into every page (its text can be found in the page). */
+    @Test fun watermarkOnEveryPage() {
+        val two = PdfTools.toBytes { PdfTools.textToPdf("unodos", it) }
+        val pages = PdfTools.pageCount(s(two))
+        val out = PdfTools.toBytes { PdfTools.watermark(s(two), null, "CONFIDENCIAL", 0xC62828, 0.2f, it) }
+        val texts = PdfTools.pageTexts(s(out), null)
+        assertEquals(pages, texts.size)
+        // Diagonal text comes out letter by letter: compare without spaces and line breaks.
+        assertTrue(texts.toString(), texts.all { t -> t.filter { !it.isWhitespace() }.contains("CONFIDENCIAL") })
+    }
+
     @Test fun imagesSignatureAnnotations() {
         val bmp = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val png = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()

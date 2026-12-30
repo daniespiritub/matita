@@ -5,7 +5,7 @@ package io.matita.app.ui.nav
 import io.matita.app.data.DocRef
 import io.matita.engine.format.DocFamily
 
-enum class PdfToolKind { MERGE, ORGANIZE, PROTECT, UNLOCK, COMPRESS, IMAGES_TO_PDF, PDF_TO_IMAGES, EXTRACT_TEXT, EXTRACT_IMAGES, TO_PDF }
+enum class PdfToolKind { MERGE, ORGANIZE, PROTECT, UNLOCK, COMPRESS, WATERMARK, IMAGES_TO_PDF, PDF_TO_IMAGES, EXTRACT_TEXT, EXTRACT_IMAGES, TO_PDF }
 
 enum class GuideKind { SIGN_AND_SEND, SCAN_AND_SEND, MERGE_PDFS, PHOTOS_TO_PDF, PRINT, SEND_FILE }
 

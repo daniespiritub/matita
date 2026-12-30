@@ -56,7 +56,7 @@ Matita: resaltar, subrayar, tachar, lápiz, comentarios, texto, firma guardada, 
 1. **Vista móvil para leer** documentos y PDF (texto recolocado al ancho, justificado, con guiones) y abrir los documentos en modo lectura con un botón «Editar» claro.
 2. **Aspecto fiel al abrir**: colores de los estilos del tema (Título 1 azul), espacio entre párrafos y vista de página.
 3. **Rendimiento del editor** con documentos largos: de 15 ms a menos de 8 ms.
-4. **PDF**: sellos, marcas de formulario (✓ ✗ • ☐), fecha de firma, corrector, formas, recortar página, marca de agua, botones de volumen para pasar página.
+4. ✅ **PDF** (hecho el 30-12-2026): rectángulo, círculo y flecha; tapar (corrector); marcas ✓ ✗ • ☐; fecha; 9 sellos con la fecha del día (Aprobado, Pagado, Recibido, Revisado, Final, Borrador, Confidencial, Rechazado, Urgente) — todo como anotaciones reales que otros lectores muestran y que se borran con la goma —, marca de agua gratis y pasar página con el volumen. Pendiente: recortar página.
 5. **Hojas**: gráficos dentro del archivo, formato condicional, validación de datos, quitar duplicados, proteger hoja.
 6. **Presentaciones**: transiciones, tablas y gráficos, tirador de giro, lectura en lista vertical.
 7. **Textos**: control de cambios y comentarios, columnas, copiar formato, índice/navegación.

@@ -98,6 +98,14 @@ class PdfDoc private constructor(
                 c.drawPath(path, pen)
                 continue
             }
+            if (m.style.isShape || m.style.isPlaced) {
+                // Shapes, corrector, form marks and stamps: drawn exactly as the viewer shows them.
+                androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
+                    androidx.compose.ui.graphics.Canvas(c), androidx.compose.ui.geometry.Size(out.width.toFloat(), out.height.toFloat())) {
+                    drawShapeMark(this, this@PdfDoc, i, m.rects, androidx.compose.ui.graphics.Color(0xFF000000.toInt() or m.rgb), m.style, m.text)
+                }
+                continue
+            }
             for (r in m.rects) {
                 val f = displayBox(i, r)
                 val rect = android.graphics.RectF(f.left * out.width, f.top * out.height, f.right * out.width, f.bottom * out.height)
@@ -105,7 +113,7 @@ class PdfDoc private constructor(
                     io.matita.pdf.MarkStyle.HIGHLIGHT -> c.drawRect(rect, p)
                     io.matita.pdf.MarkStyle.UNDERLINE -> c.drawRect(rect.left, rect.bottom - rect.height() * 0.1f, rect.right, rect.bottom, p)
                     io.matita.pdf.MarkStyle.STRIKE -> c.drawRect(rect.left, rect.centerY() - rect.height() * 0.05f, rect.right, rect.centerY() + rect.height() * 0.05f, p)
-                    io.matita.pdf.MarkStyle.INK -> {}
+                    else -> {}
                 }
             }
         }
