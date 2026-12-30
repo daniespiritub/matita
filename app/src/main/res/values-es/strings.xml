@@ -1158,4 +1158,11 @@
     <string name="font_serif">Con serifa</string>
     <string name="font_mono">Monoespaciada</string>
     <string name="pt_size">%1$s pt</string>
+    <string name="tool_pdf_to_word">PDF a Word</string>
+    <string name="tool_pdf_to_word_simple">Convertir un PDF en un documento para escribir</string>
+    <string name="hint_pdf_to_word">Recupera párrafos, títulos, listas y negritas; también lee las páginas escaneadas.</string>
+    <string name="pdf_to_word_hint">Se crea un documento de Word a partir del PDF: las líneas vuelven a ser párrafos, el texto grande pasa a títulos, viñetas y números a listas, y se conservan negritas, cursivas y colores. Las páginas que son solo una imagen se leen con el reconocimiento de texto, en el móvil. El PDF no se modifica.</string>
+    <string name="pdf_to_word_now">Convertir a Word</string>
+    <string name="pdf_to_word_done">%1$d páginas convertidas.</string>
+    <string name="pdf_to_word_done_ocr">%1$d páginas convertidas; %2$d de ellas leídas de una imagen.</string>
 </resources>

@@ -1159,4 +1159,11 @@
     <string name="font_serif">Serif</string>
     <string name="font_mono">Monospaced</string>
     <string name="pt_size">%1$s pt</string>
+    <string name="tool_pdf_to_word">PDF to Word</string>
+    <string name="tool_pdf_to_word_simple">Turn a PDF into a document you can write in</string>
+    <string name="hint_pdf_to_word">Paragraphs, headings, lists and bold come back; scanned pages are read too.</string>
+    <string name="pdf_to_word_hint">A new Word document is made from the PDF: lines become paragraphs again, large text becomes headings, bullets and numbers become lists, and bold, italics and colours stay. Pages that are only a picture are read with text recognition, on the phone. The PDF is not changed.</string>
+    <string name="pdf_to_word_now">Convert to Word</string>
+    <string name="pdf_to_word_done">%1$d pages converted.</string>
+    <string name="pdf_to_word_done_ocr">%1$d pages converted; %2$d of them read from a picture.</string>
 </resources>

@@ -1158,4 +1158,11 @@
     <string name="font_serif">Con grazie</string>
     <string name="font_mono">Monospaziato</string>
     <string name="pt_size">%1$s pt</string>
+    <string name="tool_pdf_to_word">Da PDF a Word</string>
+    <string name="tool_pdf_to_word_simple">Trasforma un PDF in un documento da scrivere</string>
+    <string name="hint_pdf_to_word">Recupera paragrafi, titoli, elenchi e grassetti; legge anche le pagine scansionate.</string>
+    <string name="pdf_to_word_hint">Dal PDF si crea un documento Word: le righe tornano paragrafi, il testo grande diventa titolo, punti e numeri diventano elenchi, e restano grassetti, corsivi e colori. Le pagine che sono solo un’immagine vengono lette con il riconoscimento del testo, sul telefono. Il PDF non viene modificato.</string>
+    <string name="pdf_to_word_now">Converti in Word</string>
+    <string name="pdf_to_word_done">%1$d pagine convertite.</string>
+    <string name="pdf_to_word_done_ocr">%1$d pagine convertite; %2$d lette da un’immagine.</string>
 </resources>

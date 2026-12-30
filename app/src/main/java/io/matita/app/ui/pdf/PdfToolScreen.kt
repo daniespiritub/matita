@@ -187,6 +187,7 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
         PdfToolKind.UNLOCK -> R.string.tool_unlock; PdfToolKind.COMPRESS -> R.string.tool_compress; PdfToolKind.WATERMARK -> R.string.tool_watermark; PdfToolKind.IMAGES_TO_PDF -> R.string.tool_images_to_pdf
         PdfToolKind.PDF_TO_IMAGES -> R.string.tool_pdf_to_images; PdfToolKind.EXTRACT_TEXT -> R.string.tool_extract_text
         PdfToolKind.EXTRACT_IMAGES -> R.string.tool_extract_images; PdfToolKind.TO_PDF -> R.string.tool_to_pdf
+        PdfToolKind.PDF_TO_WORD -> R.string.tool_pdf_to_word
     })
 
     Scaffold(topBar = { MatitaTopBar(title, onBack = { vm.back() }) }) { pad ->
@@ -205,6 +206,7 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                     PdfToolKind.COMPRESS -> io.matita.app.ui.home.Tool.COMPRESS_PDF; PdfToolKind.WATERMARK -> io.matita.app.ui.home.Tool.WATERMARK_PDF; PdfToolKind.IMAGES_TO_PDF -> io.matita.app.ui.home.Tool.IMAGES_TO_PDF
                     PdfToolKind.PDF_TO_IMAGES -> io.matita.app.ui.home.Tool.PDF_TO_IMAGES; PdfToolKind.EXTRACT_TEXT -> io.matita.app.ui.home.Tool.EXTRACT_TEXT
                     PdfToolKind.EXTRACT_IMAGES -> io.matita.app.ui.home.Tool.EXTRACT_IMAGES; PdfToolKind.TO_PDF -> io.matita.app.ui.home.Tool.TO_PDF
+                    PdfToolKind.PDF_TO_WORD -> io.matita.app.ui.home.Tool.PDF_TO_WORD
                 }
                 io.matita.app.ui.common.ToolStart(tool.icon, title, stringResource(tool.hint), stringResource(R.string.choose_files), onAction = pick)
                 return@Column
@@ -391,6 +393,28 @@ fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
                     }) { Text(stringResource(R.string.start)) }
                 }
                 PdfToolKind.EXTRACT_TEXT -> ExtractText(vm, inputs.first(), password, onNeedPassword = { retry -> askPassword = retry }, pick)
+                PdfToolKind.PDF_TO_WORD -> {
+                    SourceLine(inputs.first(), pick)
+                    Text(stringResource(R.string.pdf_to_word_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    Button(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 8.dp), onClick = {
+                        run {
+                            val src = inputs.first()
+                            // A real file to read pages from (a private copy when the PDF comes from elsewhere).
+                            val copy = vm.io.fileOf(src) == null
+                            val pdf = vm.io.fileOf(src) ?: vm.io.tempFile("pdf").also { t -> vm.io.open(src).use { i -> t.outputStream().use { i.copyTo(it) } } }
+                            var engine: io.matita.ocr.OcrEngine? = null
+                            try {
+                                var result: PdfToWord.Result? = null
+                                val entry = vm.library.createFile("", src.name.substringBeforeLast('.') + ".docx") { out ->
+                                    result = PdfToWord.convert(pdf, password, out, ocr = { b -> (engine ?: io.matita.ocr.OcrEngine.open(ctx).also { engine = it }).recognize(b) },
+                                        onPage = { p, n -> progress = ctx.getString(R.string.page_x_of_y, p + 1, n) })
+                                }
+                                result?.let { r -> info = if (r.readByOcr > 0) ctx.getString(R.string.pdf_to_word_done_ocr, r.pages, r.readByOcr) else ctx.getString(R.string.pdf_to_word_done, r.pages) }
+                                listOf(DocRef(entry.uri, entry.name))
+                            } finally { engine?.close(); if (copy) pdf.delete() }
+                        }
+                    }) { Text(stringResource(R.string.pdf_to_word_now)) }
+                }
                 PdfToolKind.TO_PDF -> {
                     SourceLine(inputs.first(), pick)
                     val f = inputs.first().format

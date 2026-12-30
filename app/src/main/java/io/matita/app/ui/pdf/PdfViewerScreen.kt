@@ -429,6 +429,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                                 }
                             }
                             item(R.string.tool_organize) { vm.go(Screen.PdfTool(PdfToolKind.ORGANIZE, listOf(ref), password)) }
+                            item(R.string.tool_pdf_to_word) { vm.go(Screen.PdfTool(PdfToolKind.PDF_TO_WORD, listOf(ref), password)) }
                             item(R.string.tool_extract_text) { vm.go(Screen.PdfTool(PdfToolKind.EXTRACT_TEXT, listOf(ref), password)) }
                             item(R.string.tool_protect) { vm.go(Screen.PdfTool(PdfToolKind.PROTECT, listOf(ref), password)) }
                             item(R.string.tool_compress) { vm.go(Screen.PdfTool(PdfToolKind.COMPRESS, listOf(ref), password)) }

@@ -32,6 +32,17 @@ data class PdfTextLine(
     val sizePt: Float, val rgb: Int, val bold: Boolean, val italic: Boolean, val serif: Boolean, val mono: Boolean,
 )
 
+/** A stretch of a line written the same way. */
+data class PdfRun(val text: String, val sizePt: Float, val bold: Boolean, val italic: Boolean, val rgb: Int)
+
+/** One line as laid out: where it starts and ends, its baseline (from the top of the page) and its runs. */
+data class PdfLayoutLine(val x0: Float, val x1: Float, val top: Float, val sizePt: Float, val runs: List<PdfRun>) {
+    val text: String get() = runs.joinToString("") { it.text }
+}
+
+/** A page's lines in reading order, with the page's size (points). */
+data class PdfLayoutPage(val width: Float, val height: Float, val lines: List<PdfLayoutLine>)
+
 /** What a replacement did: [removed] is false when the old text could only be covered, not taken out of the file. */
 data class PdfReplaceResult(val removed: Boolean)
 
@@ -137,6 +148,37 @@ object PdfTextEdit {
             serif = listOf("times", "serif", "georgia", "garamond", "cambria", "book", "minion", "roman").any { it in name } && "sans" !in name,
             mono = listOf("courier", "mono", "consol").any { it in name },
         )
+    }
+
+    /** Every line of a page with how each part is written (for turning a PDF into a document). */
+    fun layout(input: InputStream, password: String?, page: Int): PdfLayoutPage = PdfTools.load(input, password).use { d ->
+        val r = read(d, page)
+        val pg = d.getPage(page)
+        val crop = pg.cropBox
+        val lines = r.lines.mapNotNull { l ->
+            val gs = l.glyphs.filter { upright(it) }.ifEmpty { return@mapNotNull null }
+            val runs = ArrayList<PdfRun>()
+            var lastEnd = Float.NaN
+            for (g in gs) {
+                val tp = g.tp
+                val name = (tp.font?.name ?: "").lowercase()
+                val bold = listOf("bold", "black", "heavy", "semibold", "demi").any { it in name } || tp.font?.fontDescriptor?.isForceBold == true
+                val italic = listOf("italic", "oblique").any { it in name } || tp.font?.fontDescriptor?.isItalic == true
+                val x = tp.textMatrix.translateX
+                val gap = !lastEnd.isNaN() && x - lastEnd > tp.fontSizeInPt * 0.25f
+                val t = (if (gap) " " else "") + (tp.unicode ?: "")
+                lastEnd = x + tp.widthDirAdj
+                val prev = runs.lastOrNull()
+                val size = tp.fontSizeInPt
+                if (prev != null && prev.bold == bold && prev.italic == italic && prev.rgb == (g.rgb and 0xFFFFFF) && kotlin.math.abs(prev.sizePt - size) < 0.6f)
+                    runs[runs.lastIndex] = prev.copy(text = prev.text + t)
+                else runs += PdfRun(t, size, bold, italic, g.rgb and 0xFFFFFF)
+            }
+            val size = gs.map { it.tp.fontSizeInPt }.sortedBy { it }.let { it[it.size / 2] }
+            PdfLayoutLine(gs.minOf { it.tp.textMatrix.translateX }, gs.maxOf { it.tp.textMatrix.translateX + it.tp.widthDirAdj },
+                crop.height - gs.first().tp.textMatrix.translateY, size, runs)
+        }.sortedWith(compareBy({ kotlin.math.round(it.top / 2f) }, { it.x0 }))
+        PdfLayoutPage(crop.width, crop.height, lines)
     }
 
     /** The page's lines of horizontal text that can be edited, top to bottom. */
