@@ -104,19 +104,21 @@ object PdfExport {
     }
 
     fun write(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream, density: Float = 2.75f, page: Page? = null) {
-        val savedMargin = ParaSpan.BULLET_MARGIN
-        ParaSpan.BULLET_MARGIN = 16
-        try { writePages(areas, header, footer, pageNumbers, out, density, page ?: A4) } finally { ParaSpan.BULLET_MARGIN = savedMargin }
+        val savedMargin = ParaSpan.BULLET_MARGIN; val savedPx = ParaSpan.PX_PER_PT
+        // Paragraph spacing is laid out here, paragraph by paragraph, not by the spans.
+        ParaSpan.BULLET_MARGIN = 16; ParaSpan.PX_PER_PT = 0f
+        try { writePages(areas, header, footer, pageNumbers, out, density, page ?: A4) } finally { ParaSpan.BULLET_MARGIN = savedMargin; ParaSpan.PX_PER_PT = savedPx }
     }
 
     /** Space after a paragraph, in points: headings and text breathe, list items stay together. */
     private fun spaceAfter(p: ParaSpan?): Float = when {
+        p?.spaceAfter != null -> p.spaceAfter.coerceAtMost(36f)
         p == null -> 6f
         p.heading > 0 -> 6f
         p.list -> 2f
         else -> 6f
     }
-    private fun spaceBefore(p: ParaSpan?): Float = if (p != null && p.heading > 0) 10f else 0f
+    private fun spaceBefore(p: ParaSpan?): Float = p?.spaceBefore?.coerceAtMost(36f) ?: if (p != null && p.heading > 0) 10f else 0f
 
     private fun writePages(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream, density: Float, pg: Page) {
         val doc = PdfDocument()

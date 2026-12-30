@@ -76,6 +76,46 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         return Triple(size, bold ?: false, italic ?: false)
     }
 
+    /** Text colour a paragraph style gives (following "based on"); null for automatic. */
+    private fun styleColor(id: String?): Int? {
+        var cur = id?.let { styleById[it] }; var depth = 0
+        while (cur != null && depth++ < 12) {
+            val r = cur.rPr
+            if (r != null && r.sizeOfColorArray() > 0) {
+                // The colour comes as raw bytes (hexBinary) or as text, depending on the schema classes.
+                val v = runCatching { r.getColorArray(0).`val`.let { c -> if (c is ByteArray) c.joinToString("") { "%02X".format(it) } else c?.toString() } }.getOrNull()
+                return v?.takeIf { it.length == 6 && it != "auto" }?.toIntOrNull(16)
+            }
+            cur = cur.basedOn?.`val`?.let { styleById[it] }
+        }
+        return null
+    }
+
+    /** Space before and after (points) set on a paragraph's own properties. */
+    private fun spacingOf(sp: org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSpacing?): Pair<Float?, Float?> {
+        if (sp == null) return null to null
+        fun pt(v: Any?) = v?.toString()?.toFloatOrNull()?.div(20f)
+        return (if (sp.isSetBefore) pt(sp.before) else null) to (if (sp.isSetAfter) pt(sp.after) else null)
+    }
+
+    /** Spacing of the document's default paragraph (docDefaults). */
+    private val defaultSpacing: Pair<Float?, Float?> by lazy {
+        runCatching { spacingOf(doc.styles?.packagePart?.inputStream?.use { StylesDocument.Factory.parse(it) }?.styles?.docDefaults?.pPrDefault?.pPr?.spacing) }.getOrNull() ?: (null to null)
+    }
+
+    /** Space before/after a paragraph of style [id] gets from the style chain, then from the document defaults. */
+    private fun styleSpacing(id: String?): Pair<Float?, Float?> {
+        var before: Float? = null; var after: Float? = null
+        var cur = id?.let { styleById[it] }; var depth = 0
+        while (cur != null && depth++ < 12 && (before == null || after == null)) {
+            val (b, a) = spacingOf(cur.pPr?.spacing)
+            if (before == null) before = b
+            if (after == null) after = a
+            cur = cur.basedOn?.`val`?.let { styleById[it] }
+        }
+        return (before ?: defaultSpacing.first) to (after ?: defaultSpacing.second)
+    }
+
     /** Numbering a paragraph style carries (numId, level), following "based on". */
     private fun styleNumbering(id: String?): Pair<BigInteger, Int>? {
         var cur = id?.let { styleById[it] }; var depth = 0
@@ -198,7 +238,8 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             paragraphStyles = availableStyles(),
             pictures = pictures,
             styleInfo = styleList.filter { it.type == STStyleType.PARAGRAPH && it.name != null && (it.isSetQFormat || headingLevel(it.styleId) > 0) && !it.isSetHidden && !it.isSetSemiHidden }
-                .map { st -> val (size, b, i) = styleRun(st.styleId); StyleInfo(st.styleId, st.name.`val`, headingLevel(st.styleId), size ?: defaultSizePt, b, i) },
+                .map { st -> val (size, b, i) = styleRun(st.styleId); val (sb, sa) = styleSpacing(st.styleId)
+                    StyleInfo(st.styleId, st.name.`val`, headingLevel(st.styleId), size ?: defaultSizePt, b, i, styleColor(st.styleId), sb, sa) },
             margins = runCatching { doc.document.body.sectPr?.pgMar?.let { m -> intArrayOf(twips(m.top), twips(m.right), twips(m.bottom), twips(m.left)) } }.getOrNull(),
             pageSize = runCatching { doc.document.body.sectPr?.pgSz?.takeIf { it.isSetW && it.isSetH }?.let { s -> intArrayOf(twips(s.w), twips(s.h)) } }.getOrNull(),
         )
@@ -300,7 +341,13 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                 indentTwips = if (m.isList) null else ind,
                 lineSpacing = spacing,
                 styleSizePt = styleRun(p.style).first ?: defaultSizePt,
-            )
+                styleColor = styleColor(p.style),
+            ).let { mm ->
+                // Own spacing first, then the style's, then the document's.
+                val own = spacingOf(if (p.ctp.isSetPPr) p.ctp.pPr.spacing else null)
+                val st = styleSpacing(p.style ?: styleById.values.firstOrNull { it.type == org.openxmlformats.schemas.wordprocessingml.x2006.main.STStyleType.PARAGRAPH && it.isSetDefault && it.default.toString().let { d -> d == "1" || d == "true" || d == "on" } }?.styleId)
+                mm.copy(spaceBeforePt = (own.first ?: st.first)?.coerceIn(0f, 72f), spaceAfterPt = (own.second ?: st.second)?.coerceIn(0f, 72f))
+            }
         }
     }
 

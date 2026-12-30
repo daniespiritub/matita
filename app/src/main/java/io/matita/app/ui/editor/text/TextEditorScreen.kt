@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatAlignJustify
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatClear
+import androidx.compose.material.icons.outlined.FormatPaint
 import androidx.compose.material.icons.outlined.FormatColorFill
 import androidx.compose.material.icons.outlined.FormatColorText
 import androidx.compose.material.icons.outlined.FormatItalic
@@ -89,6 +90,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.TableChart
@@ -325,6 +329,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var findOpen by remember { mutableStateOf(false) }
     var showCounts by remember { mutableStateOf(false) }
     var showZoom by remember { mutableStateOf(false) }
+    /** «Page view»: the pages as they will print or save as PDF. */
+    var preview by remember { mutableStateOf<java.io.File?>(null) }
     var colorFor by remember { mutableStateOf<String?>(null) }
     val tts = rememberTts()
     val dictate = rememberDictation { text -> controller?.dictate(text) }
@@ -395,6 +401,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 }
                                 if (dictate != null) item(R.string.dictate) { dictate() }
                                 item(R.string.view_zoom) { showZoom = true }
+                                if (!isTxt) item(R.string.page_view) { exportPdf { f -> preview = f } }
                                 if (!isTxt) item(if (controller.pageNumbers) R.string.page_numbers_off else R.string.page_numbers_on) { controller.pageNumbers = !controller.pageNumbers }
                                 if (!isTxt) item(R.string.margins) { askMargins = true }
                                 HorizontalDivider()
@@ -548,6 +555,9 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             text = { Text(stringResource(R.string.counts_body, c.words, c.chars, c.charsNoSpaces, c.paragraphs), style = MaterialTheme.typography.bodyLarge) },
             confirmButton = { TextButton(onClick = { showCounts = false }) { Text(stringResource(R.string.close)) } })
     }
+    preview?.let { f ->
+        PagePreview(vm, f, onPrint = { Printing.printFile(ctx, f, initialRef.name) }, onClose = { preview = null })
+    }
     if (showZoom) AlertDialog(onDismissRequest = { showZoom = false }, title = { Text(stringResource(R.string.view_zoom)) },
         text = { Column { Text("${(zoom * 100).toInt()} %"); Slider(zoom, { zoom = it; controller?.setZoom(it) }, valueRange = 0.6f..2.5f) } },
         confirmButton = { TextButton(onClick = { showZoom = false }) { Text(stringResource(R.string.close)) } },
@@ -657,6 +667,10 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
             }
             Tog(Icons.Outlined.Link, R.string.link, st.link != null, simple) { onLink() }
             if (!simple) Btn(Icons.Outlined.InsertPageBreak, R.string.page_break, false) { c.insertPageBreak() }
+            val painting by c.copiedFormat.collectAsState()
+            // First tap copies the look of the text at the cursor; select other text and tap again to apply it.
+            val ctx0 = androidx.compose.ui.platform.LocalContext.current
+            Tog(Icons.Outlined.FormatPaint, R.string.format_painter, painting != null, simple) { if (c.formatPainter()) android.widget.Toast.makeText(ctx0, ctx0.getString(R.string.format_copied), android.widget.Toast.LENGTH_LONG).show() }
             Btn(Icons.Outlined.FormatClear, R.string.clear_format, simple) { c.clearFormatting() }
           } else if (c.inTable) {
             // In a table cell: rows and columns where the cursor is.
@@ -940,4 +954,39 @@ private fun preparePicture(ctx: android.content.Context, vm: io.matita.app.AppVi
     if (h > 650.0) { w *= 650.0 / h; h = 650.0 }
     bmp.recycle()
     return PreparedPicture(out.toByteArray(), png, w, h)
+}
+
+/** The document's pages exactly as they print or save as PDF (made with the same layout), to check before sending. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PagePreview(vm: AppViewModel, file: java.io.File, onPrint: () -> Unit, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        var doc by remember { mutableStateOf<io.matita.app.ui.pdf.PdfDoc?>(null) }
+        LaunchedEffect(file) { doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { io.matita.app.ui.pdf.PdfDoc.open(vm.io, DocRef(android.net.Uri.fromFile(file).toString(), file.name, "application/pdf"), null) }.getOrNull() } }
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { doc?.close() } }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.fillMaxSize()) {
+                androidx.compose.material3.TopAppBar(
+                    title = { Text(doc?.let { androidx.compose.ui.res.pluralStringResource(R.plurals.pages_count, it.pageCount, it.pageCount) } ?: stringResource(R.string.page_view)) },
+                    navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
+                    actions = { TextButton(onClick = onPrint) { Text(stringResource(R.string.print)) } },
+                )
+                val d = doc
+                if (d == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+                else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val w = constraints.maxWidth
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        items(d.pageCount) { i ->
+                            var bmp by remember(i) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                            LaunchedEffect(i, w) { bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { d.render(i, w) }.getOrNull() } }
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f / d.ratio(i)).background(Color.White).border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                                bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.fillMaxSize()) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -940,4 +940,11 @@
     <string name="watermark_now">Poner la marca de agua</string>
     <string name="suffix_watermark">marca de agua</string>
     <string name="volume_pages">Pasar página con los botones de volumen</string>
+    <string name="format_painter">Copiar formato</string>
+    <string name="format_copied">Formato copiado: selecciona otro texto y vuelve a tocar «Copiar formato».</string>
+    <string name="page_view">Vista de página</string>
+    <plurals name="pages_count">
+        <item quantity="one">%1$d página</item>
+        <item quantity="other">%1$d páginas</item>
+    </plurals>
 </resources>

@@ -263,4 +263,29 @@ class TextEditorTest {
         assertEquals(io.matita.engine.word.Align.JUSTIFY, align())
         assertFalse(c.dirty.value)
     }
+    /** The style's colour and spacing are shown, kept, and never turned into a colour of the text itself. */
+    @Test fun styleColourIsShownNotWritten() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val p = WordParagraph(0, listOf(TextRun("Informe", RunStyle())), styleId = "Heading1", headingLevel = 1, styleColor = 0x365F91, spaceBeforePt = 24f, spaceAfterPt = 0f)
+        var c: TextEditorController? = null
+        main { c = TextEditorController(ctx, WordContent(listOf(WordBlock.Text(listOf(p))), "", "", false, emptyList()), false, 1f, TextEditorController.Labels("h", "f", "o", "b")) }
+        val back = (c!!.content().blocks.first() as WordBlock.Text).paragraphs.first()
+        assertEquals(null, back.runs.first().style.color)
+        assertEquals(0x365F91, back.styleColor)
+        assertEquals(24f, back.spaceBeforePt)
+    }
+
+    /** «Copy format»: the look of the text at the cursor goes to the next selection, as in Word. */
+    @Test fun copyFormatPaintsTheNextSelection() {
+        val c = controller(TextRun("rojo", RunStyle(color = 0xC00000, bold = true)), TextRun(" normal", RunStyle()))
+        main {
+            val et = c.focused!!
+            et.setSelection(1)
+            assertTrue(c.formatPainter())
+            et.setSelection(5, 11)
+            assertFalse(c.formatPainter())
+        }
+        assertEquals(listOf(TextRun("rojo", RunStyle(color = 0xC00000, bold = true)), TextRun(" ", RunStyle()), TextRun("normal", RunStyle(color = 0xC00000, bold = true))), runsOf(c))
+        assertEquals(null, c.copiedFormat.value)
+    }
 }

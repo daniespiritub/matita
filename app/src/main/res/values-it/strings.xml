@@ -940,4 +940,11 @@
     <string name="watermark_now">Aggiungi la filigrana</string>
     <string name="suffix_watermark">filigrana</string>
     <string name="volume_pages">Gira pagina con i tasti del volume</string>
+    <string name="format_painter">Copia formato</string>
+    <string name="format_copied">Formato copiato: seleziona altro testo e tocca di nuovo «Copia formato».</string>
+    <string name="page_view">Vista pagina</string>
+    <plurals name="pages_count">
+        <item quantity="one">%1$d pagina</item>
+        <item quantity="other">%1$d pagine</item>
+    </plurals>
 </resources>

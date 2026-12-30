@@ -340,6 +340,7 @@ class TextEditorController(
 
     init {
         ParaSpan.BULLET_MARGIN = (22 * dp).toInt()
+        ParaSpan.PX_PER_PT = pxPerPt()
         PageBreakSpan.LABEL = labels.pageBreak
         root.addView(paper, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         if (!plainOnly) header = smallField(original.header, labels.header).also { paper.addView(it) }
@@ -815,6 +816,7 @@ class TextEditorController(
     private fun applyZoom(z: Float) {
         baseSp = 17f * z
         textBlocks.forEach { it.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp) }
+        ParaSpan.PX_PER_PT = pxPerPt()
         tableCells.flatten().flatten().forEach { it.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.9f) }
         header?.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.8f)
         footer?.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.8f)
@@ -977,6 +979,22 @@ class TextEditorController(
     fun setHighlight(rgb: Int?) = charCommand { it.copy(highlight = rgb) }
     fun clearFormatting() = charCommand { RunStyle(font = it.font) }
 
+    /** Format being copied with «Copy format» (null = not copying). */
+    val copiedFormat = MutableStateFlow<RunStyle?>(null)
+
+    /**
+     * «Copy format», as in Word: first tap copies the look of the text at the cursor; select other
+     * text and tap again to give it that look. Tapped again with nothing selected, it stops.
+     */
+    fun formatPainter(): Boolean {
+        val held = copiedFormat.value
+        if (held == null) { copiedFormat.value = currentStyle().copy(link = null); return true }
+        val (_, s, e) = target() ?: run { copiedFormat.value = null; return false }
+        if (s != e) charCommand { held.copy(link = it.link) }
+        copiedFormat.value = null
+        return false
+    }
+
     private fun paraCommand(f: (ParaSpan) -> ParaSpan) {
         val (et, s, e) = target() ?: return
         val h = histories[et]
@@ -1035,9 +1053,15 @@ class TextEditorController(
 
     /** A paragraph style of the document (headings, quote, list styles…). */
     fun setStyle(st: io.matita.engine.word.StyleInfo?) = paraCommand {
-        if (st == null) it.with(styleId = null, heading = 0, styleSizePt = original.styleInfo.firstOrNull { s -> s.name.equals("Normal", true) }?.sizePt)
-        else it.with(styleId = st.id, heading = st.headingLevel, styleSizePt = st.sizePt)
+        val normal = original.styleInfo.firstOrNull { s -> s.name.equals("Normal", true) }
+        val s0 = st ?: normal
+        // The new style's look (size, colour, spacing) shows at once, as in Word.
+        if (st == null) it.with(styleId = null, heading = 0, styleSizePt = normal?.sizePt, styleColor = normal?.color, spaceBefore = normal?.spaceBeforePt, spaceAfter = normal?.spaceAfterPt)
+        else it.with(styleId = st.id, heading = st.headingLevel, styleSizePt = st.sizePt, styleColor = s0?.color, spaceBefore = s0?.spaceBeforePt, spaceAfter = s0?.spaceAfterPt)
     }
+
+    /** Pixels per document point at the current zoom: the text size shows [BASE_PT] points. */
+    private fun pxPerPt(): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, baseSp, context.resources.displayMetrics) / BASE_PT
 
     fun setFont(name: String?) = charCommand { it.copy(font = name) }
 

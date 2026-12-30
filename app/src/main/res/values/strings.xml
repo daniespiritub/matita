@@ -941,4 +941,11 @@
     <string name="watermark_now">Add the watermark</string>
     <string name="suffix_watermark">watermark</string>
     <string name="volume_pages">Turn pages with the volume keys</string>
+    <string name="format_painter">Copy format</string>
+    <string name="format_copied">Format copied: select other text and tap «Copy format» again.</string>
+    <string name="page_view">Page view</string>
+    <plurals name="pages_count">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
 </resources>

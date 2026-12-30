@@ -31,7 +31,9 @@ enum class Align { START, CENTER, END, JUSTIFY }
 enum class ListKind { BULLET, DECIMAL, LOWER_LETTER, UPPER_LETTER, LOWER_ROMAN, UPPER_ROMAN }
 
 /** A paragraph style of the document, as the style menu shows it. */
-data class StyleInfo(val id: String, val name: String, val headingLevel: Int, val sizePt: Float?, val bold: Boolean, val italic: Boolean)
+data class StyleInfo(val id: String, val name: String, val headingLevel: Int, val sizePt: Float?, val bold: Boolean, val italic: Boolean,
+    /** Text colour the style gives (0xRRGGBB), space before and after its paragraphs (points). */
+    val color: Int? = null, val spaceBeforePt: Float? = null, val spaceAfterPt: Float? = null)
 
 /**
  * One paragraph as the editor sees it.
@@ -63,6 +65,8 @@ data class WordParagraph(
     val lineSpacing: Float? = null,
     /** Font size the paragraph's style gives its text (shown when a run has no size of its own). */
     val styleSizePt: Float? = null,
+    /** Shown, not written back: the colour the paragraph style gives its text (0xRRGGBB), and the space before/after the paragraph (points). */
+    val styleColor: Int? = null, val spaceBeforePt: Float? = null, val spaceAfterPt: Float? = null,
     /** True when the paragraph holds content the text editor cannot show (images, fields, links). */
     val hasObjects: Boolean = false,
     /**

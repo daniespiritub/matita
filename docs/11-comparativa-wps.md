@@ -16,7 +16,7 @@ Revisión práctica del 30-12-2026 en el Galaxy S21 (Android 15). WPS Office 4,6
 |---|---|---|
 | Aspecto al abrir | Página como en Word (colores de estilo, márgenes, saltos de página reales) | Texto continuo sobre papel; el título del estilo sale negro, no en el azul del tema |
 | Vista móvil (texto al ancho, justificado y con guiones) | Sí («Ajustar a la pantalla») | **No** |
-| Formato | Negrita… superíndice, estilos, fuente, tamaño, colores, copiar formato | Igual salvo copiar formato |
+| Formato | Negrita… superíndice, estilos, fuente, tamaño, colores, copiar formato | Igual (copiar formato añadido después de la comparativa) |
 | Listas | Viñetas, numeración, niveles, renumerar/continuar | Viñetas, numeración, niveles |
 | Columnas | Una, dos, tres, izquierda, derecha | No |
 | Insertar | Imagen, tabla, página en blanco, comentario, formas, cuadro de texto, firma, fecha y hora, hipervínculo, marcador, letra capital, adjunto, escanear texto (OCR) | Imagen, tabla, enlace, salto de página |
@@ -54,12 +54,12 @@ Matita: resaltar, subrayar, tachar, lápiz, comentarios, texto, firma guardada, 
 ## Lo que conviene adoptar (por prioridad)
 
 1. **Vista móvil para leer** documentos y PDF (texto recolocado al ancho, justificado, con guiones) y abrir los documentos en modo lectura con un botón «Editar» claro.
-2. **Aspecto fiel al abrir**: colores de los estilos del tema (Título 1 azul), espacio entre párrafos y vista de página.
+2. ✅ **Aspecto fiel al abrir** (hecho el 30-12-2026): colores de los estilos (Título 1 azul), espacio antes y después de cada párrafo como en el archivo, y «Vista de página» con las páginas tal como se imprimen.
 3. **Rendimiento del editor** con documentos largos: de 15 ms a menos de 8 ms.
 4. ✅ **PDF** (hecho el 30-12-2026): rectángulo, círculo y flecha; tapar (corrector); marcas ✓ ✗ • ☐; fecha; 9 sellos con la fecha del día (Aprobado, Pagado, Recibido, Revisado, Final, Borrador, Confidencial, Rechazado, Urgente) — todo como anotaciones reales que otros lectores muestran y que se borran con la goma —, marca de agua gratis y pasar página con el volumen. Pendiente: recortar página.
 5. **Hojas**: gráficos dentro del archivo, formato condicional, validación de datos, quitar duplicados, proteger hoja.
 6. **Presentaciones**: transiciones, tablas y gráficos, tirador de giro, lectura en lista vertical.
-7. **Textos**: control de cambios y comentarios, columnas, copiar formato, índice/navegación.
+7. **Textos**: ✅ copiar formato (30-12-2026). Pendiente: control de cambios y comentarios, columnas, índice/navegación.
 
 ## Fallo de Matita encontrado durante la comparativa
 

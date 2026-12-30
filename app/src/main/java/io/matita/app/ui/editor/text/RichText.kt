@@ -117,6 +117,15 @@ class FontNameSpan(val name: String) : MetricAffectingSpan() {
 /** Size the paragraph's style gives text without a size of its own (never saved as the text's own size). */
 class InheritedSizeSpan(val pt: Float) : RelativeSizeSpan(pt / BASE_PT)
 
+/** The colour a paragraph's style gives text without a colour of its own (only shown: never written to the file as a run colour). */
+class StyleColorSpan(val rgb: Int) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+    override fun updateDrawState(tp: android.text.TextPaint) {
+        // Only text still black (no colour of its own): a run's colour keeps winning whatever the span order.
+        if (tp.color == 0xFF000000.toInt() || tp.color == DEFAULT_TEXT) tp.color = 0xFF000000.toInt() or rgb
+    }
+    companion object { var DEFAULT_TEXT = 0xFF000000.toInt() }
+}
+
 /**
  * Paragraph-level format (style, list, alignment, indent, line spacing). Spans are kept on
  * whole paragraphs; when a paragraph is split with Enter both halves share it, the same
@@ -126,6 +135,8 @@ class ParaSpan(
     val styleId: String?, val heading: Int, val list: Boolean, val align: Align,
     val listKind: io.matita.engine.word.ListKind? = null, val level: Int = 0, val listId: Int = 0, val listText: String? = null,
     val indentTwips: Int? = null, val lineSpacing: Float? = null, val styleSizePt: Float? = null,
+    /** From the document, shown as in Word: the style's text colour and the space before/after the paragraph (points). */
+    val styleColor: Int? = null, val spaceBefore: Float? = null, val spaceAfter: Float? = null,
 ) : AlignmentSpan, LeadingMarginSpan, android.text.style.LineHeightSpan {
     /** The number shown before a numbered item ("3.", "b)"); set by [RichText.renumber]. */
     var label: String? = null
@@ -148,7 +159,7 @@ class ParaSpan(
         val kind = listKind ?: io.matita.engine.word.ListKind.BULLET
         if (kind == io.matita.engine.word.ListKind.BULLET) {
             val r = p.textSize / 5
-            val cx = x + dir * (margin - BULLET_MARGIN / 2f); val cy = (top + bottom) / 2f
+            val cx = x + dir * (margin - BULLET_MARGIN / 2f); val cy = baseline - p.textSize * 0.32f // on the text, whatever space the line has below
             when (level % 3) {
                 0 -> c.drawCircle(cx, cy, r, p)
                 1 -> { p.style = Paint.Style.STROKE; p.strokeWidth = r / 2; c.drawCircle(cx, cy, r * 0.85f, p) }
@@ -164,18 +175,29 @@ class ParaSpan(
         p.style = style
     }
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
-        val k = lineSpacing ?: return
-        if (k <= 1.01f) return
-        val extra = ((fm.descent - fm.ascent) * (k - 1f) * 0.8f).toInt()
-        fm.descent += extra; fm.bottom += extra
+        val k = lineSpacing
+        if (k != null && k > 1.01f) {
+            val extra = ((fm.descent - fm.ascent) * (k - 1f) * 0.8f).toInt()
+            fm.descent += extra; fm.bottom += extra
+        }
+        // Space between paragraphs, as the document sets it: after the last line, before the first.
+        if (PX_PER_PT <= 0f || text !is Spanned) return
+        val ps = text.getSpanStart(this); val pe = text.getSpanEnd(this)
+        val after = spaceAfter ?: 0f; val before = spaceBefore ?: 0f
+        if (after > 0f && end >= pe && pe < text.length) { val px = (after.coerceAtMost(36f) * PX_PER_PT).toInt(); fm.descent += px; fm.bottom += px }
+        if (before > 0f && start == ps && ps > 0) { val px = (before.coerceAtMost(36f) * PX_PER_PT).toInt(); fm.ascent -= px; fm.top -= px }
     }
     fun with(styleId: String? = this.styleId, heading: Int = this.heading, list: Boolean = this.list, align: Align = this.align,
              listKind: io.matita.engine.word.ListKind? = this.listKind, level: Int = this.level, listId: Int = this.listId, listText: String? = this.listText,
-             indentTwips: Int? = this.indentTwips, lineSpacing: Float? = this.lineSpacing, styleSizePt: Float? = this.styleSizePt) =
-        ParaSpan(styleId, heading, list, align, if (list) listKind else null, if (list) level else 0, if (list) listId else 0, if (list) listText else null, indentTwips, lineSpacing, styleSizePt)
+             indentTwips: Int? = this.indentTwips, lineSpacing: Float? = this.lineSpacing, styleSizePt: Float? = this.styleSizePt,
+             styleColor: Int? = this.styleColor, spaceBefore: Float? = this.spaceBefore, spaceAfter: Float? = this.spaceAfter) =
+        ParaSpan(styleId, heading, list, align, if (list) listKind else null, if (list) level else 0, if (list) listId else 0, if (list) listText else null, indentTwips, lineSpacing, styleSizePt,
+            styleColor, spaceBefore, spaceAfter)
 
     companion object {
         var BULLET_MARGIN = 48
+        /** Pixels per document point (0 = no space between paragraphs, e.g. when the PDF lays them out itself). */
+        var PX_PER_PT = 0f
     }
 }
 
@@ -209,7 +231,8 @@ object RichText {
         markPageBreaks(sb)
         paras.forEach { (start, end, p) ->
             sb.setSpan(ParaSpan(p.styleId, p.headingLevel, p.isList, p.align, if (p.isList) p.listKind ?: io.matita.engine.word.ListKind.BULLET else null,
-                p.listLevel, p.listId, p.listText, p.indentTwips, p.lineSpacing, p.styleSizePt), start, end, PARA_FLAGS)
+                p.listLevel, p.listId, p.listText, p.indentTwips, p.lineSpacing, p.styleSizePt, p.styleColor, p.spaceBeforePt, p.spaceAfterPt), start, end, PARA_FLAGS)
+            inheritColor(sb, start, end, p.styleColor)
             if (p.headingLevel > 0 && end > start) sb.setSpan(HeadingWeightSpan(), start, end, PARA_FLAGS)
             inheritSize(sb, start, end, p.styleSizePt ?: if (p.headingLevel > 0) headingSize(p.headingLevel) else null)
         }
@@ -219,6 +242,18 @@ object RichText {
     private fun headingSize(level: Int) = when (level) { 1 -> 17.6f; 2 -> 14.8f; 3 -> 13f; else -> 12f }
 
     /** Text without a size of its own in [s, e) shows the style's size [pt]. */
+    /** Text without a colour of its own in [s, e) shows the style's colour [rgb]; it goes away where the style has none. */
+    fun inheritColor(sb: android.text.Spannable, s: Int, e: Int, rgb: Int?) {
+        sb.getSpans(s, e, StyleColorSpan::class.java).forEach {
+            val a = sb.getSpanStart(it); val b = sb.getSpanEnd(it); sb.removeSpan(it)
+            if (a < s) sb.setSpan(StyleColorSpan(it.rgb), a, s, CHAR_FLAGS)
+            if (b > e) sb.setSpan(StyleColorSpan(it.rgb), e, b, CHAR_FLAGS)
+        }
+        // Black is what text already is; dark text on the white page only (very light colours would vanish).
+        if (rgb == null || rgb == 0 || s >= e) return
+        sb.setSpan(StyleColorSpan(rgb), s, e, CHAR_FLAGS)
+    }
+
     fun inheritSize(sb: android.text.Spannable, s: Int, e: Int, pt: Float?) {
         sb.getSpans(s, e, InheritedSizeSpan::class.java).forEach {
             val a = sb.getSpanStart(it); val b = sb.getSpanEnd(it); sb.removeSpan(it)
@@ -271,6 +306,7 @@ object RichText {
                 isList = para?.list ?: false,
                 listKind = para?.listKind, listLevel = para?.level ?: 0, listId = para?.listId ?: 0, listText = para?.listText,
                 indentTwips = para?.indentTwips, lineSpacing = para?.lineSpacing, styleSizePt = para?.styleSizePt,
+                styleColor = para?.styleColor, spaceBeforePt = para?.spaceBefore, spaceAfterPt = para?.spaceAfter,
                 pictureIds = pictureIds(text, start, end),
             )
             if (end >= text.length) break
@@ -489,6 +525,7 @@ object RichText {
         if (new.heading > 0 && pEnd > pStart) ed.setSpan(HeadingWeightSpan(), pStart, pEnd, PARA_FLAGS)
         val textEnd = if (pEnd > pStart && ed[pEnd - 1] == '\n') pEnd - 1 else pEnd
         inheritSize(ed, pStart, textEnd, new.styleSizePt ?: if (new.heading > 0) headingSize(new.heading) else null)
+        inheritColor(ed, pStart, textEnd, new.styleColor)
     }
 
     private fun copyPara(span: Any): Any = when (span) {

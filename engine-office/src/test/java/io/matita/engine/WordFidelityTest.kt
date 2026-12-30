@@ -35,6 +35,18 @@ class WordFidelityTest {
         return c.copy(blocks = listOf(WordBlock.Text(f(b.paragraphs))) + c.blocks.drop(1))
     }
 
+    /** Style colours and paragraph spacing are read from the document (shown in the editor as in Word). */
+    @Test fun styleColourAndSpacing() {
+        val f = java.io.File("../testdata/fixtures/prueba.docx")
+        WordSession.open(f.inputStream()).use { s ->
+            val paras = s.read().blocks.filterIsInstance<WordBlock.Text>().flatMap { it.paragraphs }
+            val title = paras.first { it.headingLevel == 1 }
+            assertEquals(0x365F91, title.styleColor)
+            assertEquals(24f, title.spaceBeforePt)
+            assertEquals(0f, title.spaceAfterPt)
+        }
+    }
+
     /** A long, very repetitive document (like a generated report) compresses more than 100:1 and must still open. */
     @Test fun repetitiveLongDocumentOpens() {
         val out = ByteArrayOutputStream()
