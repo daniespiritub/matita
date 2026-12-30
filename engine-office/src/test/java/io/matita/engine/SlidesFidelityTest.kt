@@ -52,4 +52,33 @@ class SlidesFidelityTest {
             }
         }
     }
+
+    /** Charts on slides: PowerPoint's own (data kept inside the file), read back, and given new data. */
+    @Test fun chartOnASlide() {
+        val s = SlidesSession.createNew("Informe", "2026")
+        val (w, h) = s.size
+        val id = s.addChart(0, io.matita.engine.slides.Box(w / 10, h / 5, w * 8 / 10, h * 3 / 5), io.matita.engine.sheet.FileChartKind.BAR, "Ventas",
+            listOf("Ene", "Feb", "Mar"), listOf("2025", "2026"), listOf(listOf(10.0, 12.0, 9.0), listOf(11.0, 15.0, 14.0)))
+        fun check(x: SlidesSession) {
+            val c = x.slide(0).shapes.first { it.chart != null }.chart!!
+            org.junit.Assert.assertEquals(io.matita.engine.sheet.FileChartKind.BAR, c.kind)
+            org.junit.Assert.assertEquals("Ventas", c.title)
+            org.junit.Assert.assertEquals(listOf("Ene", "Feb", "Mar"), c.categories)
+            org.junit.Assert.assertEquals(listOf("2025", "2026"), c.names)
+            org.junit.Assert.assertEquals(listOf(listOf(10.0, 12.0, 9.0), listOf(11.0, 15.0, 14.0)), c.series)
+        }
+        check(s)
+        val r = reopen(s)
+        check(r)
+        val bytes = ByteArrayOutputStream().also { r.save(it) }.toByteArray()
+        val names = java.util.zip.ZipInputStream(ByteArrayInputStream(bytes)).use { z -> generateSequence { z.nextEntry }.map { it.name }.toList() }
+        org.junit.Assert.assertTrue(names.toString(), names.any { it.startsWith("ppt/charts/chart") })
+        org.junit.Assert.assertTrue(names.toString(), names.any { it.startsWith("ppt/embeddings/") })
+        val shapeId = r.slide(0).shapes.first { it.chart != null }.id
+        r.setChart(0, shapeId, io.matita.engine.sheet.FileChartKind.PIE, null, listOf("Sí", "No"), listOf("Votos"), listOf(listOf(7.0, 3.0)))
+        val c2 = reopen(r).slide(0).shapes.single { it.chart != null }.chart!!
+        org.junit.Assert.assertEquals(io.matita.engine.sheet.FileChartKind.PIE, c2.kind)
+        org.junit.Assert.assertEquals(listOf(listOf(7.0, 3.0)), c2.series)
+        org.junit.Assert.assertTrue(id > 0)
+    }
 }

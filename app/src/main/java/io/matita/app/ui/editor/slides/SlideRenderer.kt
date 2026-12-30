@@ -55,6 +55,33 @@ object SlideRenderer {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
 
+    /**
+     * A chart with the same look as in Sheets (round-number scale, soft grid, donut with
+     * percentages), its title above. Kept drawn at the size it is shown, not drawn again each frame.
+     */
+    private fun drawChart(c: Canvas, ch: io.matita.engine.sheet.SheetChart, r: RectF) {
+        if (r.width() < 8f || r.height() < 8f) return
+        val titleH = if (ch.title != null) (r.height() * 0.13f).coerceIn(14f, 64f) else 0f
+        // Drawn at one comfortable size and scaled to the box: a thumbnail looks like the slide, small.
+        val w = 900; val h = (900f * (r.height() - titleH) / r.width()).toInt().coerceIn(180, 1400)
+        val key = "chart:" + ch.hashCode() + ":" + w + "x" + h
+        val bmp = images.get(key) ?: runCatching {
+            io.matita.app.ui.editor.sheet.render(when (ch.kind) {
+                io.matita.engine.sheet.FileChartKind.BAR -> io.matita.app.ui.editor.sheet.ChartKind.BAR
+                io.matita.engine.sheet.FileChartKind.LINE -> io.matita.app.ui.editor.sheet.ChartKind.LINE
+                io.matita.engine.sheet.FileChartKind.PIE -> io.matita.app.ui.editor.sheet.ChartKind.PIE
+            }, ch.categories, ch.series, ch.names, w, h)
+        }.getOrNull()?.also { images.put(key, it) }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawRect(r, p)
+        ch.title?.let { t ->
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF202124.toInt(); textSize = titleH * 0.62f; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+            val shown = android.text.TextUtils.ellipsize(t, tp, r.width() - 8f, android.text.TextUtils.TruncateAt.END).toString()
+            c.drawText(shown, r.centerX(), r.top + titleH * 0.75f, tp)
+        }
+        bmp?.let { c.drawBitmap(it, null, RectF(r.left, r.top + titleH, r.right, r.bottom), Paint(Paint.FILTER_BITMAP_FLAG)) }
+    }
+
     private fun contentKey(bytes: ByteArray): String {
         val crc = java.util.zip.CRC32()
         val n = minOf(bytes.size, 8192)
@@ -160,6 +187,7 @@ object SlideRenderer {
                 outline(c, s, r, sx)
             }
             s.table != null -> drawTable(c, s, r, sx, sy, dark)
+            s.chart != null -> drawChart(c, s.chart!!, r)
             s.objectKind != null -> {
                 // A chart or diagram we cannot draw: a visible, labelled box (it stays in the file as it is).
                 p.style = Paint.Style.FILL; p.color = 0x1A607080; c.drawRoundRect(r, 4 * DENSITY, 4 * DENSITY, p)

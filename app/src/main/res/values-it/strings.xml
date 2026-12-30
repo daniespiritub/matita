@@ -1120,4 +1120,11 @@
     <string name="changes_done">Modifiche applicate</string>
     <string name="review_found">Questo documento ha commenti o modifiche tracciate</string>
     <string name="review_open">Rivedi</string>
+    <string name="chart_title_field">Titolo (facoltativo)</string>
+    <string name="chart_data">Dati</string>
+    <string name="chart_rows">Righe</string>
+    <string name="chart_series">Serie</string>
+    <string name="chart_category_n">Categoria %d</string>
+    <string name="chart_series_n">Serie %d</string>
+    <string name="chart_insert_slide">Inserisci</string>
 </resources>

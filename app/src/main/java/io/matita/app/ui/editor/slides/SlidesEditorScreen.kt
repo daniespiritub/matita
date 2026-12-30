@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -381,10 +382,11 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                         b(Icons.Outlined.Interests, R.string.add_shape) { dialog = "shape" }
                         b(Icons.Outlined.Image, R.string.add_image) { pickImage.launch("image/*") }
                         b(Icons.Outlined.TableChart, R.string.insert_table) { dialog = "table" }
+                        b(Icons.Outlined.BarChart, R.string.chart) { dialog = "chart" }
                         b(Icons.Outlined.Animation, R.string.transition) { dialog = "transition" }
                         b(Icons.Outlined.FormatColorFill, R.string.background) { dialog = "bg" }
-                        b(Icons.Outlined.Edit, R.string.edit_text, enabled = selected != null && view?.shapes?.firstOrNull { it.id == selected }?.let { it.kind == ShapeKind.TEXT || it.kind == ShapeKind.SHAPE || it.table != null } == true) {
-                            view?.shapes?.firstOrNull { it.id == selected }?.let { if (it.table != null) dialog = "tableEdit" else editText = it.id to it.paragraphs.joinToString("\n") }
+                        b(Icons.Outlined.Edit, R.string.edit_text, enabled = selected != null && view?.shapes?.firstOrNull { it.id == selected }?.let { it.kind == ShapeKind.TEXT || it.kind == ShapeKind.SHAPE || it.table != null || it.chart != null } == true) {
+                            view?.shapes?.firstOrNull { it.id == selected }?.let { if (it.chart != null) dialog = "chartEdit" else if (it.table != null) dialog = "tableEdit" else editText = it.id to it.paragraphs.joinToString("\n") }
                         }
                         b(Icons.Outlined.Delete, R.string.delete_element, enabled = selected != null) { val id = selected!!; edit { it.deleteShape(current, id) }; selected = null }
                         b(Icons.Outlined.ContentCopy, R.string.duplicate_slide) { edit { current = it.duplicateSlide(current) } }
@@ -416,7 +418,7 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                         },
                         setDone = { editDone = it },
                         onRotate = { id, deg -> edit { it.rotateShape(current, id, deg) } },
-                        onTable = { id -> selected = id; dialog = "tableEdit" })
+                        onTable = { id -> selected = id; dialog = if (view?.shapes?.firstOrNull { it.id == id }?.chart != null) "chartEdit" else "tableEdit" })
                     }
                 }
             }
@@ -441,6 +443,16 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
             edit { ss -> val (sw, sh) = ss.size; val h = minOf(sh / 11 * r, sh * 7 / 10); selected = ss.addTable(current, EmuBox(sw / 10, (sh - h) / 2, sw * 8 / 10, h), r, c) }
             dialog = "tableEdit"
         }, onDismiss = { if (dialog == "table") dialog = null })
+        "chart" -> SlideChartDialog(null, onDone = { k, t, cats, names, vals ->
+            edit { ss -> val (sw, sh) = ss.size; selected = ss.addChart(current, EmuBox(sw / 10, sh / 6, sw * 8 / 10, sh * 2 / 3), k, t, cats, names, vals) }
+            dialog = null
+        }, onDismiss = { dialog = null })
+        "chartEdit" -> view?.shapes?.firstOrNull { it.id == selected && it.chart != null }?.let { shp ->
+            SlideChartDialog(shp.chart, onDone = { k, t, cats, names, vals ->
+                if (io.matita.engine.sheet.SheetChart(k, t, cats, names, vals) != shp.chart) edit { ss -> selected = ss.setChart(current, shp.id, k, t, cats, names, vals) }
+                dialog = null
+            }, onDismiss = { dialog = null })
+        } ?: run { dialog = null }
         "tableEdit" -> view?.shapes?.firstOrNull { it.id == selected && it.table != null }?.let { t ->
             TableEditor(t.table!!, t.tableHeader, onApply = { g -> if (g != t.table) edit { it.setTable(current, t.id, g) } }, onDismiss = { dialog = null })
         } ?: run { dialog = null }
@@ -536,11 +548,11 @@ private fun SlideArea(
                                 val texty = hit?.kind == ShapeKind.TEXT || hit?.kind == ShapeKind.SHAPE
                                 if (editText != null) return@detectTapGestures
                                 // The selected text tapped again: edit it (no double tap needed); a table opens its cells.
-                                if (hit != null && hit.id == selected && hit.table != null) onTable(hit.id)
+                                if (hit != null && hit.id == selected && (hit.table != null || hit.chart != null)) onTable(hit.id)
                                 else if (hit != null && hit.id == selected && texty) onEdit(hit.id, hit.paragraphs.joinToString("\n")) else onSelect(hit?.id)
                             },
                             onDoubleTap = { o ->
-                                SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)?.takeIf { it.table != null }?.let { onSelect(it.id); onTable(it.id); return@detectTapGestures }
+                                SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)?.takeIf { it.table != null || it.chart != null }?.let { onSelect(it.id); onTable(it.id); return@detectTapGestures }
                                 SlideRenderer.hit(view, sw, sh, wPx, hPx, o.x, o.y)?.takeIf { it.kind == ShapeKind.TEXT || it.kind == ShapeKind.SHAPE }
                                     ?.let { onEdit(it.id, it.paragraphs.joinToString("\n")) }
                             },

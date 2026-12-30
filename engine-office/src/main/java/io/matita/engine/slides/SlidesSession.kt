@@ -72,6 +72,8 @@ data class SlideShape(
     val objectKind: String? = null,
     /** From the master or layout (design): drawn, never selected. */
     val decor: Boolean = false,
+    /** A chart: its kind, title, categories and series, as the file stores them. */
+    val chart: io.matita.engine.sheet.SheetChart? = null,
 ) {
     override fun equals(other: Any?) = other is SlideShape && other.id == id && other.paragraphs == paragraphs && other.box == box
     override fun hashCode() = id
@@ -631,6 +633,101 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
         return id
     }
 
+    /** What a chart shows, from the values the file keeps with it (so it reads the same in any app). */
+    private fun chartData(ch: org.apache.poi.xddf.usermodel.chart.XDDFChart): io.matita.engine.sheet.SheetChart? {
+        val data = ch.chartSeries.firstOrNull() ?: return null
+        val kind = when (data) {
+            is org.apache.poi.xddf.usermodel.chart.XDDFPieChartData, is org.apache.poi.xddf.usermodel.chart.XDDFDoughnutChartData -> io.matita.engine.sheet.FileChartKind.PIE
+            is org.apache.poi.xddf.usermodel.chart.XDDFLineChartData, is org.apache.poi.xddf.usermodel.chart.XDDFScatterChartData -> io.matita.engine.sheet.FileChartKind.LINE
+            else -> io.matita.engine.sheet.FileChartKind.BAR
+        }
+        val series = (0 until data.seriesCount).map { data.getSeries(it) }
+        fun points(src: org.apache.poi.xddf.usermodel.chart.XDDFDataSource<*>?) = src?.let { s -> (0 until s.pointCount).map { runCatching { s.getPointAt(it) }.getOrNull() } }.orEmpty()
+        val cats = points(series.firstOrNull()?.categoryData).map { v -> when (v) { null -> ""; is Double -> java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString(); else -> v.toString() } }
+        val values = series.map { ser -> points(ser.valuesData).map { (it as? Number)?.toDouble() ?: (it as? String)?.toDoubleOrNull() } }
+        val names = series.mapIndexed { i, ser ->
+            runCatching {
+                val m = generateSequence<Class<*>>(ser.javaClass) { it.superclass }.firstNotNullOf { k -> runCatching { k.getDeclaredMethod("getSeriesText") }.getOrNull() }
+                m.isAccessible = true
+                (m.invoke(ser) as? org.openxmlformats.schemas.drawingml.x2006.chart.CTSerTx)?.let { tx -> if (tx.isSetV) tx.v else tx.strRef?.strCache?.ptList?.firstOrNull()?.v }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "${i + 1}"
+        }
+        val title = runCatching {
+            ch.ctChart.takeIf { it.isSetTitle }?.title?.tx?.rich?.pArray?.joinToString(" ") { p -> p.rArray.joinToString("") { it.t } }
+        }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
+        return io.matita.engine.sheet.SheetChart(kind, title, cats, names, values)
+    }
+
+    /**
+     * Inserts a real chart (PowerPoint's own, with its data in an embedded sheet, so «Edit data» works
+     * there too). [values] has one list per series, one value per category. Placed by hand: POI's
+     * addChart() goes through java.awt, which Android lacks.
+     * @return the new shape's id.
+     */
+    fun addChart(slide: Int, box: Box, kind: io.matita.engine.sheet.FileChartKind, title: String?, categories: List<String>, names: List<String>, values: List<List<Double?>>): Int {
+        require(categories.isNotEmpty() && values.isNotEmpty())
+        val s = ppt.slides[slide]
+        val chart = ppt.createChart(s)
+        val rid = s.getRelationId(chart)
+        // The data, in a small sheet inside the file (as PowerPoint keeps it).
+        val wb = org.apache.poi.xssf.usermodel.XSSFWorkbook()
+        val sh = wb.createSheet("Sheet1")
+        sh.createRow(0).also { r -> r.createCell(0).setCellValue(""); names.forEachIndexed { j, n -> r.createCell(1 + j).setCellValue(n) } }
+        categories.forEachIndexed { i, cat ->
+            val r = sh.createRow(1 + i); r.createCell(0).setCellValue(cat)
+            values.forEachIndexed { j, ser -> ser.getOrNull(i)?.let { v -> r.createCell(1 + j).setCellValue(v) } }
+        }
+        chart.setWorkbook(wb)
+        val n = categories.size
+        val cats = org.apache.poi.xddf.usermodel.chart.XDDFDataSourcesFactory.fromStringCellRange(sh, org.apache.poi.ss.util.CellRangeAddress(1, n, 0, 0))
+        val data = if (kind == io.matita.engine.sheet.FileChartKind.PIE) chart.createData(org.apache.poi.xddf.usermodel.chart.ChartTypes.PIE, null, null)
+        else {
+            val bottom = chart.createCategoryAxis(org.apache.poi.xddf.usermodel.chart.AxisPosition.BOTTOM)
+            val left = chart.createValueAxis(org.apache.poi.xddf.usermodel.chart.AxisPosition.LEFT)
+            left.setCrosses(org.apache.poi.xddf.usermodel.chart.AxisCrosses.AUTO_ZERO)
+            chart.createData(if (kind == io.matita.engine.sheet.FileChartKind.LINE) org.apache.poi.xddf.usermodel.chart.ChartTypes.LINE else org.apache.poi.xddf.usermodel.chart.ChartTypes.BAR, bottom, left)
+        }
+        val seriesCount = if (kind == io.matita.engine.sheet.FileChartKind.PIE) 1 else values.size
+        for (j in 0 until seriesCount) {
+            val vals = org.apache.poi.xddf.usermodel.chart.XDDFDataSourcesFactory.fromNumericCellRange(sh, org.apache.poi.ss.util.CellRangeAddress(1, n, 1 + j, 1 + j))
+            val ser = data.addSeries(cats, vals)
+            ser.setTitle(names.getOrNull(j) ?: "${j + 1}", org.apache.poi.ss.util.CellReference(0, 1 + j))
+            (ser as? org.apache.poi.xddf.usermodel.chart.XDDFLineChartData.Series)?.let { it.setMarkerStyle(org.apache.poi.xddf.usermodel.chart.MarkerStyle.CIRCLE); it.setSmooth(false) }
+        }
+        when (data) {
+            is org.apache.poi.xddf.usermodel.chart.XDDFBarChartData -> { data.barDirection = org.apache.poi.xddf.usermodel.chart.BarDirection.COL; data.setVaryColors(false) }
+            is org.apache.poi.xddf.usermodel.chart.XDDFPieChartData -> data.setVaryColors(true)
+            is org.apache.poi.xddf.usermodel.chart.XDDFLineChartData -> data.setVaryColors(false)
+        }
+        chart.plot(data)
+        if (!title.isNullOrBlank()) { chart.setTitleText(title); chart.titleOverlay = false }
+        if (seriesCount > 1 || kind == io.matita.engine.sheet.FileChartKind.PIE) chart.orAddLegend.position = org.apache.poi.xddf.usermodel.chart.LegendPosition.BOTTOM
+        runCatching { chart.saveWorkbook(wb) }
+        val id = newShapeId(s)
+        val frame = s.xmlObject.cSld.spTree.addNewGraphicFrame()
+        frame.addNewNvGraphicFramePr().apply {
+            addNewCNvPr().apply { this.id = id.toLong(); name = "Chart $id" }
+            addNewCNvGraphicFramePr()
+            addNewNvPr()
+        }
+        frame.addNewXfrm().apply { addNewOff().apply { x = box.x; y = box.y }; addNewExt().apply { cx = box.w; cy = box.h } }
+        val gr = frame.addNewGraphic().addNewGraphicData()
+        val gc = gr.newCursor(); gc.toNextToken()
+        gc.beginElement(QName("http://schemas.openxmlformats.org/drawingml/2006/chart", "chart", "c"))
+        gc.insertAttributeWithValue(QName("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id", "r"), rid)
+        gc.dispose()
+        gr.uri = "http://schemas.openxmlformats.org/drawingml/2006/chart" // after the content: an attribute first would be in the cursor's way
+        reload()
+        return id
+    }
+
+    /** Puts new data in a chart: it is made again in the same place and size. @return the shape's new id. */
+    fun setChart(slide: Int, shapeId: Int, kind: io.matita.engine.sheet.FileChartKind, title: String?, categories: List<String>, names: List<String>, values: List<List<Double?>>): Int {
+        val old = slide(slide).shapes.firstOrNull { it.id == shapeId }?.box ?: throw IllegalArgumentException("No chart")
+        deleteShape(slide, shapeId)
+        return addChart(slide, old, kind, title, categories, names, values)
+    }
+
     private fun emptyCell(tc: org.openxmlformats.schemas.drawingml.x2006.main.CTTableCell) {
         tc.addNewTxBody().apply { addNewBodyPr(); addNewLstStyle(); addNewP() }
         tc.addNewTcPr()
@@ -862,7 +959,8 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
             is org.apache.poi.xslf.usermodel.XSLFGraphicFrame -> {
                 val xml = x.xmlText()
                 val kind = when { "drawingml/2006/chart" in xml -> "chart"; "drawingml/2006/diagram" in xml -> "diagram"; else -> "object" }
-                out += SlideShape(shape.shapeId, ShapeKind.OTHER, box, emptyList(), null, false, null, null, false, false, null, objectKind = kind, decor = decor)
+                val chart = if (kind == "chart") runCatching { shape.chart?.let { chartData(it) } }.getOrNull() else null
+                out += SlideShape(shape.shapeId, ShapeKind.OTHER, box, emptyList(), null, false, null, null, false, false, null, objectKind = kind, decor = decor, chart = chart)
             }
             else -> {
                 // Lines and connectors: a line from corner to corner (the flips say which corners).
