@@ -1165,4 +1165,23 @@
     <string name="pdf_to_word_now">Convertir a Word</string>
     <string name="pdf_to_word_done">%1$d páginas convertidas.</string>
     <string name="pdf_to_word_done_ocr">%1$d páginas convertidas; %2$d de ellas leídas de una imagen.</string>
+    <string name="my_data">Mis datos</string>
+    <string name="my_data_note">Escribe tus datos una vez y Matita te los ofrecerá cada vez que un formulario los pida. Se quedan solo en este móvil, cifrados, y nunca se envían a ningún sitio.</string>
+    <string name="my_data_signature_note">Tu firma se guarda aparte: la dibujas una vez al firmar un PDF y se te ofrece la próxima vez.</string>
+    <string name="my_data_clear">Borrar todo</string>
+    <string name="my_data_save_hint">Guarda tus datos para rellenar formularios en un toque</string>
+    <plurals name="my_data_fill">
+        <item quantity="one">Rellenar %1$d casilla con mis datos</item>
+        <item quantity="other">Rellenar %1$d casillas con mis datos</item>
+    </plurals>
+    <string name="my_given">Nombre</string>
+    <string name="my_family">Apellidos</string>
+    <string name="my_id">Documento de identidad (DNI, pasaporte…)</string>
+    <string name="my_birth">Fecha de nacimiento</string>
+    <string name="my_address">Dirección</string>
+    <string name="my_postal">Código postal</string>
+    <string name="my_city">Ciudad</string>
+    <string name="my_country">País</string>
+    <string name="my_phone">Teléfono</string>
+    <string name="my_email">Correo electrónico</string>
 </resources>

@@ -1166,4 +1166,23 @@
     <string name="pdf_to_word_now">Convert to Word</string>
     <string name="pdf_to_word_done">%1$d pages converted.</string>
     <string name="pdf_to_word_done_ocr">%1$d pages converted; %2$d of them read from a picture.</string>
+    <string name="my_data">My details</string>
+    <string name="my_data_note">Type your details once and Matita offers them whenever a form asks for them. They stay only on this phone, encrypted, and are never sent anywhere.</string>
+    <string name="my_data_signature_note">Your signature is kept apart: you draw it once when signing a PDF and it is offered next time.</string>
+    <string name="my_data_clear">Delete all</string>
+    <string name="my_data_save_hint">Save your details to fill forms in one tap</string>
+    <plurals name="my_data_fill">
+        <item quantity="one">Fill %1$d box with my details</item>
+        <item quantity="other">Fill %1$d boxes with my details</item>
+    </plurals>
+    <string name="my_given">First name</string>
+    <string name="my_family">Surname</string>
+    <string name="my_id">ID number (ID card, passport…)</string>
+    <string name="my_birth">Date of birth</string>
+    <string name="my_address">Address</string>
+    <string name="my_postal">Postcode</string>
+    <string name="my_city">City</string>
+    <string name="my_country">Country</string>
+    <string name="my_phone">Phone</string>
+    <string name="my_email">Email</string>
 </resources>

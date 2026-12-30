@@ -1165,4 +1165,23 @@
     <string name="pdf_to_word_now">Converti in Word</string>
     <string name="pdf_to_word_done">%1$d pagine convertite.</string>
     <string name="pdf_to_word_done_ocr">%1$d pagine convertite; %2$d lette da un’immagine.</string>
+    <string name="my_data">I miei dati</string>
+    <string name="my_data_note">Scrivi i tuoi dati una volta e Matita te li proporrà ogni volta che un modulo li chiede. Restano solo su questo telefono, cifrati, e non vengono mai inviati.</string>
+    <string name="my_data_signature_note">La tua firma si salva a parte: la disegni una volta quando firmi un PDF e ti viene proposta la volta dopo.</string>
+    <string name="my_data_clear">Elimina tutto</string>
+    <string name="my_data_save_hint">Salva i tuoi dati per compilare i moduli con un tocco</string>
+    <plurals name="my_data_fill">
+        <item quantity="one">Compila %1$d campo con i miei dati</item>
+        <item quantity="other">Compila %1$d campi con i miei dati</item>
+    </plurals>
+    <string name="my_given">Nome</string>
+    <string name="my_family">Cognome</string>
+    <string name="my_id">Documento (carta d’identità, codice fiscale…)</string>
+    <string name="my_birth">Data di nascita</string>
+    <string name="my_address">Indirizzo</string>
+    <string name="my_postal">CAP</string>
+    <string name="my_city">Città</string>
+    <string name="my_country">Paese</string>
+    <string name="my_phone">Telefono</string>
+    <string name="my_email">Email</string>
 </resources>

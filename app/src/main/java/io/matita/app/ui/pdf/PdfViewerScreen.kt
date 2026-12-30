@@ -53,6 +53,8 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
@@ -751,6 +753,12 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                 Column {
                     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp))
                     if (mode == Mode.TEXT || editing != null) {
+                        // The person's saved details, ready to drop in (name, ID, address…).
+                        val mine = remember { io.matita.app.data.MyData.load(ctx) }
+                        val chips = remember(mine) { listOfNotNull(io.matita.app.data.MyData.fullName(mine).ifBlank { null }) + listOf(io.matita.app.data.MyData.Field.ID, io.matita.app.data.MyData.Field.BIRTH, io.matita.app.data.MyData.Field.ADDRESS, io.matita.app.data.MyData.Field.CITY, io.matita.app.data.MyData.Field.PHONE, io.matita.app.data.MyData.Field.EMAIL).mapNotNull { mine[it] } }
+                        if (chips.isNotEmpty()) Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            chips.forEach { v -> androidx.compose.material3.AssistChip(onClick = { text = if (text.isBlank()) v else text.trimEnd() + " " + v }, label = { Text(v, maxLines = 1) }) }
+                        }
                         // Size and colour of the added text, like a pen on paper.
                         Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                             for (pt in listOf(10f, 12f, 16f, 22f, 30f)) androidx.compose.material3.FilterChip(sizePt == pt, { sizePt = pt }, { Text(pt.toInt().toString()) }, modifier = Modifier.padding(end = 6.dp))
@@ -782,14 +790,33 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     }
     forms?.let { fields ->
         val values = remember(fields) { androidx.compose.runtime.mutableStateMapOf<String, String>().apply { fields.forEach { put(it.name, it.value) } } }
+        // «My details»: what each box asks for, when the person has saved it.
+        val mine = remember(fields) { io.matita.app.data.MyData.load(ctx) }
+        val offers = remember(fields, mine) { fields.filter { !it.readOnly && it.kind == FormField.Kind.TEXT }.mapNotNull { f -> io.matita.app.data.MyData.valueFor(f.label, f.name, mine)?.let { f.name to it } }.toMap() }
         AlertDialog(
             onDismissRequest = { forms = null },
             title = { Text(stringResource(R.string.fill_form)) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    item {
+                        if (offers.isNotEmpty()) androidx.compose.material3.FilledTonalButton(onClick = { offers.forEach { (k, v) -> if (values[k].isNullOrBlank()) values[k] = v } },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(bottom = 8.dp)) {
+                            Icon(Icons.Outlined.Badge, null); Spacer(Modifier.size(8.dp)); Text(pluralStringResource(R.plurals.my_data_fill, offers.size, offers.size))
+                        }
+                        else if (mine.isEmpty() && fields.any { it.kind == FormField.Kind.TEXT }) TextButton(onClick = { forms = null; vm.go(Screen.MyData) }, modifier = Modifier.padding(bottom = 4.dp)) {
+                            Icon(Icons.Outlined.Badge, null); Spacer(Modifier.size(8.dp)); Text(stringResource(R.string.my_data_save_hint))
+                        }
+                    }
                     items(fields.filter { !it.readOnly }) { f ->
                         when (f.kind) {
-                            FormField.Kind.TEXT -> OutlinedTextField(values[f.name].orEmpty(), { values[f.name] = it }, label = { Text(f.label) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                            FormField.Kind.TEXT -> Column {
+                                OutlinedTextField(values[f.name].orEmpty(), { values[f.name] = it }, label = { Text(f.label) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                                // One tap puts the saved detail in this box.
+                                offers[f.name]?.takeIf { it != values[f.name] }?.let { v ->
+                                    androidx.compose.material3.AssistChip(onClick = { values[f.name] = v }, label = { Text(v, maxLines = 1) },
+                                        leadingIcon = { Icon(Icons.Outlined.Badge, null, Modifier.size(18.dp)) })
+                                }
+                            }
                             FormField.Kind.CHECKBOX -> Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(values[f.name] == "true", { values[f.name] = it.toString() }); Text(f.label)
                             }

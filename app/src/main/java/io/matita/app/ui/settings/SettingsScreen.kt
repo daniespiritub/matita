@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
@@ -98,7 +99,7 @@ fun SettingsScreen(vm: AppViewModel) {
         ) {
             // ---- Profile
             SectionTitle(stringResource(R.string.set_profile))
-            Group(listOf {
+            Group(listOf({
                 Column(Modifier.padding(16.dp)) {
                     Text(
                         if (profile.isEmpty) stringResource(R.string.profile_none)
@@ -111,7 +112,7 @@ fun SettingsScreen(vm: AppViewModel) {
                         if (!profile.isEmpty) TextButton(onClick = { confirmDeleteProfile = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.profile_delete)) }
                     }
                 }
-            })
+            }, { LinkRow(Icons.Outlined.Badge, stringResource(R.string.my_data)) { vm.go(io.matita.app.ui.nav.Screen.MyData) } }))
 
             // ---- Interface mode
             SectionTitle(stringResource(R.string.set_mode))

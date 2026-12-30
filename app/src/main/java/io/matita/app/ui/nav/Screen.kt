@@ -23,6 +23,8 @@ sealed interface Screen {
     data class Ocr(val refs: List<DocRef> = emptyList()) : Screen
     /** «New»: the gallery of blank documents, templates and slide styles. */
     data class Templates(val family: io.matita.engine.format.DocFamily) : Screen
+    /** «My details» for filling in forms. */
+    data object MyData : Screen
     data object Guides : Screen
     data class Guide(val kind: GuideKind) : Screen
 }
