@@ -335,6 +335,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var askLink by remember { mutableStateOf(false) }
     var askMargins by remember { mutableStateOf(false) }
     var askTable by remember { mutableStateOf(false) }
+    var showOutline by remember { mutableStateOf(false) }
     BackHandler(enabled = state == SaveState.DIRTY) { confirmLeave = true }
 
     var menu by remember { mutableStateOf(false) }
@@ -407,6 +408,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                             DropdownMenu(menu, { menu = false }) {
                                 @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
                                 item(R.string.find_replace) { findOpen = true }
+                                if (!isTxt) item(R.string.outline) { showOutline = true }
                                 if (ref?.isInternal == true) item(R.string.rename) { askRename = true }
                                 item(R.string.save_copy) { askCopy = true }
                                 if (original.canRestore) item(R.string.revert_opened) { askRevert = true }
@@ -534,6 +536,35 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 state = SaveState.DIRTY
             }.onFailure { vm.say(friendlyError(ctx, it)) }
         }
+    }
+    if (showOutline && controller != null) {
+        val entries = remember { controller.outline() }
+        OutlineSheet(entries, remember { controller.cursorParagraph() }, onGo = { e -> controller.goToParagraph(e.block, e.para) },
+            onInsertToc = if (loaded?.session != null && !controller.reading.value) { {
+                val c = controller; val data = loaded
+                if (data?.session != null) scope.launch {
+                    // As with tables: the text so far goes into the document, the index goes after the
+                    // paragraph with the cursor, and the editor is built again with it.
+                    val (block, para) = c.cursorParagraph()
+                    val content = c.content()
+                    runCatching {
+                        val fresh = mutex.withLock {
+                            withContext(Dispatchers.IO) {
+                                data.session.apply(content)
+                                data.session.insertToc(block, para, ctx.getString(R.string.toc_title))?.let { s2 -> s2 to s2.read() }
+                            }
+                        }
+                        if (fresh == null) vm.say(ctx.getString(R.string.outline_empty))
+                        else {
+                            loaded = Loaded(fresh.first, null, fresh.second, data.fromRecovery, startDirty = true)
+                            runCatching { data.session.close() } // replaced by the re-read one
+                            state = SaveState.DIRTY
+                            vm.say(ctx.getString(R.string.toc_inserted))
+                        }
+                    }.onFailure { vm.say(friendlyError(ctx, it)) }
+                }
+            } } else null,
+            onDismiss = { showOutline = false })
     }
     if (askMargins && controller != null) MarginsDialog(controller.margins, onDismiss = { askMargins = false }) { m -> askMargins = false; controller.margins = m }
     if (askLink && controller != null) LinkDialog(controller.currentLink(), onDismiss = { askLink = false }) { url -> askLink = false; controller.setLink(url) }

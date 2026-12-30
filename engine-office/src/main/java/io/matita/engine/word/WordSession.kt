@@ -993,6 +993,74 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         return doc.getPosOfTable(t)
     }
 
+    /**
+     * Inserts a table of contents after paragraph [paragraph] of text block [block] (as numbered in
+     * the last [read]), built the way Word builds its own: a TOC field inside a content control,
+     * one entry per heading of levels 1..[levels] linking to a bookmark on that heading. Word fills
+     * in the page numbers when it opens the file (the document asks it to update its fields).
+     *
+     * @return a new session on the changed document (its parts are re-read), or null when the
+     * document has no headings.
+     */
+    fun insertToc(block: Int, paragraph: Int, title: String, levels: Int = 3): WordSession? {
+        // The document's title is not listed (Word's index takes the headings only).
+        fun isTitle(m: WordParagraph) = m.styleId != null && (styleNames[m.styleId] ?: m.styleId).equals("title", ignoreCase = true)
+        val heads = textRefs.flatMap { it.paragraphs }.filter { (_, m) -> m.headingLevel in 1..levels && m.text.isNotBlank() && !isTitle(m) }
+        if (heads.isEmpty()) return null
+        val ref = textRefs[block]
+        val anchor = ref.paragraphs.getOrNull(paragraph)?.first ?: ref.paragraphs.lastOrNull()?.first
+        // Bookmarks on the headings, with ids after the ones the document already has.
+        var nextId = runCatching {
+            Regex("w:bookmarkStart[^>]*w:id=\"(\\d+)\"").findAll(doc.document.xmlText()).maxOfOrNull { it.groupValues[1].toLong() } ?: 0L
+        }.getOrDefault(0L) + 1
+        val stamp = (System.currentTimeMillis() % 100_000_000L).toString()
+        val entries = heads.mapIndexed { i, (p, m) ->
+            val name = "_Toc" + stamp + i.toString().padStart(3, '0')
+            val id = BigInteger.valueOf(nextId++)
+            p.ctp.addNewBookmarkStart().apply { this.id = id; this.name = name }
+            p.ctp.addNewBookmarkEnd().apply { this.id = id }
+            Triple(m.headingLevel, m.text.replace(PICTURE.toString(), "").trim(), name)
+        }
+        fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        val hasTocStyles = doc.styles?.styleExist("TOC1") == true
+        val headingStyle = when {
+            doc.styles?.styleExist("TOCHeading") == true -> "TOCHeading"
+            else -> null
+        }
+        val w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        val sb = StringBuilder()
+        sb.append("<w:sdt xmlns:w=\"").append(w).append("\"><w:sdtPr><w:tag w:val=\"TOC\"/><w:docPartObj><w:docPartGallery w:val=\"Table of Contents\"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>")
+        sb.append("<w:p>")
+        if (headingStyle != null) sb.append("<w:pPr><w:pStyle w:val=\"").append(headingStyle).append("\"/></w:pPr><w:r><w:t>")
+        else sb.append("<w:pPr><w:spacing w:before=\"240\" w:after=\"120\"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr><w:t>")
+        sb.append(esc(title)).append("</w:t></w:r></w:p>")
+        entries.forEachIndexed { i, (level, text, name) ->
+            sb.append("<w:p><w:pPr>")
+            if (hasTocStyles && doc.styles?.styleExist("TOC$level") == true) sb.append("<w:pStyle w:val=\"TOC").append(level).append("\"/>")
+            sb.append("<w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"9350\"/></w:tabs>")
+            if (!hasTocStyles) sb.append("<w:spacing w:after=\"60\"/><w:ind w:left=\"").append((level - 1) * 440).append("\"/>")
+            sb.append("</w:pPr>")
+            if (i == 0) sb.append("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-").append(levels)
+                .append("\" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>")
+            sb.append("<w:hyperlink w:anchor=\"").append(name).append("\" w:history=\"1\"><w:r><w:t xml:space=\"preserve\">").append(esc(text)).append("</w:t></w:r></w:hyperlink>")
+            sb.append("</w:p>")
+        }
+        sb.append("<w:p><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p></w:sdtContent></w:sdt>")
+        // The <w:sdt> element itself is dropped on parsing: its children become the new control's.
+        val parsed = org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSdtBlock.Factory.parse(sb.toString(),
+            org.apache.xmlbeans.XmlOptions().setLoadReplaceDocumentElement(null))
+        val body = doc.document.body
+        val sdt = body.addNewSdt(); sdt.set(parsed)
+        if (anchor != null) {
+            val src = sdt.newCursor(); val dst = anchor.ctp.newCursor()
+            try { dst.toEndToken(); dst.toNextToken(); src.moveXml(dst) } finally { src.dispose(); dst.dispose() }
+        }
+        // Word works out the page numbers on opening.
+        runCatching { doc.enforceUpdateFields() }
+        val bytes = java.io.ByteArrayOutputStream().also { doc.write(it) }.toByteArray()
+        return open(java.io.ByteArrayInputStream(bytes))
+    }
+
     private fun applyTable(t: XWPFTable, before: List<List<String>>, after: List<List<String>>) {
         // Rows added in the editor copy the formatting of the last row; removed rows go from the end.
         // Done on the XML directly (POI's row helpers keep detached copies), then re-wrapped.

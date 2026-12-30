@@ -1085,4 +1085,10 @@
     <string name="pivot_heading">%1$s of %2$s by %3$s</string>
     <string name="pivot_done">Summary created on the sheet “%s”</string>
     <string name="pivot_xlsx_only">Summaries with formulas are saved in XLSX files. Save a copy as XLSX first.</string>
+    <string name="outline">Headings and contents</string>
+    <string name="outline_empty">This document has no headings yet. Give a line the style “Heading 1”, “Heading 2”… from the style menu and it will appear here.</string>
+    <string name="toc_insert">Insert a table of contents here</string>
+    <string name="toc_insert_hint">It goes after the paragraph with the cursor. Word and other office apps fill in the page numbers when they open the file.</string>
+    <string name="toc_title">Contents</string>
+    <string name="toc_inserted">Table of contents inserted</string>
 </resources>

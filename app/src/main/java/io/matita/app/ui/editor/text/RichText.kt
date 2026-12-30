@@ -143,6 +143,12 @@ class StyleColorSpan(val rgb: Int) : android.text.style.CharacterStyle(), androi
  * whole paragraphs; when a paragraph is split with Enter both halves share it, the same
  * behaviour as word processors.
  */
+/** On a piece of a long text block: whether the block's text goes on before or after this piece. Not part of the document. */
+class PieceEdge(private val parts: List<android.widget.EditText>, private val self: android.widget.EditText) : android.text.NoCopySpan {
+    val continuesBefore: Boolean get() = parts.takeWhile { it !== self }.any { it.length() > 0 }
+    val continuesAfter: Boolean get() = parts.dropWhile { it !== self }.drop(1).any { it.length() > 0 }
+}
+
 class ParaSpan(
     val styleId: String?, val heading: Int, val list: Boolean, val align: Align,
     val listKind: io.matita.engine.word.ListKind? = null, val level: Int = 0, val listId: Int = 0, val listText: String? = null,
@@ -199,8 +205,11 @@ class ParaSpan(
         if (PX_PER_PT <= 0f || text !is Spanned) return
         val ps = text.getSpanStart(this); val pe = text.getSpanEnd(this)
         val after = spaceAfter ?: 0f; val before = spaceBefore ?: 0f
-        if (after > 0f && end >= pe && pe < text.length) { val px = (after.coerceAtMost(36f) * PX_PER_PT).toInt(); fm.descent += px; fm.bottom += px }
-        if (before > 0f && start == ps && ps > 0) { val px = (before.coerceAtMost(36f) * PX_PER_PT).toInt(); fm.ascent -= px; fm.top -= px }
+        // The first and last paragraph of a text area get no space at its edges, unless the text
+        // goes on in the next piece of the same block (long documents are split for speed).
+        val edge = if ((end >= pe && pe >= text.length) || (start == ps && ps == 0)) text.getSpans(0, text.length, PieceEdge::class.java).firstOrNull() else null
+        if (after > 0f && end >= pe && (pe < text.length || edge?.continuesAfter == true)) { val px = (after.coerceAtMost(36f) * PX_PER_PT).toInt(); fm.descent += px; fm.bottom += px }
+        if (before > 0f && start == ps && (ps > 0 || edge?.continuesBefore == true)) { val px = (before.coerceAtMost(36f) * PX_PER_PT).toInt(); fm.ascent -= px; fm.top -= px }
     }
     fun with(styleId: String? = this.styleId, heading: Int = this.heading, list: Boolean = this.list, align: Align = this.align,
              listKind: io.matita.engine.word.ListKind? = this.listKind, level: Int = this.level, listId: Int = this.listId, listText: String? = this.listText,

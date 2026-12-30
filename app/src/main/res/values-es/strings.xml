@@ -1084,4 +1084,10 @@
     <string name="pivot_heading">%1$s de %2$s por %3$s</string>
     <string name="pivot_done">Resumen creado en la hoja «%s»</string>
     <string name="pivot_xlsx_only">Los resúmenes con fórmulas se guardan en archivos XLSX. Guarda antes una copia como XLSX.</string>
+    <string name="outline">Títulos e índice</string>
+    <string name="outline_empty">Este documento aún no tiene títulos. Da a una línea el estilo «Título 1», «Título 2»… desde el menú de estilos y aparecerá aquí.</string>
+    <string name="toc_insert">Insertar un índice aquí</string>
+    <string name="toc_insert_hint">Va después del párrafo donde está el cursor. Word y otras apps de oficina ponen los números de página al abrir el archivo.</string>
+    <string name="toc_title">Índice</string>
+    <string name="toc_inserted">Índice insertado</string>
 </resources>

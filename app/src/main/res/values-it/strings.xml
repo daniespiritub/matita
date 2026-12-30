@@ -1084,4 +1084,10 @@
     <string name="pivot_heading">%1$s di %2$s per %3$s</string>
     <string name="pivot_done">Riepilogo creato nel foglio «%s»</string>
     <string name="pivot_xlsx_only">I riepiloghi con formule si salvano nei file XLSX. Salva prima una copia come XLSX.</string>
+    <string name="outline">Titoli e indice</string>
+    <string name="outline_empty">Questo documento non ha ancora titoli. Dai a una riga lo stile «Titolo 1», «Titolo 2»… dal menu degli stili e comparirà qui.</string>
+    <string name="toc_insert">Inserisci un indice qui</string>
+    <string name="toc_insert_hint">Va dopo il paragrafo con il cursore. Word e altre app per ufficio inseriscono i numeri di pagina all\'apertura del file.</string>
+    <string name="toc_title">Indice</string>
+    <string name="toc_inserted">Indice inserito</string>
 </resources>

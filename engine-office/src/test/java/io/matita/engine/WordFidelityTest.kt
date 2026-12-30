@@ -249,5 +249,32 @@ class WordFidelityTest {
         val TINY_PNG: ByteArray = java.util.Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
     }
-}
 
+    /** Table of contents: Word's own form (field in a content control), entries linking to bookmarks on the headings. */
+    @Test fun insertedTableOfContents() {
+        val s = WordSession.createNew()
+        val c = s.read()
+        fun p(text: String, style: String?, level: Int) = WordParagraph(-1, listOf(TextRun(text)), styleId = style, headingLevel = level)
+        s.apply(c.copy(blocks = listOf(WordBlock.Text(listOf(
+            p("Introducción breve", null, 0), p("Capítulo uno", "Heading1", 1), p("Texto del capítulo.", null, 0),
+            p("Parte A", "Heading2", 2), p("Más texto.", null, 0), p("Capítulo dos", "Heading1", 1),
+        )))))
+        s.read()
+        val t = s.insertToc(0, 0, "Índice")!!
+        val r = t.read()
+        val toc = r.blocks.filterIsInstance<WordBlock.Opaque>().single()
+        assertTrue(toc.toString(), toc.isToc)
+        assertTrue(toc.text, toc.text.contains("Capítulo uno") && toc.text.contains("Parte A") && toc.text.contains("Capítulo dos"))
+        // Right after the first paragraph, before the first heading.
+        val first = r.blocks.first() as WordBlock.Text
+        assertEquals(listOf("Introducción breve"), first.paragraphs.map { it.text })
+        val d = saved(t)
+        val xml = d.document.xmlText()
+        assertTrue(xml.contains("TOC \\o"))
+        assertEquals(3, Regex("w:anchor=\"(_Toc\\d+)\"").findAll(xml).count())
+        Regex("w:anchor=\"(_Toc\\d+)\"").findAll(xml).forEach { m -> assertTrue(xml.contains("w:name=\"" + m.groupValues[1] + "\"")) }
+        assertTrue(d.settings.ctSettings.isSetUpdateFields)
+        // Nothing to list: no table of contents.
+        assertEquals(null, WordSession.createNew().also { it.read() }.insertToc(0, 0, "Índice"))
+    }
+}

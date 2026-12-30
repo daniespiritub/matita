@@ -202,7 +202,9 @@ private class History(private val et: EditText, private val onStep: (History) ->
         val imm = et.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
         et.clearComposingText()
         imm.restartInput(et)
+        val edge = et.text.getSpans(0, et.length(), PieceEdge::class.java).firstOrNull() // not part of the snapshot
         et.setText(SpannableStringBuilder(s.text))
+        edge?.let { et.text.setSpan(it, 0, et.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
         // The cursor goes back where the change was, not to the start of the text.
         val now = s.text.toString()
         var i = 0
@@ -356,8 +358,11 @@ class TextEditorController(
             when (b) {
                 is WordBlock.Text -> {
                     val parts = pieces(b).map { part -> textArea(part, chunked = true).also { paper.addView(it) } }
-                    blockChunks += parts.toMutableList()
+                    val list = parts.toMutableList()
+                    blockChunks += list
                     if (parts.size > 1) parts.forEach { piece(it) }
+                    // Space between paragraphs is kept where one piece ends and the next begins.
+                    if (parts.size > 1) parts.forEach { et -> et.text.setSpan(PieceEdge(list, et), 0, et.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
                 }
                 is WordBlock.Table -> paper.addView(table(b))
                 is WordBlock.Opaque -> paper.addView(TextView(context).apply {
@@ -627,6 +632,53 @@ class TextEditorController(
         val block = blockChunks.indexOfFirst { et in it }.coerceAtLeast(0)
         val before = blockChunks.getOrNull(block).orEmpty().takeWhile { it !== et }.filter { it.length() > 0 }.sumOf { it.text.count { c -> c == '\n' } + 1 }
         return block to before + et.text.subSequence(0, pos).count { it == '\n' }
+    }
+
+    /** A heading of the document, for the navigation list: its text, level (1–9) and where it is. */
+    data class OutlineEntry(val title: String, val level: Int, val block: Int, val para: Int)
+
+    /** The headings in reading order (titles and headings 1–9), as Word's navigation pane lists them. */
+    fun outline(): List<OutlineEntry> {
+        val out = ArrayList<OutlineEntry>()
+        blockChunks.forEachIndexed { b, parts ->
+            var para = 0
+            for (et in parts.filter { it.length() > 0 || parts.size == 1 }) {
+                val t = et.text
+                var start = 0
+                while (start <= t.length) {
+                    val end = t.indexOf('\n', start).let { if (it < 0) t.length else it }
+                    // The paragraph's own mark starts where it starts (the one before ends there too).
+                    val level = t.getSpans(start, maxOf(start, end), ParaSpan::class.java).firstOrNull { t.getSpanStart(it) == start }?.heading ?: 0
+                    val title = t.subSequence(start, end).toString().replace(io.matita.engine.word.WordSession.PICTURE.toString(), "").trim()
+                    if (level > 0 && title.isNotEmpty()) out += OutlineEntry(title, level, b, para)
+                    para++
+                    if (end >= t.length) break
+                    start = end + 1
+                }
+            }
+        }
+        return out
+    }
+
+    /** Puts the cursor at the start of paragraph [para] of text block [block] and brings it to the top of the screen. */
+    fun goToParagraph(block: Int, para: Int) {
+        var rest = para
+        val parts = blockChunks.getOrNull(block) ?: return
+        val et = parts.filter { it.length() > 0 || parts.size == 1 }.firstOrNull { p ->
+            val n = p.text.count { it == '\n' } + 1
+            if (rest < n) true else { rest -= n; false }
+        } ?: parts.lastOrNull() ?: return
+        val text = et.text.toString()
+        var pos = 0
+        repeat(rest) { pos = text.indexOf('\n', pos).let { if (it < 0) text.length else it + 1 } }
+        pos = pos.coerceIn(0, et.length())
+        et.post {
+            et.requestFocus(); et.setSelection(pos)
+            // After the field's own "keep the cursor in view" scroll, which would leave the heading at the bottom.
+            root.postDelayed({
+                et.layout?.let { l -> root.smoothScrollTo(0, (et.top + paper.top + l.getLineTop(l.getLineForOffset(pos)) - 24 * dp).toInt().coerceAtLeast(0)) }
+            }, 80)
+        }
     }
 
     /** Scrolls to the first picture after paragraph [para] of text block [block] (after an insertion). */
