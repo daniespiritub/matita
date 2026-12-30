@@ -719,6 +719,23 @@ private suspend fun convertToPdf(ctx: Context, vm: AppViewModel, src: DocRef): D
             DocFormat.DOCX -> vm.io.open(src).use { WordSession.open(it) }.use { s -> val c = s.read(); PdfExport.write(PdfExport.fromContent(c, tocTitle = ctx.getString(R.string.toc_title)), c.header, c.footer, c.hasPageNumbers, out, page = PdfExport.page(c.pageSize, c.margins, c.columns, c.columnGapTwips)) }
             DocFormat.DOC -> vm.io.open(src).use { WordSession.importDoc(it) }.use { s -> val c = s.read(); PdfExport.write(PdfExport.fromContent(c), "", "", true, out) }
             DocFormat.TXT -> PdfTools.textToPdf(vm.io.open(src).use { PlainText.read(it) }.text, out)
+            DocFormat.ODT, DocFormat.RTF -> vm.io.open(src).use { i -> WordSession.fromImport(if (format == DocFormat.ODT) io.matita.engine.convert.OdtReader.read(i) else io.matita.engine.convert.RtfReader.read(i)) }
+                .use { s -> val c = s.read(); PdfExport.write(PdfExport.fromContent(c, tocTitle = ctx.getString(R.string.toc_title)), c.header, c.footer, c.hasPageNumbers, out) }
+            DocFormat.ODS -> vm.io.open(src).use { SheetSession.importOds(it) }.use { s ->
+                val areas = s.sheetNames.indices.map { i -> val (r, c) = s.usedSize(i); s.displayRange(i, CellRangeAddress(0, r - 1, 0, c - 1)) }
+                PdfExport.write(areas, "", "", true, out)
+            }
+            DocFormat.ODP, DocFormat.PPT -> vm.io.open(src).use { i -> (if (format == DocFormat.ODP) io.matita.engine.convert.OdpReader.read(i) else io.matita.engine.convert.PptReader.read(i)).let { (size, slides) -> SlidesSession.fromImport(size, slides) } }.use { s ->
+                val (sw, sh) = s.size
+                val w = 842; val h = (842.0 * sh / sw).toInt()
+                val doc = PdfDocument()
+                for (i in 0 until s.slideCount) {
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, i + 1).create())
+                    SlideRenderer.draw(page.canvas, s.slide(i), sw, sh, w, h)
+                    doc.finishPage(page)
+                }
+                doc.writeTo(out); doc.close()
+            }
             DocFormat.XLSX, DocFormat.XLS, DocFormat.CSV -> {
                 val s = if (format == DocFormat.CSV) vm.io.open(src).use { SheetSession.openCsv(it) } else vm.io.open(src).use { SheetSession.open(it) }
                 s.use {

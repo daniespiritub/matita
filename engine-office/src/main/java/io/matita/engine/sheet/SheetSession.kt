@@ -1172,6 +1172,10 @@ class SheetSession private constructor(
         fun open(input: InputStream, locale: Locale = Locale.getDefault()): SheetSession =
             SheetSession(WorkbookFactory.create(input), false, locale)
 
+        /** An OpenDocument spreadsheet, read into an Excel workbook (sheets, values, formulas, bold). */
+        fun importOds(input: InputStream, locale: Locale = Locale.getDefault()): SheetSession =
+            SheetSession(io.matita.engine.convert.OdsReader.read(input), false, locale)
+
         fun createNew(sheetName: String, locale: Locale = Locale.getDefault()): SheetSession {
             val wb = XSSFWorkbook()
             wb.createSheet(sheetName)

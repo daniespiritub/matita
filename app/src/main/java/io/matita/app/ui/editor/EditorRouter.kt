@@ -59,9 +59,34 @@ fun EditorRouter(vm: AppViewModel, ref: DocRef, page: Int = 0) {
             DocFormat.PPTX -> SlidesEditorScreen(vm, ref)
             DocFormat.PDF -> PdfViewerScreen(vm, ref, page)
             DocFormat.JPEG, DocFormat.PNG -> ImageScreen(vm, ref)
-            DocFormat.ODT, DocFormat.ODS, DocFormat.ODP, DocFormat.RTF, DocFormat.PPT ->
-                Unsupported(vm, ref, stringResource(R.string.unsupported_format, f.extension.uppercase()), canShare = true)
+            DocFormat.ODT, DocFormat.ODS, DocFormat.ODP, DocFormat.RTF, DocFormat.PPT -> ImportOpen(vm, ref, f)
             DocFormat.UNKNOWN -> Unsupported(vm, ref, stringResource(R.string.unsupported_unknown), canShare = true)
+        }
+    }
+}
+
+/**
+ * LibreOffice files, RTF and old PowerPoint: turned into a Word, Excel or PowerPoint copy in My
+ * documents (the original is not touched) and opened there. Opening the same file again reuses it.
+ */
+@Composable
+private fun ImportOpen(vm: AppViewModel, ref: DocRef, f: DocFormat) {
+    val ctx = LocalContext.current
+    var failed by remember(ref) { mutableStateOf<Throwable?>(null) }
+    LaunchedEffect(ref) {
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { io.matita.app.data.Imported.copyFor(ctx, vm, ref, f) } }
+            .onSuccess { (copy, fresh) ->
+                if (fresh) vm.say(ctx.getString(R.string.imported_as_copy, f.extension.uppercase(), copy.name))
+                vm.replace(io.matita.app.ui.nav.Screen.Editor(copy))
+            }
+            .onFailure { failed = it }
+    }
+    failed?.let { Unsupported(vm, ref, friendlyError(it), canShare = true); return }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Spacer(Modifier.size(16.dp))
+            Text(stringResource(R.string.importing_format, f.extension.uppercase()), style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

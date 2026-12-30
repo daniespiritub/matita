@@ -515,6 +515,14 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                             val frozen = s?.isTopRowFrozen(sheet) == true && version >= 0
                             DropdownMenuItem(text = { Text(stringResource(if (frozen) R.string.unfreeze_row else R.string.freeze_row)) }, onClick = { menu = false; mutate { it.setTopRowFrozen(sheet, !frozen) } })
                             HorizontalDivider()
+                            if (s != null) DropdownMenuItem(text = { Text(stringResource(R.string.save_as_ods)) }, onClick = {
+                                menu = false
+                                scope.launch {
+                                    runCatching { val bytes = java.io.ByteArrayOutputStream().also { io.matita.engine.convert.OdfWriters.writeOds(s, it) }.toByteArray()
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.library.createFile("", initialRef.name.substringBeforeLast('.') + ".ods") { it.write(bytes) } }
+                                    }.onSuccess { vm.say(ctx.getString(R.string.exported_to_library, it.name)) }.onFailure { vm.say(friendlyError(ctx, it)) }
+                                }
+                            })
                             DropdownMenuItem(text = { Text(stringResource(R.string.versions)) }, onClick = { menu = false; scope.launch { if (state == SaveState.DIRTY && !save(true)) return@launch; showVersions = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_pdf)) }, onClick = { menu = false; exportPdf { f -> scope.launch { val e = vm.library.import("", f.name, f.inputStream()); vm.say(ctx.getString(R.string.exported_to_library, e.name)) } } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, onClick = { menu = false; exportPdf { f -> Printing.printFile(ctx, f, initialRef.name) } })

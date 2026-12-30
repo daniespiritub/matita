@@ -1194,4 +1194,8 @@
     <string name="version_restore_body">The document becomes as it was %1$s. What it has now is kept as another version, so you can come back to it.</string>
     <string name="version_restored">Version restored</string>
     <string name="version_of">version of %1$s</string>
+    <string name="importing_format">Opening the %1$s file…</string>
+    <string name="imported_as_copy">The %1$s file was opened as «%2$s» in My documents; the original is unchanged. «Save as ODT/ODS» writes it back in LibreOffice’s format.</string>
+    <string name="save_as_odt">Save as ODT (LibreOffice)</string>
+    <string name="save_as_ods">Save as ODS (LibreOffice)</string>
 </resources>

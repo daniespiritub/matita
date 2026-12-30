@@ -1200,6 +1200,29 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
          * New deck in 16:9 (as PowerPoint and Google Slides make them today) with a title slide.
          * [theme] sets the theme's colours, so every new slide, shape and text follows it.
          */
+        /**
+         * A presentation from one read in another format (OpenDocument, old PowerPoint): every
+         * slide's texts and pictures, scaled from its page to a 16:9 slide and placed as they were.
+         */
+        fun fromImport(size: Pair<Double, Double>, slides: List<io.matita.engine.convert.ImportSlide>): SlidesSession {
+            val s = createNew("", "")
+            val (pw, ph) = size
+            val k = minOf(960.0 / pw, 540.0 / ph)
+            val ox = (960.0 - pw * k) / 2; val oy = (540.0 - ph * k) / 2
+            fun box(x: Double, y: Double, w: Double, h: Double) = Box(((ox + x * k) * 12700).toLong(), ((oy + y * k) * 12700).toLong(), (w * k * 12700).toLong().coerceAtLeast(12700), (h * k * 12700).toLong().coerceAtLeast(12700))
+            for (sl in slides) {
+                val i = s.addSlide(NewSlideLayout.BLANK)
+                for (p in sl.pictures) runCatching { s.addPicture(i, p.bytes, p.png, box(p.x, p.y, p.w, p.h)) }
+                for (t in sl.texts) {
+                    val id = s.addTextBox(i, box(t.x, t.y, t.w, t.h), t.text)
+                    val size = (t.sizePt ?: if (t.title) 36f else 20f) * k.toFloat()
+                    runCatching { s.setTextStyle(i, id, sizePt = size.coerceIn(8f, 96f), bold = if (t.title || t.bold) true else null) }
+                }
+            }
+            if (s.slideCount > 1) s.deleteSlide(0)
+            return s
+        }
+
         fun createNew(title: String, subtitle: String, background: Int? = null, theme: DeckTheme? = null): SlidesSession {
             val ppt = XMLSlideShow()
             widen(ppt)

@@ -419,6 +419,15 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 if (!isTxt && loaded?.session != null) item(R.string.review) { showReview = true }
                                 if (ref?.isInternal == true) item(R.string.rename) { askRename = true }
                                 item(R.string.save_copy) { askCopy = true }
+                                if (!isTxt) item(R.string.save_as_odt) {
+                                    // LibreOffice's own format, as a copy next to this one.
+                                    val content = controller.content()
+                                    scope.launch {
+                                        runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                            vm.library.createFile("", withExtension(initialRef.name, "odt")) { io.matita.engine.convert.OdfWriters.writeOdt(content, it) }
+                                        } }.onSuccess { vm.say(ctx.getString(R.string.exported_to_library, it.name)) }.onFailure { vm.say(friendlyError(ctx, it)) }
+                                    }
+                                }
                                 if (original.canRestore) item(R.string.revert_opened) { askRevert = true }
                                 if (ref != null) item(R.string.versions) { scope.launch { if (dirty && !save(true)) return@launch; showVersions = true } }
                                 item(R.string.word_count) { showCounts = true }

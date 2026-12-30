@@ -1675,6 +1675,62 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             return s
         }
 
+        /**
+         * A Word document from one read in another format (OpenDocument, RTF): paragraphs with
+         * their look, headings, lists through the editor's own model; tables and pictures in place.
+         */
+        fun fromImport(d: io.matita.engine.convert.ImportDoc): WordSession {
+            val mark = "⁣MATITA-OBJ:"
+            val s = createNew()
+            val c = s.read()
+            val objects = ArrayList<io.matita.engine.convert.ImportDoc.Item>()
+            val paras = d.items.map { item ->
+                when (item) {
+                    is io.matita.engine.convert.ImportDoc.Para -> {
+                        val h = if (item.title) 1 else item.heading.coerceIn(0, 3)
+                        WordParagraph(-1, item.runs.ifEmpty { listOf(TextRun("")) }, item.align,
+                            styleId = if (item.title) "Title" else if (h > 0) "Heading$h" else null, headingLevel = h,
+                            isList = item.list != null, listKind = item.list, listLevel = item.listLevel.coerceIn(0, 8), listId = item.listId)
+                    }
+                    else -> { objects += item; WordParagraph(-1, listOf(TextRun(mark + (objects.size - 1)))) }
+                }
+            }.ifEmpty { listOf(WordParagraph(-1, listOf(TextRun("")))) }
+            s.apply(c.copy(blocks = listOf(WordBlock.Text(paras))))
+            // Placeholders become the real tables and pictures.
+            for (p in s.doc.paragraphs.toList()) {
+                val t = p.text
+                if (!t.startsWith(mark)) continue
+                when (val o = objects.getOrNull(t.removePrefix(mark).trim().toIntOrNull() ?: -1)) {
+                    is io.matita.engine.convert.ImportDoc.Table -> {
+                        val cols = o.rows.maxOf { it.size }.coerceAtLeast(1)
+                        val tbl = s.doc.insertNewTbl(p.ctp.newCursor())
+                        o.rows.forEachIndexed { ri, row ->
+                            val tr = if (ri == 0) tbl.getRow(0) else tbl.createRow()
+                            while (tr.tableCells.size < cols) tr.addNewTableCell()
+                            for (ci in 0 until cols) tr.getCell(ci).text = row.getOrNull(ci).orEmpty()
+                        }
+                        listOf(org.apache.poi.xwpf.usermodel.XWPFTable.XWPFBorderType.SINGLE).forEach { b ->
+                            tbl.setInsideHBorder(b, 4, 0, "BFBFBF"); tbl.setInsideVBorder(b, 4, 0, "BFBFBF")
+                            tbl.setTopBorder(b, 4, 0, "BFBFBF"); tbl.setBottomBorder(b, 4, 0, "BFBFBF"); tbl.setLeftBorder(b, 4, 0, "BFBFBF"); tbl.setRightBorder(b, 4, 0, "BFBFBF")
+                        }
+                        s.doc.removeBodyElement(s.doc.getPosOfParagraph(p))
+                    }
+                    is io.matita.engine.convert.ImportDoc.Image -> {
+                        while (p.runs.isNotEmpty()) p.removeRun(0)
+                        p.alignment = ParagraphAlignment.CENTER
+                        val k = minOf(1.0, 450.0 / o.widthPt)
+                        p.createRun().addPicture(java.io.ByteArrayInputStream(o.bytes),
+                            if (o.png) org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_PNG else org.apache.poi.xwpf.usermodel.Document.PICTURE_TYPE_JPEG,
+                            if (o.png) "image.png" else "image.jpg", org.apache.poi.util.Units.toEMU(o.widthPt * k), org.apache.poi.util.Units.toEMU(o.heightPt * k))
+                    }
+                    else -> {}
+                }
+            }
+            val bytes = java.io.ByteArrayOutputStream().also { s.doc.write(it) }.toByteArray()
+            s.close()
+            return open(java.io.ByteArrayInputStream(bytes))
+        }
+
         /** A new empty document with its own named styles (Normal, Title, Heading 1–3, Quote). */
         fun createNew(): WordSession {
             val doc = XWPFDocument()

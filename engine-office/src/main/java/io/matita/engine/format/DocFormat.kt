@@ -21,16 +21,16 @@ enum class DocFormat(
 ) {
     DOCX(DocFamily.TEXT, "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", true, true),
     DOC(DocFamily.TEXT, "doc", "application/msword", true, false), // text-only import via HWPF
-    ODT(DocFamily.TEXT, "odt", "application/vnd.oasis.opendocument.text", false, false),
-    RTF(DocFamily.TEXT, "rtf", "application/rtf", false, false),
+    ODT(DocFamily.TEXT, "odt", "application/vnd.oasis.opendocument.text", true, false), // opened as a Word copy; saved back with «Save as ODT»
+    RTF(DocFamily.TEXT, "rtf", "application/rtf", true, false),
     TXT(DocFamily.TEXT, "txt", "text/plain", true, true),
     XLSX(DocFamily.SPREADSHEET, "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true, true),
     XLS(DocFamily.SPREADSHEET, "xls", "application/vnd.ms-excel", true, true),
-    ODS(DocFamily.SPREADSHEET, "ods", "application/vnd.oasis.opendocument.spreadsheet", false, false),
+    ODS(DocFamily.SPREADSHEET, "ods", "application/vnd.oasis.opendocument.spreadsheet", true, false),
     CSV(DocFamily.SPREADSHEET, "csv", "text/csv", true, true),
     PPTX(DocFamily.PRESENTATION, "pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", true, true),
-    PPT(DocFamily.PRESENTATION, "ppt", "application/vnd.ms-powerpoint", false, false),
-    ODP(DocFamily.PRESENTATION, "odp", "application/vnd.oasis.opendocument.presentation", false, false),
+    PPT(DocFamily.PRESENTATION, "ppt", "application/vnd.ms-powerpoint", true, false),
+    ODP(DocFamily.PRESENTATION, "odp", "application/vnd.oasis.opendocument.presentation", true, false),
     PDF(DocFamily.PDF, "pdf", "application/pdf", true, true),
     JPEG(DocFamily.IMAGE, "jpg", "image/jpeg", true, false),
     PNG(DocFamily.IMAGE, "png", "image/png", true, false),
