@@ -122,6 +122,12 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
     - **Comentarios y cambios**: cada persona con un círculo de iniciales y su color (nunca el rojo de lo eliminado); el texto añadido se muestra sin espacios sueltos subrayados.
     - Una vez, tras reinstalar, «Mis documentos» mostró solo la carpeta «Recibidos»; al reabrir la app volvió a verse todo y no se ha podido repetir.
     Tests: `WordFidelityTest.insertedTableOfContents` comprueba también el título y las líneas leídas. Totales: motor en PC 43/43; en el móvil motor de oficina 14/14, PDF 14/14, app 16/16.
+52. Aspecto frente a WPS (30-12-2026), en el S21 (WPS instalado para comparar, sin iniciar sesión ni darle permisos):
+    - Nitidez: miniaturas de páginas y gráficos se dibujan a los píxeles que ocupan (antes se estiraban).
+    - Colores: selección en azul (no gris), insignias y fichas de «Crear» en color sólido, todos los papeles del tema definidos (adiós al lila de Material), fondo oscuro más profundo. Claro y oscuro revisados.
+    - Barras de herramientas flotantes en cápsula en texto, hojas, presentaciones y PDF, sin corte con el fondo del documento; vertical y horizontal.
+    - Galería «Nuevo»: 4 plantillas de texto, 4 de hoja (factura, presupuesto, horario, tareas, con fórmulas) y 5 estilos de presentación con diseño propio; miniaturas reales; crear factura, currículum y presentación abre cada uno en su editor. Encontrado y corregido: solo la imagen respondía al toque (ahora toda la tarjeta); la raya del estilo Blanco pisaba el subtítulo; los títulos de documentos nuevos no tenían espacio encima (ahora 18 pt como en Word).
+    Tests nuevos: `TemplatesTest.everyTemplateOpens` (8 plantillas × 3 idiomas), `sheetsCalculate` (factura 302,67 con 18 %, presupuesto 490). Totales: motor en PC 45/45; en el móvil motor de oficina 14/14, app 16/16.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

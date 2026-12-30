@@ -262,6 +262,7 @@ private fun AppContent(vm: AppViewModel) {
                 is Screen.Sign -> SignScreen(vm, screen.ref, screen.guided)
                 is Screen.Scanner -> ScannerScreen(vm, screen.sendAfter, screen.images)
                 is Screen.Ocr -> io.matita.app.ui.ocr.OcrScreen(vm, screen.refs)
+                is Screen.Templates -> io.matita.app.ui.home.TemplateGalleryScreen(vm, screen.family)
                 Screen.Guides -> io.matita.app.ui.guide.GuideListScreen(vm)
                 is Screen.Guide -> GuideScreen(vm, screen.kind)
             }

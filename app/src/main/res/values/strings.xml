@@ -1129,4 +1129,22 @@
     <string name="chart_insert_slide">Insert</string>
     <string name="toc_live_hint">Follows your headings as you write. Page numbers show in the page view, when printing and in Word.</string>
     <string name="toc_no_headings">No headings yet. Give a line the style Heading 1, 2 or 3 and it appears here.</string>
+    <string name="new_title">New</string>
+    <string name="blank">Blank</string>
+    <string name="tpl_letter">Letter</string>
+    <string name="tpl_letter_hint">Formal letter with sender, date and subject</string>
+    <string name="tpl_resume">Résumé</string>
+    <string name="tpl_resume_hint">Profile, experience, education and skills</string>
+    <string name="tpl_report">School work or report</string>
+    <string name="tpl_report_hint">Title, headings ready for an index, sources</string>
+    <string name="tpl_minutes">Meeting minutes</string>
+    <string name="tpl_minutes_hint">Agenda, decisions and next steps</string>
+    <string name="tpl_invoice">Invoice</string>
+    <string name="tpl_invoice_hint">Amounts, tax and total add up by themselves</string>
+    <string name="tpl_budget">Monthly budget</string>
+    <string name="tpl_budget_hint">Income and expenses, planned against actual</string>
+    <string name="tpl_timetable">Weekly timetable</string>
+    <string name="tpl_timetable_hint">Monday to Friday, by the hour, in colour</string>
+    <string name="tpl_tasks">Task list</string>
+    <string name="tpl_tasks_hint">Who, by when and status, each in its colour</string>
 </resources>

@@ -162,8 +162,10 @@ fun rememberToolRunner(vm: AppViewModel): ToolRunner {
         vm.use(tool.name)
         when (tool) {
             Tool.OPEN -> { pendingSign = false; openDoc.launch(OPENABLE_MIMES) }
-            Tool.NEW_TEXT, Tool.NEW_SHEET -> create(tool)
-            Tool.NEW_SLIDES -> showSlides = true
+            // «New» opens the gallery: blank first, then Matita's own templates.
+            Tool.NEW_TEXT -> vm.go(Screen.Templates(io.matita.engine.format.DocFamily.TEXT))
+            Tool.NEW_SHEET -> vm.go(Screen.Templates(io.matita.engine.format.DocFamily.SPREADSHEET))
+            Tool.NEW_SLIDES -> vm.go(Screen.Templates(io.matita.engine.format.DocFamily.PRESENTATION))
             Tool.SCAN -> vm.go(Screen.Scanner())
             Tool.SIGN -> { pendingSign = true; openDoc.launch(arrayOf(DocFormat.PDF.mime)) }
             Tool.READ_PDF -> { pendingSign = false; openDoc.launch(arrayOf(DocFormat.PDF.mime)) }
@@ -214,6 +216,28 @@ val SLIDE_TEMPLATES = listOf(
 )
 
 /** The full theme behind each template's background colour. */
+/**
+ * A new presentation in one of Matita's styles: theme colours plus its own design on the master
+ * (bands, circles), drawn behind every slide and kept by PowerPoint too.
+ */
+fun newDeck(title: String, subtitle: String, bg: Int?): io.matita.engine.slides.SlidesSession {
+    val s = io.matita.engine.slides.SlidesSession.createNew(title, subtitle, bg, deckTheme(bg))
+    val W = 12192000L; val H = 6858000L
+    fun box(x: Double, y: Double, w: Double, h: Double) = io.matita.engine.slides.Box((x * W).toLong(), (y * H).toLong(), (w * W).toLong(), (h * H).toLong())
+    fun round(x: Double, y: Double, d: Double) = io.matita.engine.slides.Box((x * W).toLong(), (y * H).toLong(), (d * W).toLong(), (d * W).toLong())
+    when (bg) {
+        null -> { s.addDesignShape(box(0.0, 0.94, 1.0, 0.06), "rect", 0x3451D1); s.addDesignShape(box(0.46, 0.505, 0.08, 0.010), "rect", 0x3451D1) }
+        0xF4EDE0 -> { s.addDesignShape(round(0.76, 0.58, 0.36), "ellipse", 0xEADFCB); s.addDesignShape(box(0.0, 0.0, 0.03, 1.0), "rect", 0xC0622F) }
+        0xE3EEF8 -> { s.addDesignShape(round(0.70, -0.38, 0.46), "ellipse", 0xC8DBF0); s.addDesignShape(round(0.07, 0.78, 0.045), "ellipse", 0x2F6DB5) }
+        0xE2F2EA -> { s.addDesignShape(box(0.0, 0.87, 1.0, 0.03), "rect", 0xBFE3CF); s.addDesignShape(box(0.0, 0.90, 1.0, 0.10), "rect", 0x2E8B57) }
+        0x1E2430 -> { s.addDesignShape(round(0.68, 0.50, 0.52), "ellipse", 0x283043); s.addDesignShape(box(0.08, 0.30, 0.006, 0.40), "rect", 0xE07A5F) }
+    }
+    // The design is read from the file: written out and opened again.
+    val bytes = java.io.ByteArrayOutputStream().also { s.save(it) }.toByteArray()
+    s.close()
+    return io.matita.engine.slides.SlidesSession.open(bytes.inputStream())
+}
+
 fun deckTheme(bg: Int?): io.matita.engine.slides.DeckTheme? = when (bg) {
     0xF4EDE0 -> io.matita.engine.slides.DeckTheme(0xF4EDE0, 0x3B2F2A, listOf(0xC0622F, 0x8C6D46, 0x5B7553, 0xD4A35B, 0x7A5C8A, 0x3E6F8E))
     0xE3EEF8 -> io.matita.engine.slides.DeckTheme(0xE3EEF8, 0x1D2B3A, listOf(0x2F6DB5, 0x3AA6B9, 0x5A8F29, 0xF2A541, 0x8E5BA8, 0xD9534F))

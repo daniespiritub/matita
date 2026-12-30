@@ -40,6 +40,8 @@ Corners: 8 / 12 / 16 / 22 / 28 dp (extraSmall → extraLarge). Groups and cards 
 - **Settings groups**: `ActionGroup(dividerInset = 16.dp)` holding radio rows, switch rows and `LinkRow`s (neutral outlined icon, bodyLarge label, chevron or open-in-new for browser links; destructive rows in `error`). Explanations go under the group as footers (bodyMedium, onSurfaceVariant), never as loose paragraphs between controls. Slider step ticks hidden.
 - **Document "paper"** (text editor, sheet cells, slides): always white, whatever the app theme. Sheet grid lines are 1 px #DADCE0 drawn on the right/bottom edge only; the active cell gets a 2 dp primary border; selected row/column headers a 10 % primary tint.
 
+- **Template gallery** («Nuevo», `ui/home/TemplateGallery.kt`): segmented Textos / Hojas / Presentaciones; adaptive grid of white cards (14 dp corners, hairline, 3 dp shadow) whose pictures are drawn from the real document (text: the app's page engine; sheets: the grid's own cells; slides: the slide renderer) at the card's pixels; blank first, shown as a family-tinted «+». The whole card (picture, name, hint) is one tap target. Templates (`engine-office/templates/Templates.kt`) are made by the engines in the person's language; slide styles carry their own design on the master (bands, circles, accent rule).
+
 ## Layout
 16 dp side gutter; 12 dp between stacked groups; section titles titleMedium onSurfaceVariant with more space above than below. Content width capped at 720 dp (simple) and 840 dp (balanced/advanced/library) and centred on wide windows. Edge-to-edge with horizontal safe-drawing insets.
 

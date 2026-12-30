@@ -21,6 +21,8 @@ sealed interface Screen {
     data class Sign(val ref: DocRef, val guided: Boolean = false) : Screen
     data class Scanner(val sendAfter: Boolean = false, val images: List<DocRef> = emptyList()) : Screen
     data class Ocr(val refs: List<DocRef> = emptyList()) : Screen
+    /** «New»: the gallery of blank documents, templates and slide styles. */
+    data class Templates(val family: io.matita.engine.format.DocFamily) : Screen
     data object Guides : Screen
     data class Guide(val kind: GuideKind) : Screen
 }

@@ -1128,4 +1128,22 @@
     <string name="chart_insert_slide">Insertar</string>
     <string name="toc_live_hint">Sigue a tus títulos mientras escribes. Los números de página se ven en la vista de página, al imprimir y en Word.</string>
     <string name="toc_no_headings">Aún no hay títulos. Da a una línea el estilo Título 1, 2 o 3 y aparecerá aquí.</string>
+    <string name="new_title">Nuevo</string>
+    <string name="blank">En blanco</string>
+    <string name="tpl_letter">Carta</string>
+    <string name="tpl_letter_hint">Carta formal con remitente, fecha y asunto</string>
+    <string name="tpl_resume">Currículum</string>
+    <string name="tpl_resume_hint">Perfil, experiencia, formación y habilidades</string>
+    <string name="tpl_report">Trabajo o informe</string>
+    <string name="tpl_report_hint">Título, apartados listos para el índice y bibliografía</string>
+    <string name="tpl_minutes">Acta de reunión</string>
+    <string name="tpl_minutes_hint">Orden del día, acuerdos y próximos pasos</string>
+    <string name="tpl_invoice">Factura</string>
+    <string name="tpl_invoice_hint">Importes, impuesto y total se calculan solos</string>
+    <string name="tpl_budget">Presupuesto mensual</string>
+    <string name="tpl_budget_hint">Ingresos y gastos, previsto frente a real</string>
+    <string name="tpl_timetable">Horario semanal</string>
+    <string name="tpl_timetable_hint">De lunes a viernes, por horas y a color</string>
+    <string name="tpl_tasks">Lista de tareas</string>
+    <string name="tpl_tasks_hint">Quién, para cuándo y estado, cada uno con su color</string>
 </resources>

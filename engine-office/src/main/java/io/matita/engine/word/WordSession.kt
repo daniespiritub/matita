@@ -1687,7 +1687,9 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                 if (id != "Normal") { st.addNewBasedOn().`val` = "Normal"; st.addNewNext().`val` = "Normal" }
                 st.addNewQFormat()
                 val ppr = st.addNewPPr()
-                ppr.addNewSpacing().apply { after = BigInteger.valueOf(160); line = BigInteger.valueOf(276) }
+                // Headings keep air above them, as Word's own do (18 pt before a heading 1).
+                val before = when (id) { "Heading1" -> 360; "Heading2" -> 240; "Heading3" -> 200; else -> 0 }
+                ppr.addNewSpacing().apply { after = BigInteger.valueOf(if (id.startsWith("Heading")) 80 else 160); line = BigInteger.valueOf(276); if (before > 0) this.before = BigInteger.valueOf(before.toLong()) }
                 if (outline != null) ppr.addNewOutlineLvl().`val` = BigInteger.valueOf(outline.toLong())
                 val rpr = st.addNewRPr()
                 rpr.addNewSz().`val` = BigInteger.valueOf(sizeHalfPt.toLong())

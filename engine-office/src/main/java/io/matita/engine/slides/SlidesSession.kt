@@ -434,6 +434,35 @@ class SlidesSession private constructor(private var ppt: XMLSlideShow) : AutoClo
         return id
     }
 
+    /**
+     * Adds a shape to the deck's design (the slide master): drawn behind every slide, never
+     * selected or moved by mistake, as PowerPoint's own themes do. Takes effect once the file is
+     * read again (save and open).
+     */
+    fun addDesignShape(box: Box, geometry: String, fill: Int) {
+        val master = ppt.slideMasters.first()
+        val tree = master.xmlObject.cSld.spTree
+        val id = (master.shapes.maxOfOrNull { it.shapeId } ?: 1) + 100 + tree.sizeOfSpArray()
+        val sp = tree.addNewSp()
+        sp.addNewNvSpPr().apply {
+            addNewCNvPr().apply { this.id = id.toLong(); name = "Design $id" }
+            addNewCNvSpPr()
+            addNewNvPr()
+        }
+        writeXfrm(sp, box)
+        sp.spPr.addNewPrstGeom().apply { prst = STShapeType.Enum.forString(geometry) ?: STShapeType.RECT; addNewAvLst() }
+        sp.spPr.addNewSolidFill().addNewSrgbClr().`val` = rgbBytes(fill)
+        sp.spPr.addNewLn().addNewNoFill()
+        // Behind the title and the text: first in the tree.
+        val src = sp.newCursor(); val dst = tree.newCursor()
+        try {
+            dst.toFirstChild() // nvGrpSpPr
+            dst.toNextSibling() // grpSpPr
+            dst.toEndToken(); dst.toNextToken()
+            src.moveXml(dst)
+        } finally { src.dispose(); dst.dispose() }
+    }
+
     /** A shape id not used on the slide, groups included. */
     private fun newShapeId(s: XSLFSlide): Int {
         fun maxIn(shapes: List<XSLFShape>): Int = shapes.maxOfOrNull { if (it is XSLFGroupShape) maxOf(it.shapeId, maxIn(it.shapes)) else it.shapeId } ?: 1
