@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.IntSize
 import io.matita.pdf.PdfRect
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TextFields
@@ -130,7 +132,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private enum class Mode { READ, HIGHLIGHT, COMMENT, TEXT }
+private enum class Mode { READ, HIGHLIGHT, COMMENT, TEXT, EDIT }
 
 /** A highlight made but not saved yet: one rectangle per line, in PDF user space. */
 private class Draft(val page: Int, val rects: List<PdfRect>, val rgb: Int, val style: io.matita.pdf.MarkStyle = io.matita.pdf.MarkStyle.HIGHLIGHT, val text: String? = null)
@@ -227,6 +229,9 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
     var busy by remember { mutableStateOf<String?>(null) }
     var mode by remember { mutableStateOf(Mode.READ) }
     var pending by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) } // page, u, v for comment/text
+    // Editing printed text: the lines of each page that can be rewritten, and the one being changed.
+    val editLines = remember { androidx.compose.runtime.mutableStateMapOf<Int, List<io.matita.pdf.PdfTextLine>>() }
+    var editLine by remember { mutableStateOf<Pair<Int, io.matita.pdf.PdfTextLine>?>(null) }
     var placing by remember { mutableStateOf<TextDraft?>(null) }
     var menu by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -481,6 +486,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                     t(Icons.Outlined.Draw, R.string.sign) { leaveHighlight { vm.go(Screen.Sign(ref)) } }
                     t(Icons.Outlined.BorderColor, R.string.highlight, mode == Mode.HIGHLIGHT) { if (mode == Mode.HIGHLIGHT) leaveHighlight { mode = Mode.READ } else mode = Mode.HIGHLIGHT }
                     t(Icons.AutoMirrored.Outlined.Comment, R.string.comment, mode == Mode.COMMENT) { leaveHighlight { mode = if (mode == Mode.COMMENT) Mode.READ else Mode.COMMENT } }
+                    t(Icons.Outlined.DriveFileRenameOutline, R.string.edit_pdf_text, mode == Mode.EDIT) { leaveHighlight { mode = if (mode == Mode.EDIT) Mode.READ else Mode.EDIT } }
                     t(Icons.Outlined.TextFields, R.string.add_text, mode == Mode.TEXT) { leaveHighlight { mode = if (mode == Mode.TEXT) Mode.READ else Mode.TEXT } }
                     if (!simple) t(Icons.Outlined.EditNote, R.string.fill_form) { menu = false; scope.launch {
                         forms = withContext(Dispatchers.IO) { runCatching { PdfTools.formFields(vm.io.open(ref), password) }.getOrDefault(emptyList()) }
@@ -502,7 +508,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                 val annotatedSuffix = stringResource(R.string.suffix_annotated)
                 var savesHere by remember(ref) { mutableStateOf(false) }
                 LaunchedEffect(ref, password, revision) { savesHere = isCopyFor(vm, ref, annotatedSuffix, password) }
-                val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (erasing) R.string.mode_eraser_hint else if (markStyle.isShape) R.string.mode_shape_hint else if (markStyle.isPlaced) R.string.mode_place_hint else if (pencil) R.string.mode_pen_hint else if (savesHere) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; else -> R.string.mode_text_hint })
+                val hint = stringResource(when (mode) { Mode.HIGHLIGHT -> if (erasing) R.string.mode_eraser_hint else if (markStyle.isShape) R.string.mode_shape_hint else if (markStyle.isPlaced) R.string.mode_place_hint else if (pencil) R.string.mode_pen_hint else if (savesHere) R.string.mode_highlight_hint_here else R.string.mode_highlight_hint; Mode.COMMENT -> R.string.mode_comment_hint; Mode.EDIT -> R.string.mode_edit_text_hint; else -> R.string.mode_text_hint })
                 var hintOpen by remember(mode) { mutableStateOf(seenHints[mode] != true) }
                 LaunchedEffect(mode) { if (seenHints[mode] != true) { seenHints[mode] = true; prefs.edit().putBoolean("hint_" + mode.name, true).apply() } }
                 @Composable fun Hint(m: Modifier) = Text(hint, m.clickable(onClickLabel = stringResource(R.string.show_more)) { hintOpen = !hintOpen },
@@ -635,7 +641,14 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                             .width(with(density) { (widthPx * zoom).toDp() }).fillMaxHeight()
                             .graphicsLayer { translationX = -hOffset.coerceIn(0f, widthPx * (zoom - 1f)) }) {
                         items(d.pageCount) { i ->
+                            // In «Edit text» each page's lines are read once (and again after a change).
+                            if (mode == Mode.EDIT) LaunchedEffect(i, revision, ref) {
+                                if (editLines[i] == null) editLines[i] = withContext(Dispatchers.IO) {
+                                    runCatching { vm.io.open(ref).use { io.matita.pdf.PdfTextEdit.lines(it, password, i) } }.getOrDefault(emptyList())
+                                }
+                            }
                             PdfPage(d, i, (widthPx * renderStep).roundToInt(), mode, look = look,
+                                editBoxes = if (mode == Mode.EDIT) editLines[i]?.map { d.displayBox(i, it.rect) } else null,
                                 saved = d.highlights(i).filter { (i to it.index) !in erased },
                                 drafts = drafts.filter { it.page == i }.map { io.matita.pdf.PdfMark(io.matita.pdf.PdfMark.Kind.HIGHLIGHT, it.rects, it.rgb, it.text, -1, it.style) }, marker = marker,
                                 tool = markStyle, erasing = erasing,
@@ -665,6 +678,16 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                                 onTap = { u, v ->
                                     when (mode) {
                                         Mode.COMMENT, Mode.TEXT -> pending = Triple(i, u, v)
+                                        Mode.EDIT -> {
+                                            val lines = editLines[i].orEmpty()
+                                            // The line under the finger, or the nearest one a little above or below.
+                                            val hit = lines.minByOrNull { l -> val f = d.displayBox(i, l.rect)
+                                                val dx = if (u < f.left) f.left - u else if (u > f.right) u - f.right else 0f
+                                                val dy = if (v < f.top) f.top - v else if (v > f.bottom) v - f.bottom else 0f
+                                                dx * 3 + dy }?.takeIf { l -> val f = d.displayBox(i, l.rect); v in (f.top - 0.02f)..(f.bottom + 0.02f) && u in (f.left - 0.05f)..(f.right + 0.05f) }
+                                            if (hit != null) editLine = i to hit
+                                            else vm.say(ctx.getString(if (lines.isEmpty()) R.string.edit_text_none_here else R.string.edit_text_tap_line))
+                                        }
                                         Mode.HIGHLIGHT -> eraseAt(d, i, u, v)
                                         Mode.READ -> {
                                             // A link opens, a note shows its text; anywhere else toggles full screen.
@@ -705,6 +728,16 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
         }
     }
 
+    editLine?.let { (pageIndex, line) ->
+        EditTextLineDialog(line, onDismiss = { editLine = null }) { newText ->
+            editLine = null
+            var covered = false
+            apply(R.string.suffix_edited, onDone = {
+                editLines.clear()
+                vm.say(ctx.getString(if (covered) R.string.edit_text_covered else R.string.edit_text_done))
+            }) { input, out -> covered = !io.matita.pdf.PdfTextEdit.replace(input, password, pageIndex, line.index, newText, out).removed }
+        }
+    }
     pending?.let { (pageIndex, u, v) ->
         val editing = placing?.takeIf { mode == Mode.TEXT || it.page == pageIndex }
         var text by remember { mutableStateOf(editing?.text ?: "") }
@@ -860,6 +893,7 @@ private fun PdfPage(
     d: PdfDoc, i: Int, widthPx: Int, mode: Mode, saved: List<io.matita.pdf.PdfMark>, drafts: List<io.matita.pdf.PdfMark>, marker: Int,
     selected: List<PdfRect>?, search: SearchState?,
     placing: TextDraft? = null, onMovePlacing: (Float, Float) -> Unit = { _, _ -> }, look: PageLook = PageLook.NORMAL,
+    editBoxes: List<android.graphics.RectF>? = null,
     pencil: Boolean = false, penColor: Int = 0,
     tool: io.matita.pdf.MarkStyle = io.matita.pdf.MarkStyle.HIGHLIGHT, erasing: Boolean = false,
     onShape: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> }, onPlace: (Float, Float) -> Unit = { _, _ -> },
@@ -894,7 +928,7 @@ private fun PdfPage(
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f / d.ratio(i)).background(Color.White)
         .onSizeChanged { boxSize = it }
         .pointerInput(mode) {
-            if (mode == Mode.COMMENT || mode == Mode.TEXT) detectTapGestures { o -> onTap(o.x / size.width, o.y / size.height) }
+            if (mode == Mode.COMMENT || mode == Mode.TEXT || mode == Mode.EDIT) detectTapGestures { o -> onTap(o.x / size.width, o.y / size.height) }
         }
         .pointerInput(mode) {
             // Reading: tap, double tap, and press-and-hold then drag to select text.
@@ -1092,6 +1126,19 @@ private fun PdfPage(
             matches.forEachIndexed { k, rects ->
                 val c = if (k == currentMatch) Color(0xFFFF9800) else Color(0xFFFFEB3B)
                 for (r in rects) { val f = d.displayBox(i, r); drawRect(c, Offset(f.left * size.width, f.top * size.height), androidx.compose.ui.geometry.Size(f.width() * size.width, f.height() * size.height), blendMode = BlendMode.Multiply) }
+            }
+        }
+        // «Edit text»: every line that can be rewritten, softly framed.
+        if (editBoxes != null) {
+            val accent = MaterialTheme.colorScheme.primary
+            Canvas(Modifier.fillMaxSize()) {
+                for (f in editBoxes) {
+                    val tl = Offset(f.left * size.width - 3f, f.top * size.height - 2f)
+                    val sz = androidx.compose.ui.geometry.Size(f.width() * size.width + 6f, f.height() * size.height + 4f)
+                    val cr = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
+                    drawRoundRect(accent.copy(alpha = 0.08f), tl, sz, cr)
+                    drawRoundRect(accent.copy(alpha = 0.55f), tl, sz, cr, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                }
             }
         }
         // Selected text (while dragging, and after letting go until it is used or dismissed).
@@ -1317,4 +1364,44 @@ internal fun drawShapeMark(s: androidx.compose.ui.graphics.drawscope.DrawScope, 
             }
         }
     }
+}
+
+
+/**
+ * Changing one printed line: its words in a field, and how the new ones will look (the same
+ * kind of letter, weight, size and colour as the line had). Empty text removes the line.
+ */
+@Composable
+private fun EditTextLineDialog(line: io.matita.pdf.PdfTextLine, onDismiss: () -> Unit, onApply: (String) -> Unit) {
+    var text by remember(line) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(line.text, androidx.compose.ui.text.TextRange(line.text.length))) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.edit_pdf_text)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (text.text != line.text) onApply(text.text.trim()) }))
+                // How it will be written: the line's own look, shown in words and with its colour.
+                val face = stringResource(if (line.mono) R.string.font_mono else if (line.serif) R.string.font_serif else R.string.font_sans)
+                val style = listOfNotNull(face, if (line.bold) stringResource(R.string.bold) else null, if (line.italic) stringResource(R.string.italic) else null,
+                    stringResource(R.string.pt_size, kotlin.math.round(line.sizePt * 10) / 10f)).joinToString(" · ")
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(14.dp).background(Color(0xFF000000.toInt() or line.rgb), androidx.compose.foundation.shape.CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape))
+                    Text(style, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(stringResource(R.string.edit_text_note), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { Button(enabled = text.text != line.text, onClick = { onApply(text.text.trim()) }) { Text(stringResource(R.string.apply)) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onApply("") }) { Text(stringResource(R.string.edit_text_delete_line), color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        },
+    )
 }

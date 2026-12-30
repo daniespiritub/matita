@@ -252,6 +252,37 @@ class PdfToolsTest {
         }
     }
 
+    /** Editing printed text: the old words leave the file, the new ones take their place and look. */
+    @Test fun editTextInPlace() {
+        val pdf = PdfTools.toBytes { o ->
+            com.tom_roush.pdfbox.pdmodel.PDDocument().use { d ->
+                val p = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle.A4); d.addPage(p)
+                com.tom_roush.pdfbox.pdmodel.PDPageContentStream(d, p).use { cs ->
+                    cs.beginText(); cs.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.TIMES_BOLD, 18f); cs.setNonStrokingColor(0.8f, 0f, 0f)
+                    cs.newLineAtOffset(72f, 700f); cs.showText("Contrato de alquiler"); cs.endText()
+                    cs.beginText(); cs.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 12f); cs.setNonStrokingColor(0f, 0f, 0f)
+                    cs.newLineAtOffset(72f, 660f); cs.showText("Fecha: 3 de marzo de 2026"); cs.endText()
+                }
+                d.save(o)
+            }
+        }
+        val lines = PdfTextEdit.lines(pdf.inputStream(), null, 0)
+        org.junit.Assert.assertEquals(lines.toString(), 2, lines.size)
+        val title = lines.first { it.text.startsWith("Contrato") }
+        org.junit.Assert.assertTrue(title.toString(), title.bold && title.serif && title.sizePt in 17.5f..18.5f)
+        org.junit.Assert.assertTrue("red " + Integer.toHexString(title.rgb), (title.rgb shr 16) > 0xB0 && (title.rgb and 0xFFFF) < 0x2020)
+        val date = lines.first { it.text.startsWith("Fecha") }
+        val out = PdfTools.toBytes { r -> org.junit.Assert.assertTrue(PdfTextEdit.replace(pdf.inputStream(), null, 0, date.index, "Fecha: 15 de abril de 2026", r).removed) }
+        val text = PdfTools.extractText(out.inputStream(), null)
+        org.junit.Assert.assertTrue(text, text.contains("15 de abril de 2026"))
+        org.junit.Assert.assertFalse(text, text.contains("3 de marzo"))
+        org.junit.Assert.assertTrue(text, text.contains("Contrato de alquiler"))
+        // In the same place: the new line is found where the old one was.
+        val again = PdfTextEdit.lines(out.inputStream(), null, 0).first { it.text.startsWith("Fecha") }
+        org.junit.Assert.assertEquals(date.rect.x, again.rect.x, 1f); org.junit.Assert.assertEquals(date.rect.y, again.rect.y, 1.5f)
+        org.junit.Assert.assertEquals(12f, again.sizePt, 0.5f)
+    }
+
     /** On a cropped page the letters are still found where they are drawn (highlighting and search). */
     @Test fun glyphsOnACroppedPage() {
         val pdf = PdfTools.toBytes { o ->

@@ -1147,4 +1147,16 @@
     <string name="tpl_timetable_hint">Monday to Friday, by the hour, in colour</string>
     <string name="tpl_tasks">Task list</string>
     <string name="tpl_tasks_hint">Who, by when and status, each in its colour</string>
+    <string name="edit_pdf_text">Edit text</string>
+    <string name="mode_edit_text_hint">Tap a line to change its words. They are written with the same letters, size and colour, and the old text leaves the file.</string>
+    <string name="edit_text_none_here">This page has no text that can be edited (it is a picture). Use «Text» to write on it.</string>
+    <string name="edit_text_tap_line">Tap right on one of the framed lines.</string>
+    <string name="edit_text_done">Text changed</string>
+    <string name="edit_text_covered">Text changed. The old words were part of a drawing in the file: they have been covered, not removed.</string>
+    <string name="edit_text_note">Saved as a copy: the original stays as it was.</string>
+    <string name="edit_text_delete_line">Delete line</string>
+    <string name="font_sans">Sans-serif</string>
+    <string name="font_serif">Serif</string>
+    <string name="font_mono">Monospaced</string>
+    <string name="pt_size">%1$s pt</string>
 </resources>

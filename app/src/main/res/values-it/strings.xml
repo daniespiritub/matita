@@ -1146,4 +1146,16 @@
     <string name="tpl_timetable_hint">Dal lunedì al venerdì, per ora e a colori</string>
     <string name="tpl_tasks">Elenco attività</string>
     <string name="tpl_tasks_hint">Chi, entro quando e stato, ognuno col suo colore</string>
+    <string name="edit_pdf_text">Modifica testo</string>
+    <string name="mode_edit_text_hint">Tocca una riga per cambiarne le parole. Vengono scritte con lo stesso carattere, dimensione e colore, e il testo precedente esce dal file.</string>
+    <string name="edit_text_none_here">Questa pagina non ha testo modificabile (è un’immagine). Usa «Testo» per scriverci sopra.</string>
+    <string name="edit_text_tap_line">Tocca proprio su una delle righe evidenziate.</string>
+    <string name="edit_text_done">Testo modificato</string>
+    <string name="edit_text_covered">Testo modificato. Le parole precedenti facevano parte di un disegno del file: sono state coperte, non cancellate.</string>
+    <string name="edit_text_note">Si salva come copia: l’originale resta com’era.</string>
+    <string name="edit_text_delete_line">Elimina riga</string>
+    <string name="font_sans">Senza grazie</string>
+    <string name="font_serif">Con grazie</string>
+    <string name="font_mono">Monospaziato</string>
+    <string name="pt_size">%1$s pt</string>
 </resources>
