@@ -1052,4 +1052,13 @@
     <string name="look_night">Noche</string>
     <string name="text_view">Vista de texto</string>
     <string name="text_view_empty">Este PDF no tiene texto, solo imágenes de páginas. Usa «Texto de una foto» para leerlo.</string>
+    <string name="crop">Recortar</string>
+    <string name="crop_hint">Arrastra las esquinas o los bordes. Solo queda a la vista lo de dentro; no se borra nada.</string>
+    <string name="crop_auto">Quitar márgenes blancos</string>
+    <string name="crop_whole">Página entera</string>
+    <plurals name="crop_apply">
+        <item quantity="one">Recortar %d página</item>
+        <item quantity="other">Recortar %d páginas</item>
+    </plurals>
+    <string name="cropped">Recortada</string>
 </resources>

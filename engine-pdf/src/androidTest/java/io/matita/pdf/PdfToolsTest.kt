@@ -230,4 +230,43 @@ class PdfToolsTest {
         org.junit.Assert.assertEquals(3, p.size)
         org.junit.Assert.assertTrue(p[2].startsWith("Otro párrafo que empieza aquí y sigue en una segunda línea de texto normal"))
     }
+
+    /** Crop: the kept part is measured on the page as seen, also on a page that is turned. */
+    @Test fun cropKeepsThePartSeen() {
+        val box = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(0f, 0f, 600f, 800f)
+        val c = PageCrop(0.1f, 0.25f, 0.5f, 1f)
+        val r0 = PdfTools.cropBox(box, 0, c)
+        org.junit.Assert.assertEquals(60f, r0.lowerLeftX, 0.01f); org.junit.Assert.assertEquals(0f, r0.lowerLeftY, 0.01f)
+        org.junit.Assert.assertEquals(240f, r0.width, 0.01f); org.junit.Assert.assertEquals(600f, r0.height, 0.01f)
+        // Turned a quarter: the screen's width is the page's height.
+        val r90 = PdfTools.cropBox(box, 90, c)
+        org.junit.Assert.assertEquals(150f, r90.lowerLeftX, 0.01f); org.junit.Assert.assertEquals(80f, r90.lowerLeftY, 0.01f)
+        org.junit.Assert.assertEquals(450f, r90.width, 0.01f); org.junit.Assert.assertEquals(320f, r90.height, 0.01f)
+        // Through rearrange: the file carries the crop box.
+        val pdf = PdfTools.toBytes { o -> com.tom_roush.pdfbox.pdmodel.PDDocument().use { d -> d.addPage(com.tom_roush.pdfbox.pdmodel.PDPage(box)); d.save(o) } }
+        val out = PdfTools.toBytes { PdfTools.rearrange(pdf.inputStream(), null, listOf(PagePlan(0, 0, c)), it) }
+        PdfTools.load(out.inputStream()).use { d ->
+            val cb = d.getPage(0).cropBox
+            org.junit.Assert.assertEquals(240f, cb.width, 0.01f); org.junit.Assert.assertEquals(600f, cb.height, 0.01f)
+            org.junit.Assert.assertEquals(800f, d.getPage(0).mediaBox.height, 0.01f)
+        }
+    }
+
+    /** On a cropped page the letters are still found where they are drawn (highlighting and search). */
+    @Test fun glyphsOnACroppedPage() {
+        val pdf = PdfTools.toBytes { o ->
+            com.tom_roush.pdfbox.pdmodel.PDDocument().use { d ->
+                val p = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(600f, 800f)); d.addPage(p)
+                com.tom_roush.pdfbox.pdmodel.PDPageContentStream(d, p).use { cs ->
+                    cs.beginText(); cs.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 20f); cs.newLineAtOffset(100f, 700f); cs.showText("Hola"); cs.endText()
+                }
+                p.cropBox = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(50f, 400f, 500f, 400f)
+                d.save(o)
+            }
+        }
+        val g = PdfTools.glyphs(pdf.inputStream(), null, 0)
+        assertEquals("H", g.first().text)
+        assertTrue(g.first().rect.toString(), kotlin.math.abs(g.first().rect.x - 100f) < 3f)
+        assertTrue(g.first().rect.toString(), g.first().rect.y in 690f..705f)
+    }
 }

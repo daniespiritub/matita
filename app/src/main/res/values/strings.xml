@@ -1053,4 +1053,13 @@
     <string name="look_night">Night</string>
     <string name="text_view">Text view</string>
     <string name="text_view_empty">This PDF has no text, only pictures of pages. Use «Text from a photo» to read it.</string>
+    <string name="crop">Crop</string>
+    <string name="crop_hint">Drag the corners or the edges. Only what is inside stays visible; nothing is deleted.</string>
+    <string name="crop_auto">Remove white margins</string>
+    <string name="crop_whole">Whole page</string>
+    <plurals name="crop_apply">
+        <item quantity="one">Crop %d page</item>
+        <item quantity="other">Crop %d pages</item>
+    </plurals>
+    <string name="cropped">Cropped</string>
 </resources>

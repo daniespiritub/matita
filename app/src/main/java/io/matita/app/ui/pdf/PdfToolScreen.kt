@@ -72,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -113,7 +114,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private data class PageItem(val source: Int, val rotation: Int = 0, val deleted: Boolean = false, val selected: Boolean = false)
+private data class PageItem(val source: Int, val rotation: Int = 0, val deleted: Boolean = false, val selected: Boolean = false, val crop: io.matita.pdf.PageCrop? = null)
 
 @Composable
 fun PdfToolScreen(vm: AppViewModel, screen: Screen.PdfTool) {
@@ -511,6 +512,7 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
         // What is selected can be turned, removed or moved in one go (page 300 to the front: one step, not 299 taps).
         val chosen = pages.count { it.selected }
         var moveTo by remember { mutableStateOf<String?>(null) }
+        var cropping by remember { mutableStateOf(false) }
         if (chosen > 0) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             Text(androidx.compose.ui.res.pluralStringResource(R.plurals.pages_selected, chosen, chosen), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
             TextButton(onClick = { for (k in pages.indices) if (pages[k].selected) pages[k] = pages[k].copy(rotation = (pages[k].rotation + 90) % 360) }) { Text(stringResource(R.string.rotate)) }
@@ -519,6 +521,13 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
                 for (k in pages.indices) if (pages[k].selected) pages[k] = pages[k].copy(deleted = !allGone)
             }) { Text(stringResource(R.string.delete)) }
             TextButton(onClick = { moveTo = "" }) { Text(stringResource(R.string.move_to)) }
+            TextButton(onClick = { cropping = true }) { Text(stringResource(R.string.crop)) }
+        }
+        if (cropping) pages.firstOrNull { it.selected }?.let { first ->
+            CropDialog(d, first.source, chosen, first.crop, onDismiss = { cropping = false }) { c ->
+                for (k in pages.indices) if (pages[k].selected) pages[k] = pages[k].copy(crop = c)
+                cropping = false
+            }
         }
         moveTo?.let { typed ->
             androidx.compose.material3.AlertDialog(onDismissRequest = { moveTo = null },
@@ -553,11 +562,20 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
                                 // Turned a quarter: drawn in a box with the sides swapped, so it stays inside its square.
                                 val r = it.width.toFloat() / it.height
                                 val k = if (!sideways) 1f else if (r < 0.75f) 0.75f else minOf(r, 1f)
-                                Image(it.asImageBitmap(), stringResource(R.string.page_n, p.source + 1), Modifier.fillMaxSize().graphicsLayer { rotationZ = p.rotation.toFloat(); scaleX = k; scaleY = k })
+                                Image(it.asImageBitmap(), stringResource(R.string.page_n, p.source + 1), Modifier.fillMaxSize().graphicsLayer { rotationZ = p.rotation.toFloat(); scaleX = k; scaleY = k }
+                                    .drawWithContent {
+                                        drawContent()
+                                        // The cut-away part is dimmed on the thumbnail (turned with it).
+                                        p.crop?.let { c ->
+                                            val s = minOf(size.width / it.width, size.height / it.height)
+                                            val iw = it.width * s; val ih = it.height * s
+                                            dimOutside(c, androidx.compose.ui.geometry.Rect((size.width - iw) / 2, (size.height - ih) / 2, (size.width + iw) / 2, (size.height + ih) / 2))
+                                        }
+                                    })
                             }
                             if (p.deleted) Box(Modifier.fillMaxSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) { Text(stringResource(R.string.will_delete), color = Color.White) }
                         }
-                        Text(stringResource(R.string.page_n, p.source + 1), style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.page_n, p.source + 1) + (if (p.crop != null) " · " + stringResource(R.string.cropped) else ""), style = MaterialTheme.typography.labelMedium)
                         Row {
                             IconButton(onClick = { if (i > 0) { val x = pages.removeAt(i); pages.add(i - 1, x) } }, Modifier.weight(1f).heightIn(min = 40.dp)) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.move_up)) }
                             IconButton(onClick = { pages[i] = p.copy(rotation = (p.rotation + 90) % 360) }, Modifier.weight(1f).heightIn(min = 40.dp)) { Icon(Icons.AutoMirrored.Outlined.RotateRight, stringResource(R.string.rotate)) }
@@ -572,13 +590,13 @@ private fun Organize(vm: AppViewModel, ref: DocRef, password: String?, onNeedPas
         }
         val kept = pages.filter { !it.deleted }
         val selected = pages.filter { it.selected && !it.deleted }
-        @Composable fun saveButton(m: Modifier) = Button(enabled = kept.isNotEmpty(), onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, false) }, modifier = m.heightIn(min = 56.dp)) {
+        @Composable fun saveButton(m: Modifier) = Button(enabled = kept.isNotEmpty(), onClick = { onSave(kept.map { PagePlan(it.source, it.rotation, it.crop) }, false) }, modifier = m.heightIn(min = 56.dp)) {
             Text(stringResource(R.string.save_copy))
         }
-        @Composable fun extractButton(m: Modifier) = OutlinedButton(enabled = selected.isNotEmpty(), onClick = { onSave(selected.map { PagePlan(it.source, it.rotation) }, false) }, modifier = m.heightIn(min = 52.dp)) {
+        @Composable fun extractButton(m: Modifier) = OutlinedButton(enabled = selected.isNotEmpty(), onClick = { onSave(selected.map { PagePlan(it.source, it.rotation, it.crop) }, false) }, modifier = m.heightIn(min = 52.dp)) {
             Text(androidx.compose.ui.res.pluralStringResource(R.plurals.extract_selected, selected.size, selected.size))
         }
-        @Composable fun splitButton(m: Modifier) = OutlinedButton(enabled = kept.size > 1, onClick = { onSave(kept.map { PagePlan(it.source, it.rotation) }, true) }, modifier = m.heightIn(min = 52.dp)) {
+        @Composable fun splitButton(m: Modifier) = OutlinedButton(enabled = kept.size > 1, onClick = { onSave(kept.map { PagePlan(it.source, it.rotation, it.crop) }, true) }, modifier = m.heightIn(min = 52.dp)) {
             Text(stringResource(R.string.split_pages))
         }
         if (wide) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

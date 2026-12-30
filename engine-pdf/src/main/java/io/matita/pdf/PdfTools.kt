@@ -35,7 +35,16 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /** One page of the output of [PdfTools.rearrange]. */
-data class PagePlan(val sourcePage: Int, val extraRotation: Int = 0)
+data class PagePlan(val sourcePage: Int, val extraRotation: Int = 0, val crop: PageCrop? = null)
+
+/**
+ * The part of a page to keep, as fractions (0..1) of the page exactly as it is seen on screen
+ * (its own turn and its current crop applied; origin top-left). Cropping only narrows what
+ * readers show (CropBox): nothing is thrown away, so it can be undone with another crop.
+ */
+data class PageCrop(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val isWhole get() = left <= 0.001f && top <= 0.001f && right >= 0.999f && bottom >= 0.999f
+}
 
 /** A rectangle in PDF user space (points, origin bottom-left). */
 data class PdfRect(val x: Float, val y: Float, val w: Float, val h: Float)
@@ -172,11 +181,27 @@ object PdfTools {
                 dst.documentInformation = src.documentInformation
                 for (p in plan) {
                     val imported = dst.importPage(src.getPage(p.sourcePage))
+                    p.crop?.takeUnless { it.isWhole }?.let { imported.cropBox = cropBox(imported.cropBox, imported.rotation, it) }
                     imported.rotation = ((imported.rotation + p.extraRotation) % 360 + 360) % 360
                 }
                 dst.save(out)
             }
         }
+    }
+
+    /** The new crop box, in user space, for [c] given as fractions of the page as seen (its own turn [rotation] applied). */
+    fun cropBox(box: PDRectangle, rotation: Int, c: PageCrop): PDRectangle {
+        val cx = box.lowerLeftX; val cy = box.lowerLeftY; val cw = box.width; val ch = box.height
+        // Screen fraction (u right, v down) to user space, for each way the page can be turned.
+        fun user(u: Float, v: Float): Pair<Float, Float> = when (((rotation % 360) + 360) % 360) {
+            90 -> Pair(cx + v * cw, cy + u * ch)
+            180 -> Pair(cx + (1 - u) * cw, cy + v * ch)
+            270 -> Pair(cx + (1 - v) * cw, cy + (1 - u) * ch)
+            else -> Pair(cx + u * cw, cy + (1 - v) * ch)
+        }
+        val a = user(c.left.coerceIn(0f, 1f), c.top.coerceIn(0f, 1f)); val b = user(c.right.coerceIn(0f, 1f), c.bottom.coerceIn(0f, 1f))
+        val x0 = minOf(a.first, b.first); val y0 = minOf(a.second, b.second)
+        return PDRectangle(x0, y0, maxOf(1f, maxOf(a.first, b.first) - x0), maxOf(1f, maxOf(a.second, b.second) - y0))
     }
 
     /** One output document per page. */
@@ -710,12 +735,15 @@ object PdfTools {
     fun glyphs(input: InputStream, password: String?, page: Int): List<PdfGlyph> = load(input, password).use { d ->
         val out = ArrayList<PdfGlyph>()
         var word = 0; var line = 0
+        // The text engine counts from the corner of the crop box; the viewer works in page space.
+        val crop = d.getPage(page).cropBox
+        val ox = crop.lowerLeftX; val oy = crop.lowerLeftY
         val stripper = object : PDFTextStripper() {
             override fun writeString(text: String, positions: MutableList<com.tom_roush.pdfbox.text.TextPosition>) {
                 for (tp in positions) {
                     val t = tp.unicode ?: continue
                     if (t.isBlank()) { word++; continue }
-                    glyphBox(tp)?.let { out += PdfGlyph(t, it, word, line) }
+                    glyphBox(tp)?.let { out += PdfGlyph(t, it.copy(x = it.x + ox, y = it.y + oy), word, line) }
                 }
             }
             override fun writeWordSeparator() { word++ }

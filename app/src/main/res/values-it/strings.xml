@@ -1052,4 +1052,13 @@
     <string name="look_night">Notte</string>
     <string name="text_view">Vista testo</string>
     <string name="text_view_empty">Questo PDF non ha testo, solo immagini delle pagine. Usa «Testo da una foto» per leggerlo.</string>
+    <string name="crop">Ritaglia</string>
+    <string name="crop_hint">Trascina gli angoli o i bordi. Resta visibile solo ciò che è dentro; non si cancella nulla.</string>
+    <string name="crop_auto">Togli i margini bianchi</string>
+    <string name="crop_whole">Pagina intera</string>
+    <plurals name="crop_apply">
+        <item quantity="one">Ritaglia %d pagina</item>
+        <item quantity="other">Ritaglia %d pagine</item>
+    </plurals>
+    <string name="cropped">Ritagliata</string>
 </resources>

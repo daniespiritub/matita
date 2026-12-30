@@ -99,14 +99,12 @@ fun PdfTextView(vm: AppViewModel, ref: DocRef, password: String?, startPage: Int
         if (idx > 0) state.scrollToItem(idx)
     }
     val page = Color(look.page); val ink = Color(look.ink)
-    // Read here, in the screen: inside the dialog's window the system bars are not reported.
-    val bottomBar = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        io.matita.app.ui.common.FillScreenWindow()
+        val bars = io.matita.app.ui.common.FillScreenWindow()
         Surface(Modifier.fillMaxSize(), color = page) {
-            // Edge to edge: the bars of the system are kept clear by insets (the bottom bar sat under them).
-            Column(Modifier.fillMaxSize().padding(bottom = bottomBar)) {
-                TopAppBar(
+            // Edge to edge: the bars of the system are kept clear (the bottom bar sat under them; in landscape it is at the side).
+            Column(Modifier.fillMaxSize().padding(bars)) {
+                TopAppBar(windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
                     title = { Text(stringResource(R.string.text_view), color = ink) },
                     navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = ink) } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = page),
