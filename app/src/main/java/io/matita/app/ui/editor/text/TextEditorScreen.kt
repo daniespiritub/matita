@@ -238,6 +238,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
         when (w.code) {
             "hyperlink_flattened" -> ctx.getString(R.string.warn_links, w.count)
             "field_flattened" -> ctx.getString(R.string.warn_fields, w.count)
+            "not_tracked" -> ctx.getResources().getQuantityString(R.plurals.warn_not_tracked, w.count, w.count)
             else -> ctx.getString(R.string.warn_objects, w.count)
         }
     }
@@ -275,7 +276,12 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                         target = DocRef(e.uri, e.name)
                     }
                     val w = if (isTxt) { vm.io.save(target) { PlainText.write(it, text, data.decoded) }; emptyList() }
-                    else { val w = data.session!!.apply(content); vm.io.save(target) { data.session.save(it) }; w }
+                    else {
+                        // «Track my changes»: what was added and deleted is written as marked changes, with the author's name.
+                        data.session!!.trackAuthor = if (data.session.tracksRevisions) ctx.getSharedPreferences("text_editor", android.content.Context.MODE_PRIVATE).getString("author", null)
+                            ?.ifBlank { null } ?: vm.profile.value.alias.ifBlank { null } ?: ctx.getString(R.string.someone) else null
+                        val w = data.session.apply(content); vm.io.save(target) { data.session.save(it) }; w
+                    }
                     if (target != ref) {
                         ref = target
                         vm.library.recordOpened(target.uri, target.name, target.mime)
@@ -287,7 +293,13 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
             }
             // Typing that happened while the file was being written stays marked as unsaved.
             c.markSaved(at); state = if (c.dirty.value) SaveState.DIRTY else SaveState.SAVED
-            if (content.blocks.any { it is WordBlock.Table && it.deleted } && data.session != null) {
+            if (data.session?.trackAuthor != null) {
+                // Marked changes were written into the file's XML: the document is read again from it,
+                // so the editor shows them (and the next save starts from what is really there).
+                val ns = withContext(Dispatchers.IO) { mutex.withLock { WordSession.open(java.io.ByteArrayInputStream(java.io.ByteArrayOutputStream().also { data.session.save(it) }.toByteArray())) } }
+                loaded = Loaded(ns, null, ns.read(), data.fromRecovery, startDirty = c.dirty.value)
+                runCatching { data.session.close() }
+            } else if (content.blocks.any { it is WordBlock.Table && it.deleted } && data.session != null) {
                 val fresh = withContext(Dispatchers.IO) { mutex.withLock { data.session.read() } }
                 loaded = Loaded(data.session, null, fresh, data.fromRecovery, startDirty = c.dirty.value)
             }
@@ -597,7 +609,9 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
         val revisions = remember(loaded) { s.revisions() }
         val formats = remember(loaded) { s.formatRevisionCount() }
         val selection = remember { controller.selectionInParagraph() }
+        var tracking by remember { mutableStateOf(s.tracksRevisions) }
         ReviewSheet(comments, revisions, formats, canComment = selection != null && !controller.reading.value, author = prefs.getString("author", "").orEmpty(),
+            tracking = tracking, onTracking = { on -> tracking = on; s.tracksRevisions = on; vm.say(ctx.getString(if (on) R.string.tracking_on else R.string.tracking_off)) },
             onGo = { id, isComment -> controller.goToMark(id, isComment) },
             onAdd = { text, author ->
                 prefs.edit().putString("author", author).apply()

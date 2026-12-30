@@ -1198,4 +1198,12 @@
     <string name="imported_as_copy">The %1$s file was opened as «%2$s» in My documents; the original is unchanged. «Save as ODT/ODS» writes it back in LibreOffice’s format.</string>
     <string name="save_as_odt">Save as ODT (LibreOffice)</string>
     <string name="save_as_ods">Save as ODS (LibreOffice)</string>
+    <string name="track_my_changes">Track my changes</string>
+    <string name="track_my_changes_hint">What you add or delete is saved as a change with your name, to be accepted or rejected later — here or in Word.</string>
+    <string name="tracking_on">Your changes will be marked from now on</string>
+    <string name="tracking_off">Changes are no longer marked</string>
+    <plurals name="warn_not_tracked">
+        <item quantity="one">%1$d paragraph already had marked changes and was saved without marking: accept or reject them to keep tracking it.</item>
+        <item quantity="other">%1$d paragraphs already had marked changes and were saved without marking: accept or reject them to keep tracking them.</item>
+    </plurals>
 </resources>

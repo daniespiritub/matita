@@ -72,6 +72,7 @@ import io.matita.engine.word.WordRevision
 @Composable
 fun ReviewSheet(
     comments: List<WordComment>, revisions: List<WordRevision>, formatChanges: Int, canComment: Boolean, author: String,
+    tracking: Boolean = false, onTracking: (Boolean) -> Unit = {},
     onGo: (id: String, comment: Boolean) -> Unit, onAdd: (text: String, author: String) -> Unit, onDelete: (String) -> Unit,
     onResolve: (ids: Set<String>?, accept: Boolean) -> Unit, onDismiss: () -> Unit,
 ) {
@@ -97,6 +98,17 @@ fun ReviewSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
             Text(stringResource(R.string.review), style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            // Matita's own edits as marked changes, like Word's «Track changes».
+            Surface(onClick = { onTracking(!tracking) }, shape = MaterialTheme.shapes.medium, color = if (tracking) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.track_my_changes), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.track_my_changes_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(tracking, onCheckedChange = onTracking)
+                }
+            }
             Spacer(Modifier.height(12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 SegmentedButton(tab == 0, { tab = 0 }, SegmentedButtonDefaults.itemShape(0, 2)) { Text(stringResource(R.string.review_comments, comments.size)) }

@@ -351,4 +351,31 @@ class WordFidelityTest {
         val one = session(b).also { it.read() }.resolveRevisions(setOf("2"), accept = false)
         assertEquals("Texto nuevo y viejo fin", text(one)); assertEquals(listOf("1"), one.revisions().map { it.id })
     }
+
+    /** Matita's own edits as tracked changes: accepted they give the new text, rejected the old one. */
+    @Test fun ownEditsAreTracked() {
+        fun p(t: String) = WordParagraph(-1, listOf(TextRun(t)))
+        val s0 = WordSession.createNew(); val c0 = s0.read()
+        s0.apply(c0.copy(blocks = listOf(WordBlock.Text(listOf(p("El viaje dura dos horas."), p("Salimos a las ocho."), p("Hasta pronto."))))))
+        val start = ByteArrayOutputStream().also { s0.save(it) }.toByteArray()
+        val s = session(start)
+        val c = s.read()
+        val paras = (c.blocks.first() as WordBlock.Text).paragraphs.filter { it.text.isNotEmpty() }
+        s.trackAuthor = "Ana"
+        s.apply(c.copy(blocks = listOf(WordBlock.Text(listOf(
+            paras[0].copy(runs = listOf(TextRun("El viaje dura tres horas y media."))),
+            p("Llevad agua."),
+            paras[2],
+        )))))
+        val edited = ByteArrayOutputStream().also { s.save(it) }.toByteArray()
+        val back = session(edited).also { it.read() }
+        val revs = back.revisions()
+        assertTrue(revs.toString(), revs.all { it.author == "Ana" })
+        val shown = revs.map { (if (it.insert) "+" else "-") + it.text }.toString()
+        assertTrue(shown, revs.any { it.insert && it.text.contains("tres") } && revs.any { !it.insert && it.text.contains("dos") })
+        assertTrue(shown, revs.any { !it.insert && it.text.contains("Salimos") } && revs.any { it.insert && it.text.contains("Llevad agua") })
+        fun texts(x: WordSession) = (x.read().blocks.first() as WordBlock.Text).paragraphs.map { it.text }.filter { it.isNotBlank() }
+        assertEquals(listOf("El viaje dura tres horas y media.", "Llevad agua.", "Hasta pronto."), texts(session(edited).also { it.read() }.resolveRevisions(null, accept = true)))
+        assertEquals(listOf("El viaje dura dos horas.", "Salimos a las ocho.", "Hasta pronto."), texts(session(edited).also { it.read() }.resolveRevisions(null, accept = false)))
+    }
 }

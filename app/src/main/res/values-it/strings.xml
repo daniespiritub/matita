@@ -1197,4 +1197,12 @@
     <string name="imported_as_copy">Il file %1$s è stato aperto come «%2$s» in I miei documenti; l’originale non cambia. «Salva come ODT/ODS» lo riporta al formato di LibreOffice.</string>
     <string name="save_as_odt">Salva come ODT (LibreOffice)</string>
     <string name="save_as_ods">Salva come ODS (LibreOffice)</string>
+    <string name="track_my_changes">Segna le mie modifiche</string>
+    <string name="track_my_changes_hint">Ciò che aggiungi o cancelli si salva come modifica con il tuo nome, da accettare o rifiutare dopo, qui o in Word.</string>
+    <string name="tracking_on">D’ora in poi le tue modifiche saranno segnate</string>
+    <string name="tracking_off">Le modifiche non vengono più segnate</string>
+    <plurals name="warn_not_tracked">
+        <item quantity="one">%1$d paragrafo aveva già modifiche segnate ed è stato salvato senza segnarle: accettale o rifiutale per continuare.</item>
+        <item quantity="other">%1$d paragrafi avevano già modifiche segnate e sono stati salvati senza segnarle: accettale o rifiutale per continuare.</item>
+    </plurals>
 </resources>

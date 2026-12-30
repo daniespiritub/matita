@@ -536,6 +536,108 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
 
     // ---------------------------------------------------------------- writing
 
+    /**
+     * When set, edits are written as Word's tracked changes by this author (insertions and
+     * deletions with the date), so they can be accepted or rejected later, here or in Word.
+     */
+    var trackAuthor: String? = null
+
+    /** Whether the document asks to keep tracking changes (Word's «Track changes» switch). */
+    var tracksRevisions: Boolean
+        get() = runCatching { doc.isTrackRevisions }.getOrDefault(false)
+        set(v) { runCatching { doc.isTrackRevisions = v } }
+
+    private var trackSeq = 0
+    private fun trackId(): java.math.BigInteger = java.math.BigInteger.valueOf(900_000L + (System.currentTimeMillis() / 1000 % 100_000) * 10 + trackSeq++)
+    private fun nowCal(): java.util.Calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+
+    /** A paragraph simple enough to rewrite with marks: plain runs, no earlier marks, fields, links or pictures. */
+    private fun trackable(p: XWPFParagraph): Boolean {
+        val x = p.ctp.xmlText()
+        if (listOf("<w:ins", "<w:del ", "<w:del>", "w:fldChar", "w:fldSimple", "w:hyperlink", "w:drawing", "w:pict", "w:object", "w:moveFrom", "w:moveTo").any { it in x }) return false
+        return p.runs.all { it.embeddedPictures.isEmpty() && !isObjectRun(it) && it !is XWPFHyperlinkRun && it !is XWPFFieldRun }
+    }
+
+    private class Seg(val kind: Int, val text: StringBuilder, val style: RunStyle?, val rPr: CTRPr?) // kind: 0 same, 1 added, 2 deleted
+
+    /** Rewrites [p] so its old text becomes [after]'s, with what was added and deleted marked. */
+    private fun trackedRewrite(p: XWPFParagraph, after: WordParagraph?, fromNothing: Boolean = false) {
+        val author = trackAuthor ?: return
+        val runs = p.runs.toList()
+        val oldChars = ArrayList<Triple<Char, RunStyle, CTRPr?>>()
+        if (!fromNothing) for (r in runs) { val st = styleOf(r); val rp = r.ctr.rPr?.copy() as CTRPr?; for (ch in runText(r)) oldChars += Triple(ch, st, rp) }
+        val newText = after?.text.orEmpty()
+        val newStyles = after?.runs?.flatMap { r -> List(r.text.length) { r.style } }.orEmpty()
+        // Word by word, so the marks read naturally ("casa" → "piso", not letters scattered).
+        fun tokens(s: String): List<IntRange> { val out = ArrayList<IntRange>(); var i = 0
+            while (i < s.length) { val start = i; val word = s[i].isLetterOrDigit(); i++; while (i < s.length && s[i].isLetterOrDigit() == word && word) i++; out += start until i }
+            return out }
+        val oldS = oldChars.map { it.first }.joinToString("")
+        val a = tokens(oldS); val b = tokens(newText)
+        val lcs = Array(a.size + 1) { IntArray(b.size + 1) }
+        for (i in a.size - 1 downTo 0) for (j in b.size - 1 downTo 0)
+            lcs[i][j] = if (oldS.substring(a[i]) == newText.substring(b[j])) lcs[i + 1][j + 1] + 1 else maxOf(lcs[i + 1][j], lcs[i][j + 1])
+        val segs = ArrayList<Seg>()
+        fun put(kind: Int, ch: Char, st: RunStyle?, rp: CTRPr?) {
+            val l = segs.lastOrNull()
+            if (l != null && l.kind == kind && l.style == st && (kind != 2 || l.rPr?.xmlText() == rp?.xmlText())) l.text.append(ch) else segs += Seg(kind, StringBuilder().append(ch), st, rp)
+        }
+        // Mostly rewritten: the old sentence struck out whole and the new one added whole (easier to read).
+        fun words(t: List<IntRange>, s: String) = t.count { r -> s[r.first].isLetterOrDigit() }
+        val commonWords = run { var n = 0; var x = 0; var y = 0
+            while (x < a.size && y < b.size) { if (oldS.substring(a[x]) == newText.substring(b[y])) { if (oldS[a[x].first].isLetterOrDigit()) n++; x++; y++ } else if (lcs[x + 1][y] >= lcs[x][y + 1]) x++ else y++ }; n }
+        val whole = a.isNotEmpty() && b.isNotEmpty() && commonWords * 2 < maxOf(words(a, oldS), words(b, newText))
+        var i = 0; var j = 0
+        if (whole) {
+            for (k in oldChars.indices) put(2, oldChars[k].first, oldChars[k].second, oldChars[k].third)
+            for (k in newText.indices) put(1, newText[k], newStyles.getOrNull(k), null)
+            i = a.size; j = b.size
+        }
+        while (i < a.size || j < b.size) when {
+            i < a.size && j < b.size && oldS.substring(a[i]) == newText.substring(b[j]) -> { for (k in b[j]) put(0, newText[k], newStyles.getOrNull(k), null); i++; j++ }
+            j < b.size && (i == a.size || lcs[i][j + 1] >= lcs[i + 1][j]) -> { for (k in b[j]) put(1, newText[k], newStyles.getOrNull(k), null); j++ }
+            else -> { for (k in a[i]) put(2, oldChars[k].first, oldChars[k].second, oldChars[k].third); i++ }
+        }
+        val baseRPr = runs.firstOrNull()?.ctr?.rPr?.copy() as CTRPr?
+        while (p.runs.isNotEmpty()) p.removeRun(0)
+        val scratch = doc.createParagraph()
+        try {
+            val c = p.ctp.newCursor()
+            try {
+                c.toEndToken()
+                for (sg in segs) {
+                    val tr = scratch.createRun()
+                    if (sg.kind == 2) {
+                        sg.rPr?.let { tr.ctr.rPr = it.copy() as CTRPr }
+                        tr.ctr.addNewDelText().apply { stringValue = sg.text.toString(); space = org.apache.xmlbeans.impl.xb.xmlschema.SpaceAttribute.Space.PRESERVE }
+                    } else {
+                        baseRPr?.let { tr.ctr.rPr = it.copy() as CTRPr }
+                        sg.style?.let { applyStyle(tr, it, tr.ctr.rPr) }
+                        setRunText(tr, sg.text.toString())
+                    }
+                    if (sg.kind == 0) { tr.ctr.newCursor().let { src -> src.copyXml(c); src.dispose() } }
+                    else {
+                        c.beginElement(wq(if (sg.kind == 1) "ins" else "del"))
+                        c.insertAttributeWithValue(wq("id"), trackId().toString())
+                        c.insertAttributeWithValue(wq("author"), author)
+                        c.insertAttributeWithValue(wq("date"), java.time.Instant.now().toString().substringBefore('.') + "Z")
+                        tr.ctr.newCursor().let { src -> src.copyXml(c); src.dispose() }
+                        c.toNextToken()
+                    }
+                }
+            } finally { c.dispose() }
+        } finally { doc.removeBodyElement(doc.getPosOfParagraph(scratch)) }
+    }
+
+    /** The paragraph's mark itself added or deleted (a whole new or removed paragraph). */
+    private fun markParagraph(p: XWPFParagraph, added: Boolean) {
+        val author = trackAuthor ?: return
+        val pPr = p.ctp.pPr ?: p.ctp.addNewPPr()
+        val rPr = pPr.rPr ?: pPr.addNewRPr()
+        val t = if (added) rPr.addNewIns() else rPr.addNewDel()
+        t.id = trackId(); t.author = author; t.date = nowCal()
+    }
+
     private fun applyTextBlock(ref: TextBlockRef, edited: List<WordParagraph>, warnings: MutableMap<String, Int>) {
         val orig = ref.paragraphs
         val ops = align(orig.map { it.second.text }, edited.map { it.text })
@@ -549,13 +651,24 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                 }
                 is Op.Modify -> {
                     val (p, before) = orig[op.o]
-                    updateParagraph(p, before, edited[op.n], warnings)
+                    if (trackAuthor != null && before.text != edited[op.n].text) {
+                        if (trackable(p)) {
+                            writeParagraphProps(p, edited[op.n], before)
+                            trackedRewrite(p, edited[op.n])
+                        } else { warnings.merge("not_tracked", 1, Int::plus); updateParagraph(p, before, edited[op.n], warnings) }
+                    } else updateParagraph(p, before, edited[op.n], warnings)
                     anchor = p
                 }
                 is Op.Delete -> {
                     val p = orig[op.o].first
-                    if (orig[op.o].second.hasObjects) warnings.merge("objects_removed", 1, Int::plus)
-                    doc.removeBodyElement(doc.getPosOfParagraph(p))
+                    if (trackAuthor != null && trackable(p)) {
+                        // Kept, struck through as deleted, until someone accepts it.
+                        trackedRewrite(p, null); markParagraph(p, added = false)
+                        anchor = p
+                    } else {
+                        if (orig[op.o].second.hasObjects) warnings.merge("objects_removed", 1, Int::plus)
+                        doc.removeBodyElement(doc.getPosOfParagraph(p))
+                    }
                 }
                 is Op.Insert -> {
                     val template = anchor ?: orig.firstOrNull()?.first
@@ -565,6 +678,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                     val baseRPr = template?.runs?.lastOrNull { !isObjectRun(it) && runText(it).isNotEmpty() }?.ctr?.rPr
                     writeParagraphProps(p, edited[op.n], null)
                     writeRuns(p, edited[op.n].runs, baseRPr, 0, edited[op.n].pictureIds)
+                    if (trackAuthor != null && trackable(p)) { trackedRewrite(p, edited[op.n], fromNothing = true); markParagraph(p, added = true) }
                     anchor = p
                 }
             }
