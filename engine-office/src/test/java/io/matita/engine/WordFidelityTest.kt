@@ -277,4 +277,20 @@ class WordFidelityTest {
         // Nothing to list: no table of contents.
         assertEquals(null, WordSession.createNew().also { it.read() }.insertToc(0, 0, "Índice"))
     }
+
+    /** Columns: set on the section as Word does, read back, and taken away again. */
+    @Test fun textColumns() {
+        val s = WordSession.createNew()
+        val c = s.read()
+        assertEquals(1, c.columns)
+        s.apply(c.copy(columns = 2))
+        val d = saved(s)
+        assertEquals("2", d.document.body.sectPr.cols.num.toString())
+        val r = session(ByteArrayOutputStream().also { d.write(it) }.toByteArray())
+        val c2 = r.read()
+        assertEquals(2, c2.columns)
+        assertEquals(720, c2.columnGapTwips)
+        r.apply(c2.copy(columns = 1))
+        assertEquals(false, saved(r).document.body.sectPr.isSetCols)
+    }
 }

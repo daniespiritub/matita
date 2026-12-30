@@ -21,15 +21,17 @@ import java.io.OutputStream
  */
 object PdfExport {
     /** Page size and margins in points: width, height, top, right, bottom, left. */
-    class Page(val w: Int, val h: Int, val top: Float, val right: Float, val bottom: Float, val left: Float)
+    class Page(val w: Int, val h: Int, val top: Float, val right: Float, val bottom: Float, val left: Float,
+               /** Text columns and the space between them (points). */
+               val columns: Int = 1, val gap: Float = 36f)
     private val A4 = Page(595, 842, 56f, 56f, 56f, 56f)
 
     /** The document's page (twips from the file), within sensible limits; A4 with 2 cm margins otherwise. */
-    fun page(size: IntArray?, margins: IntArray?): Page {
+    fun page(size: IntArray?, margins: IntArray?, columns: Int = 1, gapTwips: Int = 720): Page {
         val w = size?.getOrNull(0)?.div(20)?.takeIf { it in 144..2000 } ?: A4.w
         val h = size?.getOrNull(1)?.div(20)?.takeIf { it in 144..2000 } ?: A4.h
         fun m(i: Int, max: Int) = margins?.getOrNull(i)?.let { kotlin.math.abs(it) / 20f }?.coerceIn(18f, max / 3f) ?: 56f
-        return Page(w, h, m(0, h), m(1, w), m(2, h), m(3, w))
+        return Page(w, h, m(0, h), m(1, w), m(2, h), m(3, w), columns.coerceIn(1, 4), (gapTwips / 20f).coerceIn(0f, 120f))
     }
 
     /** Areas for a document that is not open in the editor (conversion to PDF), pictures included. */
@@ -125,12 +127,17 @@ object PdfExport {
         val doc = PdfDocument()
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = BASE_PT }
         val small = TextPaint(paint).apply { textSize = 8.5f; color = Color.DKGRAY }
-        val width = (pg.w - pg.left - pg.right).toInt().coerceAtLeast(72)
+        val full = (pg.w - pg.left - pg.right).toInt().coerceAtLeast(72)
+        // Columns: the text fills the first one down the page, then the next, as in Word.
+        val cols = pg.columns.coerceIn(1, 4).let { n -> if ((full - pg.gap * (n - 1)) / n < 72) 1 else n }
+        val width = if (cols == 1) full else ((full - pg.gap * (cols - 1)) / cols).toInt()
+        var col = 0
+        fun x0() = pg.left + col * (width + pg.gap)
         val top = pg.top
         val bottom = pg.h - pg.bottom
         // The header may take several lines: it is laid out once, above the text.
         val headerLayout = header.takeIf { it.isNotBlank() }?.let {
-            StaticLayout.Builder.obtain(it, 0, it.length, small, width).setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(3)
+            StaticLayout.Builder.obtain(it, 0, it.length, small, full).setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(3)
                 .setEllipsize(android.text.TextUtils.TruncateAt.END).setIncludePad(false).build()
         }
         var pageNo = 0
@@ -149,9 +156,15 @@ object PdfExport {
             val foot = listOfNotNull(footer.ifBlank { null }, if (pageNumbers) pageNo.toString() else null).joinToString("   ")
             if (foot.isNotEmpty()) drawCentered(c, foot, small, (bottom + 18).coerceAtMost(pg.h - 8f), pg.w)
             y = top
+            col = 0
             return c
         }
         var canvas = newPage()
+        /** The next column of this page, or a new page after the last one. */
+        fun nextColumn(): Canvas {
+            if (col < cols - 1) { col++; y = top; return canvas }
+            return newPage()
+        }
 
         /** Draws [layout] from the current position, continuing on new pages; returns nothing. */
         fun flow(layout: StaticLayout) {
@@ -162,18 +175,18 @@ object PdfExport {
                 while (last < layout.lineCount && layout.getLineBottom(last) - layout.getLineTop(line) <= avail) last++
                 if (last == line) {
                     // On a fresh page a line that still does not fit is drawn anyway (clipped): never loop.
-                    if (y <= top) last = line + 1 else { canvas = newPage(); continue }
+                    if (y <= top) last = line + 1 else { canvas = nextColumn(); continue }
                 }
                 val t = layout.getLineTop(line).toFloat()
                 val h = layout.getLineBottom(last - 1) - t
                 canvas.save()
-                canvas.translate(pg.left, y - t)
+                canvas.translate(x0(), y - t)
                 canvas.clipRect(0f, t, width.toFloat(), t + h)
                 layout.draw(canvas)
                 canvas.restore()
                 y += h
                 line = last
-                if (line < layout.lineCount) canvas = newPage()
+                if (line < layout.lineCount) canvas = nextColumn()
             }
         }
 
@@ -194,7 +207,7 @@ object PdfExport {
                         if (ps?.align == io.matita.engine.word.Align.JUSTIFY && android.os.Build.VERSION.SDK_INT >= 26)
                             builder.setJustificationMode(android.text.Layout.JUSTIFICATION_MODE_INTER_WORD)
                         val layout = builder.build()
-                        if (ps != null && ps.heading > 0 && y > top && y + layout.height + BASE_PT * 2.5f > bottom) canvas = newPage()
+                        if (ps != null && ps.heading > 0 && y > top && y + layout.height + BASE_PT * 2.5f > bottom) canvas = nextColumn()
                         flow(layout)
                         y += spaceAfter(ps)
                         start = end + 1
@@ -211,18 +224,18 @@ object PdfExport {
                     for (r in rows) {
                         val layouts = r.map { StaticLayout.Builder.obtain(it, 0, it.length, cellPaint, (cw - 8).coerceAtLeast(8)).setIncludePad(false).build() }
                         val rh = (layouts.maxOfOrNull { it.height } ?: 12) + 8f
-                        if (y + rh > bottom && y > top && rh <= bottom - top) canvas = newPage()
+                        if (y + rh > bottom && y > top && rh <= bottom - top) canvas = nextColumn()
                         // A row taller than a page continues on the next one instead of running off the bottom.
                         var done = 0f
                         while (done < rh) {
                             val slice = minOf(rh - done, bottom - y)
                             layouts.forEachIndexed { i, l ->
-                                val x = pg.left + i * cw
+                                val x = x0() + i * cw
                                 canvas.drawRect(x, y, x + cw, y + slice, line)
                                 canvas.save(); canvas.clipRect(x, y, x + cw, y + slice); canvas.translate(x + 4, y + 4 - done); l.draw(canvas); canvas.restore()
                             }
                             y += slice; done += slice
-                            if (done < rh) canvas = newPage()
+                            if (done < rh) canvas = nextColumn()
                         }
                     }
                     y += 8

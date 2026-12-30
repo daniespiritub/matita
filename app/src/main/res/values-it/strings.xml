@@ -1090,4 +1090,10 @@
     <string name="toc_insert_hint">Va dopo il paragrafo con il cursore. Word e altre app per ufficio inseriscono i numeri di pagina all\'apertura del file.</string>
     <string name="toc_title">Indice</string>
     <string name="toc_inserted">Indice inserito</string>
+    <plurals name="columns_n">
+        <item quantity="one">%d colonna</item>
+        <item quantity="other">%d colonne</item>
+    </plurals>
+    <string name="columns_hint">Sul telefono continui a scrivere in una colonna, più facile da leggere. Le colonne si vedono nella vista pagina, in stampa o esportando in PDF, e in Word.</string>
+    <string name="columns_set">Colonne cambiate</string>
 </resources>

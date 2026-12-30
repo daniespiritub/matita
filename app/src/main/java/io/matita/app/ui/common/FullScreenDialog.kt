@@ -9,7 +9,12 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -40,12 +45,26 @@ fun FillScreenWindow(): PaddingValues {
         }
     }
     val activity = LocalContext.current.findActivity()
+    // Where the dialog's window really is on the screen: some devices keep it below the status
+    // bar or beside the cutout anyway, and then that bar must not be counted twice.
+    var gaps by remember { mutableStateOf(IntArray(4)) }
+    DisposableEffect(v) {
+        val l = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            val root = v.rootView; val screen = activity?.window?.decorView ?: return@OnGlobalLayoutListener
+            val at = IntArray(2); root.getLocationOnScreen(at)
+            val g = intArrayOf(at[0], at[1], (screen.width - at[0] - root.width).coerceAtLeast(0), (screen.height - at[1] - root.height).coerceAtLeast(0))
+            if (!g.contentEquals(gaps)) gaps = g
+        }
+        v.viewTreeObserver.addOnGlobalLayoutListener(l)
+        onDispose { v.viewTreeObserver.removeOnGlobalLayoutListener(l) }
+    }
     val ins = activity?.window?.decorView?.let { ViewCompat.getRootWindowInsets(it) }
         ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
         ?: return PaddingValues(0.dp)
     return with(LocalDensity.current) {
         // Absolute sides: the bars are where they are, whatever the reading direction.
-        PaddingValues.Absolute(ins.left.toDp(), ins.top.toDp(), ins.right.toDp(), ins.bottom.toDp())
+        PaddingValues.Absolute((ins.left - gaps[0]).coerceAtLeast(0).toDp(), (ins.top - gaps[1]).coerceAtLeast(0).toDp(),
+            (ins.right - gaps[2]).coerceAtLeast(0).toDp(), (ins.bottom - gaps[3]).coerceAtLeast(0).toDp())
     }
 }
 

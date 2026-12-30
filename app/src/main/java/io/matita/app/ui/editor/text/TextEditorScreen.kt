@@ -336,6 +336,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var askMargins by remember { mutableStateOf(false) }
     var askTable by remember { mutableStateOf(false) }
     var showOutline by remember { mutableStateOf(false) }
+    var askColumns by remember { mutableStateOf(false) }
     BackHandler(enabled = state == SaveState.DIRTY) { confirmLeave = true }
 
     var menu by remember { mutableStateOf(false) }
@@ -357,7 +358,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
         if (exporting) return@launch
         // Read the views here, on the main thread; lay out the pages in the background.
         val areas = PdfExport.snapshot(c.areas()); val h = c.header?.text?.toString().orEmpty(); val f = c.footer?.text?.toString().orEmpty(); val pn = c.pageNumbers
-        val pageGeom = PdfExport.page(c.pageSize, c.margins)
+        val pageGeom = PdfExport.page(c.pageSize, c.margins, c.columns, c.columnGapTwips)
         val density = ctx.resources.displayMetrics.density
         exporting = true
         try {
@@ -425,6 +426,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 if (!isTxt) item(R.string.page_view) { exportPdf { f -> preview = f } }
                                 if (!isTxt) item(if (controller.pageNumbers) R.string.page_numbers_off else R.string.page_numbers_on) { controller.pageNumbers = !controller.pageNumbers }
                                 if (!isTxt) item(R.string.margins) { askMargins = true }
+                                if (!isTxt) item(R.string.columns) { askColumns = true }
                                 HorizontalDivider()
                                 item(R.string.export_pdf) { exportPdf { f -> scope.launch {
                                     val e = vm.library.import("", f.name, f.inputStream())
@@ -565,6 +567,10 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 }
             } } else null,
             onDismiss = { showOutline = false })
+    }
+    if (askColumns && controller != null) ColumnsDialog(controller.columns, onDismiss = { askColumns = false }) { n ->
+        askColumns = false; controller.columns = n
+        vm.say(ctx.getString(R.string.columns_set), ctx.getString(R.string.page_view)) { exportPdf { f -> preview = f } }
     }
     if (askMargins && controller != null) MarginsDialog(controller.margins, onDismiss = { askMargins = false }) { m -> askMargins = false; controller.margins = m }
     if (askLink && controller != null) LinkDialog(controller.currentLink(), onDismiss = { askLink = false }) { url -> askLink = false; controller.setLink(url) }
@@ -1013,13 +1019,15 @@ private fun preparePicture(ctx: android.content.Context, vm: io.matita.app.AppVi
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PagePreview(vm: AppViewModel, file: java.io.File, onPrint: () -> Unit, onClose: () -> Unit) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Clear of the system bars (in landscape the navigation bar is at the side and hid «Print»).
+        val bars = io.matita.app.ui.common.FillScreenWindow()
         var doc by remember { mutableStateOf<io.matita.app.ui.pdf.PdfDoc?>(null) }
         LaunchedEffect(file) { doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { io.matita.app.ui.pdf.PdfDoc.open(vm.io, DocRef(android.net.Uri.fromFile(file).toString(), file.name, "application/pdf"), null) }.getOrNull() } }
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { doc?.close() } }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxSize()) {
-                androidx.compose.material3.TopAppBar(
+            Column(Modifier.fillMaxSize().padding(bars)) {
+                androidx.compose.material3.TopAppBar(windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
                     title = { Text(doc?.let { androidx.compose.ui.res.pluralStringResource(R.plurals.pages_count, it.pageCount, it.pageCount) } ?: stringResource(R.string.page_view)) },
                     navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
                     actions = { TextButton(onClick = onPrint) { Text(stringResource(R.string.print)) } },

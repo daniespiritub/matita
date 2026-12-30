@@ -174,6 +174,26 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         pg.bottom = BigInteger.valueOf(m[2].toLong()); pg.left = BigInteger.valueOf(m[3].toLong())
     }
 
+    /** Text columns of the document's (last) section and the space between them, in twips. */
+    private fun columnsNow(): Pair<Int, Int> = runCatching {
+        val c = doc.document.body.sectPr?.cols
+        val n = c?.takeIf { it.isSetNum }?.num?.toString()?.toIntOrNull() ?: 1
+        val gap = c?.takeIf { it.isSetSpace }?.space?.toString()?.toDoubleOrNull()?.toInt() ?: 720
+        n.coerceIn(1, 4) to gap
+    }.getOrDefault(1 to 720)
+
+    /** Equal columns over the whole section, as Word's Layout ▸ Columns; 1 takes them away. */
+    private fun applyColumns(n: Int, gapTwips: Int) {
+        val body = doc.document.body
+        val sect = if (body.isSetSectPr) body.sectPr else body.addNewSectPr()
+        if (n <= 1) { if (sect.isSetCols) sect.unsetCols(); return }
+        val c = if (sect.isSetCols) sect.cols else sect.addNewCols()
+        while (c.sizeOfColArray() > 0) c.removeCol(0)
+        c.num = BigInteger.valueOf(n.coerceIn(2, 4).toLong())
+        c.space = BigInteger.valueOf(gapTwips.coerceIn(0, 4000).toLong())
+        if (c.isSetEqualWidth) c.unsetEqualWidth() // equal is the default
+    }
+
     /** Reads the current state of the document for the editor. */
     fun read(): WordContent {
         val blocks = mutableListOf<WordBlock>()
@@ -242,6 +262,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                     StyleInfo(st.styleId, st.name.`val`, headingLevel(st.styleId), size ?: defaultSizePt, b, i, styleColor(st.styleId), sb, sa) },
             margins = runCatching { doc.document.body.sectPr?.pgMar?.let { m -> intArrayOf(twips(m.top), twips(m.right), twips(m.bottom), twips(m.left)) } }.getOrNull(),
             pageSize = runCatching { doc.document.body.sectPr?.pgSz?.takeIf { it.isSetW && it.isSetH }?.let { s -> intArrayOf(twips(s.w), twips(s.h)) } }.getOrNull(),
+            columns = columnsNow().first, columnGapTwips = columnsNow().second,
         )
     }
 
@@ -264,6 +285,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         applyHeaderFooter(content)
         val nowMargins = runCatching { doc.document.body.sectPr?.pgMar?.let { m -> intArrayOf(twips(m.top), twips(m.right), twips(m.bottom), twips(m.left)) } }.getOrNull()
         content.margins?.let { if (!it.contentEquals(nowMargins)) applyMargins(it) }
+        if (content.columns != columnsNow().first) applyColumns(content.columns, content.columnGapTwips)
         read() // refresh references so further edits/saves work on the new state
         return warnings.map { SaveWarning(it.key, it.value) }
     }

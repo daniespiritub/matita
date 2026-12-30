@@ -1091,4 +1091,10 @@
     <string name="toc_insert_hint">It goes after the paragraph with the cursor. Word and other office apps fill in the page numbers when they open the file.</string>
     <string name="toc_title">Contents</string>
     <string name="toc_inserted">Table of contents inserted</string>
+    <plurals name="columns_n">
+        <item quantity="one">%d column</item>
+        <item quantity="other">%d columns</item>
+    </plurals>
+    <string name="columns_hint">On the phone you keep writing in one column, easier to read. The columns appear in the page view, when printing or exporting to PDF, and in Word.</string>
+    <string name="columns_set">Columns changed</string>
 </resources>

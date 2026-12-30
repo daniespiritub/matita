@@ -308,6 +308,10 @@ class TextEditorController(
     /** Page margins (twips: top, right, bottom, left). */
     var margins: IntArray? = original.margins
         set(v) { field = v; structuralSinceSave = true; markDirty() }
+    /** Text columns of the page (1 = none); shown in the page view, printed and saved. */
+    var columns: Int = original.columns
+        set(v) { if (v != field) { field = v; structuralSinceSave = true; markDirty() } }
+    val columnGapTwips: Int get() = original.columnGapTwips
 
     private val dp = context.resources.displayMetrics.density
     private var baseSp = 17f * zoom
@@ -983,7 +987,7 @@ class TextEditorController(
             }
         }
         return original.copy(blocks = blocks, header = header?.text?.toString().orEmpty(), footer = footer?.text?.toString().orEmpty(), hasPageNumbers = pageNumbers,
-            newPictures = HashMap(newPictures), margins = margins)
+            newPictures = HashMap(newPictures), margins = margins, columns = columns)
     }
 
     fun plainText(): String = textBlocks.joinToString("\n") { it.text.toString() }

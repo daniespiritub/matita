@@ -278,11 +278,11 @@ private fun key(k: Any, content: @Composable () -> Unit) = androidx.compose.runt
 fun ReadingList(s: SlidesSession, key: String, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val (sw, sh) = s.size
     var notes by remember { mutableStateOf(true) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        io.matita.app.ui.common.FillScreenWindow()
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val bars = io.matita.app.ui.common.FillScreenWindow()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxSize()) {
-                TopAppBar(
+            Column(Modifier.fillMaxSize().padding(bars)) {
+                TopAppBar(windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
                     title = { Text(stringResource(R.string.read_list)) },
                     navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
                     actions = {

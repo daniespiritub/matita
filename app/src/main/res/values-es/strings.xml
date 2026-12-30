@@ -1090,4 +1090,10 @@
     <string name="toc_insert_hint">Va después del párrafo donde está el cursor. Word y otras apps de oficina ponen los números de página al abrir el archivo.</string>
     <string name="toc_title">Índice</string>
     <string name="toc_inserted">Índice insertado</string>
+    <plurals name="columns_n">
+        <item quantity="one">%d columna</item>
+        <item quantity="other">%d columnas</item>
+    </plurals>
+    <string name="columns_hint">En el móvil sigues escribiendo en una columna, que se lee mejor. Las columnas se ven en la vista de página, al imprimir o exportar a PDF, y en Word.</string>
+    <string name="columns_set">Columnas cambiadas</string>
 </resources>

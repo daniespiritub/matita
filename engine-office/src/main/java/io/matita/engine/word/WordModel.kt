@@ -119,6 +119,9 @@ data class WordContent(
     val pageSize: IntArray? = null,
     /** Pictures added in the editor (not in the file yet), by [WordSession.pictureId]. */
     val newPictures: Map<Long, NewPicture> = emptyMap(),
+    /** Text columns of the page (1 = none), and the space between them in twentieths of a point. */
+    val columns: Int = 1,
+    val columnGapTwips: Int = 720,
 )
 
 /** A picture added in the editor: the image file and its size on the page, in points. */
