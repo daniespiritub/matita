@@ -1061,4 +1061,27 @@
         <item quantity="other">Ritaglia %d pagine</item>
     </plurals>
     <string name="cropped">Ritagliata</string>
+    <string name="pivot_short">Riassumi</string>
+    <string name="pivot_title">Riassumi dati (tabella pivot)</string>
+    <string name="pivot_data">Dati: %s. La prima riga contiene i titoli.</string>
+    <string name="pivot_need">Seleziona una tabella con i titoli nella prima riga e almeno una riga di dati.</string>
+    <string name="pivot_rows">Raggruppa le righe per</string>
+    <string name="pivot_cols">Distribuisci in colonne per</string>
+    <string name="pivot_none">Niente</string>
+    <string name="pivot_value">Valore</string>
+    <string name="pivot_calc">Calcolo</string>
+    <string name="calc_sum">Somma</string>
+    <string name="calc_count">Conteggio</string>
+    <string name="calc_average">Media</string>
+    <string name="calc_max">Massimo</string>
+    <string name="calc_min">Minimo</string>
+    <string name="total">Totale</string>
+    <string name="pivot_empty">(vuoto)</string>
+    <string name="pivot_more">…e altri %d</string>
+    <string name="pivot_live">Viene scritto con formule in un nuovo foglio: se i dati cambiano, il riepilogo si aggiorna da solo, qui e in Excel.</string>
+    <string name="pivot_create">Crea in un nuovo foglio</string>
+    <string name="pivot_sheet">Riepilogo</string>
+    <string name="pivot_heading">%1$s di %2$s per %3$s</string>
+    <string name="pivot_done">Riepilogo creato nel foglio «%s»</string>
+    <string name="pivot_xlsx_only">I riepiloghi con formule si salvano nei file XLSX. Salva prima una copia come XLSX.</string>
 </resources>

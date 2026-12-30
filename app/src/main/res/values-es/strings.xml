@@ -1061,4 +1061,27 @@
         <item quantity="other">Recortar %d páginas</item>
     </plurals>
     <string name="cropped">Recortada</string>
+    <string name="pivot_short">Resumir</string>
+    <string name="pivot_title">Resumir datos (tabla dinámica)</string>
+    <string name="pivot_data">Datos: %s. La primera fila son los títulos.</string>
+    <string name="pivot_need">Selecciona una tabla con títulos en la primera fila y al menos una fila de datos.</string>
+    <string name="pivot_rows">Agrupar filas por</string>
+    <string name="pivot_cols">Repartir en columnas por</string>
+    <string name="pivot_none">Nada</string>
+    <string name="pivot_value">Valor</string>
+    <string name="pivot_calc">Cálculo</string>
+    <string name="calc_sum">Suma</string>
+    <string name="calc_count">Recuento</string>
+    <string name="calc_average">Promedio</string>
+    <string name="calc_max">Máximo</string>
+    <string name="calc_min">Mínimo</string>
+    <string name="total">Total</string>
+    <string name="pivot_empty">(vacío)</string>
+    <string name="pivot_more">…y %d más</string>
+    <string name="pivot_live">Se escribe con fórmulas en una hoja nueva: si cambian los datos, el resumen se actualiza solo, aquí y en Excel.</string>
+    <string name="pivot_create">Crear en una hoja nueva</string>
+    <string name="pivot_sheet">Resumen</string>
+    <string name="pivot_heading">%1$s de %2$s por %3$s</string>
+    <string name="pivot_done">Resumen creado en la hoja «%s»</string>
+    <string name="pivot_xlsx_only">Los resúmenes con fórmulas se guardan en archivos XLSX. Guarda antes una copia como XLSX.</string>
 </resources>

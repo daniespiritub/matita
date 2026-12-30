@@ -1062,4 +1062,27 @@
         <item quantity="other">Crop %d pages</item>
     </plurals>
     <string name="cropped">Cropped</string>
+    <string name="pivot_short">Summarise</string>
+    <string name="pivot_title">Summarise data (pivot table)</string>
+    <string name="pivot_data">Data: %s. The first row holds the titles.</string>
+    <string name="pivot_need">Select a table with titles in the first row and at least one row of data.</string>
+    <string name="pivot_rows">Group rows by</string>
+    <string name="pivot_cols">Spread across columns by</string>
+    <string name="pivot_none">Nothing</string>
+    <string name="pivot_value">Value</string>
+    <string name="pivot_calc">Calculation</string>
+    <string name="calc_sum">Sum</string>
+    <string name="calc_count">Count</string>
+    <string name="calc_average">Average</string>
+    <string name="calc_max">Maximum</string>
+    <string name="calc_min">Minimum</string>
+    <string name="total">Total</string>
+    <string name="pivot_empty">(empty)</string>
+    <string name="pivot_more">…and %d more</string>
+    <string name="pivot_live">It is written with formulas on a new sheet: when the data changes, the summary follows, here and in Excel.</string>
+    <string name="pivot_create">Create on a new sheet</string>
+    <string name="pivot_sheet">Summary</string>
+    <string name="pivot_heading">%1$s of %2$s by %3$s</string>
+    <string name="pivot_done">Summary created on the sheet “%s”</string>
+    <string name="pivot_xlsx_only">Summaries with formulas are saved in XLSX files. Save a copy as XLSX first.</string>
 </resources>

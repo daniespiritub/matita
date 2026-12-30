@@ -229,4 +229,49 @@ class SheetSessionTest {
         r.insertChart(0, CellRangeAddress(0, 3, 0, 1), io.matita.engine.sheet.FileChartKind.PIE, null)
         assertEquals(io.matita.engine.sheet.FileChartKind.PIE, reopen(r).charts(0)[1].kind)
     }
+
+    /** Summary (pivot table): the preview and the formulas written on the new sheet agree, and follow the data. */
+    @Test fun pivotSummaryWithFormulas() {
+        val s = SheetSession.createNew("Ventas", es)
+        listOf(
+            listOf("Zona", "Mes", "Importe"),
+            listOf("Norte", "Enero", "100"),
+            listOf("Sur", "Enero", "50"),
+            listOf("norte", "Febrero", "25"),
+            listOf("Sur", "Febrero", "75"),
+            listOf("", "Enero", "10"),
+        ).forEachIndexed { r, row -> row.forEachIndexed { c, v -> if (v.isNotEmpty()) s.setCell(0, r, c, v) } }
+        val range = CellRangeAddress(0, 5, 0, 2)
+        val keys = s.pivotKeys(0, range, 0).map { it.label }
+        assertEquals(listOf("Norte", "Sur", ""), keys)   // capitals don't split a group; the empty one last
+        for (calc in io.matita.engine.sheet.PivotCalc.values()) {
+            val spec = io.matita.engine.sheet.PivotSpec(range, 0, 1, 2, calc)
+            val p = s.pivotPreview(0, spec)
+            assertEquals(listOf("Enero", "Febrero").sorted(), p.colLabels!!.sorted())
+            val idx = s.createPivot(0, spec, "Resumen", "Resumen", "(vacío)", "Total", "Suma")
+            val sheetRows = p.rowLabels.size
+            // Every number on the sheet equals the preview's.
+            for (i in 0 until sheetRows) for (j in 0..p.colLabels!!.size) {
+                val want = p.values[i][j]
+                val got = s.cell(idx, 3 + i, 1 + j)
+                if (want == null) assertEquals("", got.display) else assertEquals(calc.name + " r$i c$j " + got.input, want, got.display.replace(".", "").replace(',', '.').toDouble(), 0.01)
+            }
+            for (j in 0..p.colLabels!!.size) {
+                val want = p.totals[j]!!
+                assertEquals(calc.name + " total $j", want, s.cell(idx, 3 + sheetRows, 1 + j).display.replace(".", "").replace(',', '.').toDouble(), 0.01)
+            }
+            s.deleteSheet(idx)
+        }
+        val spec = io.matita.engine.sheet.PivotSpec(range, 0, null, 2, io.matita.engine.sheet.PivotCalc.SUM)
+        val idx = s.createPivot(0, spec, "Resumen", "Resumen", "(vacío)", "Total", "Suma de Importe")
+        assertEquals("125", s.cell(idx, 3, 1).display)   // Norte + norte
+        assertEquals("(vacío)", s.cell(idx, 5, 0).display)
+        assertEquals("10", s.cell(idx, 5, 1).display)
+        assertEquals("260", s.cell(idx, 6, 1).display)
+        s.setCell(0, 1, 2, "200")                          // the data changes: the summary follows
+        assertEquals("225", s.cell(idx, 3, 1).display)
+        val r = reopen(s)
+        assertEquals("225", r.cell(1, 3, 1).display)
+        assertTrue(r.workbook.getSheetAt(1).getRow(3).getCell(1).cellFormula.startsWith("SUMIFS("))   // shown as SUMAR.SI.CONJUNTO in Spanish
+    }
 }

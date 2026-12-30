@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PlaylistRemove
+import androidx.compose.material.icons.outlined.PivotTableChart
 import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
@@ -733,6 +734,24 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 vm.say(if (n == 0) ctx.getString(R.string.dup_none) else ctx.resources.getQuantityString(R.plurals.dup_removed, n, n))
             }, onDismiss = { dialog = null })
         }
+        "pivot" -> s?.let { ss ->
+            if (!ss.supportsRules) { dialog = null; vm.say(ctx.getString(R.string.pivot_xlsx_only)) }
+            else {
+                val (rows, cols) = ss.usedSize(sheet)
+                val range = if (sel.single) CellRangeAddress(0, rows - 1, 0, cols - 1) else sel.range
+                PivotSheet(ss, sheet, range, onCreate = { spec ->
+                    var idx = -1
+                    val heads = ss.displayRange(sheet, CellRangeAddress(range.firstRow, range.firstRow, range.firstColumn, range.lastColumn)).firstOrNull().orEmpty()
+                    fun head(c: Int) = heads.getOrNull(c - range.firstColumn)?.takeIf { it.isNotBlank() } ?: SheetSession.columnName(c)
+                    val calcName = ctx.getString(spec.calc.label)
+                    val title = ctx.getString(R.string.pivot_heading, calcName, head(spec.valueCol), head(spec.rowCol) + (spec.colCol?.let { " / " + head(it) } ?: ""))
+                    // Summaries are made on a new sheet: allowed even when the data's sheet is protected.
+                    mutate(guard = false) { idx = it.createPivot(sheet, spec, ctx.getString(R.string.pivot_sheet), title, ctx.getString(R.string.pivot_empty),
+                        ctx.getString(R.string.total), calcName + " · " + head(spec.valueCol)) }
+                    if (idx >= 0) { sheet = idx; vm.say(ctx.getString(R.string.pivot_done, ss.sheetNames[idx])) }
+                }, onDismiss = { dialog = null })
+            }
+        }
         "protect" -> ProtectDialog(true, false, onConfirm = { pw -> mutate(guard = false) { it.protect(sheet, pw) }; dialog = null; vm.say(ctx.getString(R.string.protected_done)) }, onDismiss = { dialog = null })
         "unprotect" -> s?.let { ss -> ProtectDialog(false, wrongPassword, onConfirm = { pw ->
             val before = runCatching { ss.snapshot() }.getOrNull()
@@ -852,8 +871,9 @@ private fun Grid(
         if (frozen) all.filter { it != 0 } else all
     }
     val widths = remember(sheet, version) { (0 until cols).map { c -> s.columnWidthChars(sheet, c).let { w -> (w * 10).coerceIn(84, 280).dp } } }
-    val h = rememberScrollState()
-    val list = rememberLazyListState()
+    // Each sheet opens at its top-left corner (a new sheet kept the old one's scroll, row 55 of nothing).
+    val h = remember(sheet) { androidx.compose.foundation.ScrollState(0) }
+    val list = remember(sheet) { androidx.compose.foundation.lazy.LazyListState() }
     val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > list.layoutInfo.totalItemsCount - 15 } }
     LaunchedEffect(nearEnd) { if (nearEnd && filter == null) rowLimit += 100 }
     val line = MaterialTheme.colorScheme.outlineVariant
@@ -1075,6 +1095,7 @@ private fun SheetToolbar(simple: Boolean, onAction: (String) -> Unit, rangeMode:
             b(Icons.Outlined.Highlight, R.string.cf_short, "highlight")
             b(Icons.Outlined.Rule, R.string.rule_short, "rule")
             b(Icons.Outlined.PlaylistRemove, R.string.dup_short, "dups")
+            b(Icons.Outlined.PivotTableChart, R.string.pivot_short, "pivot")
         }
     }
 }

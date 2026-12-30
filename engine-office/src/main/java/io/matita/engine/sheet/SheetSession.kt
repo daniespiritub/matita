@@ -72,6 +72,15 @@ data class CellFormat(
 
 class SheetException(val code: String, message: String) : Exception(message)
 
+/** How a summary (pivot table) adds up its values. */
+enum class PivotCalc { SUM, COUNT, AVERAGE, MAX, MIN }
+
+/** A summary of the rows of [range] (first row = titles): grouped by [rowCol], optionally across [colCol], adding up [valueCol]. */
+data class PivotSpec(val range: CellRangeAddress, val rowCol: Int, val colCol: Int?, val valueCol: Int, val calc: PivotCalc)
+
+/** A worked-out summary: [values] has one list per row group (one value per column group, then the row's total). */
+data class PivotTable(val rowLabels: List<String>, val colLabels: List<String>?, val values: List<List<Double?>>, val totals: List<Double?>)
+
 /**
  * A workbook (XLSX, XLS or CSV) backed by Apache POI's SS model.
  * Formulas are evaluated with POI's evaluator (≈ 400 Excel functions);
@@ -915,6 +924,169 @@ class SheetSession private constructor(
 
 
     override fun close() = workbook.close()
+
+    // ------------------------------------------------------------ summary (pivot table)
+
+    /** A group of the summary: the value as written in the data (number, text or yes/no) and how it reads. */
+    class PivotKey(val value: Any?, val label: String, internal val style: org.apache.poi.ss.usermodel.CellStyle?)
+
+    /** The different values of column [col] in the data rows of [range] (first row = titles), in order. */
+    fun pivotKeys(sheet: Int, range: CellRangeAddress, col: Int): List<PivotKey> {
+        val s = workbook.getSheetAt(sheet)
+        val seen = LinkedHashMap<String, PivotKey>()
+        for (r in range.firstRow + 1..range.lastRow) {
+            val c = s.getRow(r)?.getCell(col)
+            val label = c?.let { runCatching { formatter.formatCellValue(it, evaluator) }.getOrDefault("") }.orEmpty().trim()
+            // Excel's IFS functions match text without minding capitals: so do the groups.
+            val k = label.lowercase(locale)
+            if (k in seen) continue
+            val v: Any? = when {
+                c == null || label.isEmpty() -> null
+                else -> when (val t = if (c.cellType == CellType.FORMULA) evaluator.evaluateFormulaCell(c) else c.cellType) {
+                    CellType.NUMERIC -> c.numericCellValue
+                    CellType.BOOLEAN -> c.booleanCellValue
+                    else -> if (t == CellType.ERROR) label else c.stringCellValue.trim()
+                }
+            }
+            seen[k] = PivotKey(v, label, c?.cellStyle)
+        }
+        val coll = java.text.Collator.getInstance(locale).apply { strength = java.text.Collator.PRIMARY }
+        // Numbers and dates by size, words alphabetically; the empty group last.
+        return seen.values.sortedWith(compareBy<PivotKey> { when (it.value) { null -> 2; is Double -> 0; else -> 1 } }
+            .thenComparator { a, b -> val x = a.value; val y = b.value; if (x is Double && y is Double) x.compareTo(y) else coll.compare(a.label, b.label) })
+    }
+
+    /**
+     * The summary as it will look, worked out here (for the live preview before creating it):
+     * one row per group of [spec].rowCol, one column per group of colCol (or one), totals last.
+     */
+    fun pivotPreview(sheet: Int, spec: PivotSpec, maxKeys: Int = 200): PivotTable {
+        val s = workbook.getSheetAt(sheet)
+        val rows = pivotKeys(sheet, spec.range, spec.rowCol).take(maxKeys)
+        val cols = spec.colCol?.let { pivotKeys(sheet, spec.range, it).take(maxKeys) }
+        fun key(r: Int, c: Int) = s.getRow(r)?.getCell(c)?.let { runCatching { formatter.formatCellValue(it, evaluator) }.getOrDefault("") }.orEmpty().trim().lowercase(locale)
+        val acc = HashMap<Pair<String?, String?>, MutableList<Double>>()
+        val count = HashMap<Pair<String?, String?>, Int>()
+        for (r in spec.range.firstRow + 1..spec.range.lastRow) {
+            val rk = key(r, spec.rowCol); val ck = spec.colCol?.let { key(r, it) }
+            val v = s.getRow(r)?.getCell(spec.valueCol)?.let { c ->
+                when (if (c.cellType == CellType.FORMULA) evaluator.evaluateFormulaCell(c) else c.cellType) { CellType.NUMERIC -> c.numericCellValue; else -> null }
+            }
+            for (k in listOf(Pair(rk, ck), Pair(rk, null), Pair(null, ck), Pair(null, null)).distinct()) {
+                count[k] = (count[k] ?: 0) + 1
+                if (v != null) acc.getOrPut(k) { ArrayList() }.add(v)
+            }
+        }
+        fun calc(k: Pair<String?, String?>): Double? {
+            val xs = acc[k].orEmpty()
+            return when (spec.calc) {
+                PivotCalc.COUNT -> (count[k] ?: 0).toDouble()
+                PivotCalc.SUM -> xs.sum()
+                PivotCalc.AVERAGE -> if (xs.isEmpty()) null else xs.average()
+                PivotCalc.MAX -> xs.maxOrNull() ?: 0.0
+                PivotCalc.MIN -> xs.minOrNull() ?: 0.0
+            }
+        }
+        val colKeys: List<String?> = cols?.map { it.label.lowercase(locale) } ?: emptyList()
+        val values = rows.map { rk ->
+            val r = rk.label.lowercase(locale)
+            (if (cols == null) emptyList() else colKeys.map { calc(Pair(r, it)) }) + calc(Pair(r, if (cols == null) null else null))
+        }
+        val totals = (if (cols == null) emptyList() else colKeys.map { calc(Pair(null, it)) }) + calc(Pair(null, null))
+        return PivotTable(rows.map { it.label }, cols?.map { it.label }, values, totals)
+    }
+
+    /**
+     * Writes the summary on a new sheet named [name], with formulas (SUMIFS, COUNTIFS…) that point
+     * to the data: when the numbers change, the summary follows, here and in Excel.
+     * @return the index of the new sheet.
+     */
+    fun createPivot(sheet: Int, spec: PivotSpec, name: String, title: String, emptyLabel: String, totalLabel: String, calcLabel: String): Int {
+        val src = workbook.getSheetAt(sheet)
+        val rows = pivotKeys(sheet, spec.range, spec.rowCol)
+        val cols = spec.colCol?.let { pivotKeys(sheet, spec.range, it) }
+        val idx = addSheet(name)
+        val out = workbook.getSheetAt(idx)
+        val q = "'" + src.sheetName.replace("'", "''") + "'!"
+        val first = spec.range.firstRow + 1; val last = maxOf(first, spec.range.lastRow)
+        fun area(col: Int) = q + "$" + columnName(col) + "$" + (first + 1) + ":$" + columnName(col) + "$" + (last + 1)
+        val vArea = area(spec.valueCol); val rArea = area(spec.rowCol); val cArea = spec.colCol?.let { area(it) }
+
+        val bold = workbook.createCellStyle().apply { setFont(workbook.createFont().apply { this.bold = true }) }
+        val head = workbook.createCellStyle().apply {
+            setFont(workbook.createFont().apply { this.bold = true })
+            borderBottom = org.apache.poi.ss.usermodel.BorderStyle.THIN
+        }
+        val totalStyle = workbook.createCellStyle().apply {
+            setFont(workbook.createFont().apply { this.bold = true })
+            borderTop = org.apache.poi.ss.usermodel.BorderStyle.THIN
+        }
+        // Results read like the data they come from (money stays money), counts are plain numbers.
+        val valueFormat = src.getRow(first)?.getCell(spec.valueCol)?.cellStyle?.dataFormat
+        fun numStyle(base: org.apache.poi.ss.usermodel.CellStyle?): org.apache.poi.ss.usermodel.CellStyle = workbook.createCellStyle().apply {
+            base?.let { cloneStyleFrom(it) }
+            if (spec.calc != PivotCalc.COUNT && valueFormat != null) dataFormat = valueFormat
+            else if (spec.calc == PivotCalc.AVERAGE) dataFormat = workbook.createDataFormat().getFormat("0.00")
+        }
+        val plain = numStyle(null); val plainTotal = numStyle(totalStyle)
+        // A row's own total: bold, without the line that only the totals row carries.
+        val rowTotal = numStyle(null).apply { setFont(workbook.createFont().apply { this.bold = true }) }
+
+        out.createRow(0).createCell(0).apply { setCellValue(title); cellStyle = bold }
+        val hr = out.createRow(2)
+        hr.createCell(0).apply { setCellValue(src.getRow(spec.range.firstRow)?.getCell(spec.rowCol)?.let { formatter.formatCellValue(it, evaluator) }.orEmpty().ifBlank { columnName(spec.rowCol) }); cellStyle = head }
+        val colCount = cols?.size ?: 0
+        cols?.forEachIndexed { i, k -> hr.createCell(1 + i).apply { writeKey(this, k, emptyLabel); cellStyle = head } }
+        hr.createCell(1 + colCount).apply { setCellValue(if (cols == null) calcLabel else totalLabel); cellStyle = head }
+
+        fun crit(area: String, keyRef: String?, key: PivotKey?): List<String> = when {
+            key == null -> emptyList()
+            key.value == null -> listOf(area, "\"=\"")         // the empty group: cells with nothing in them
+            else -> listOf(area, keyRef!!)
+        }
+        fun formula(rowKey: PivotKey?, rowRef: String?, colKey: PivotKey?, colRef: String?): String {
+            val c = crit(rArea, rowRef, rowKey) + (if (cArea != null) crit(cArea, colRef, colKey) else emptyList())
+            val args = c.joinToString(",")
+            return when (spec.calc) {
+                PivotCalc.SUM -> if (c.isEmpty()) "SUM($vArea)" else "SUMIFS($vArea,$args)"
+                PivotCalc.COUNT -> if (c.isEmpty()) "ROWS($rArea)" else "COUNTIFS($args)"
+                PivotCalc.AVERAGE -> if (c.isEmpty()) "IFERROR(AVERAGE($vArea),\"\")" else "IFERROR(AVERAGEIFS($vArea,$args),\"\")"
+                PivotCalc.MAX -> if (c.isEmpty()) "MAX($vArea)" else "MAXIFS($vArea,$args)"
+                PivotCalc.MIN -> if (c.isEmpty()) "MIN($vArea)" else "MINIFS($vArea,$args)"
+            }
+        }
+        rows.forEachIndexed { i, rk ->
+            val r = out.createRow(3 + i)
+            writeKey(r.createCell(0), rk, emptyLabel)
+            val rowRef = "\$A" + (4 + i)
+            cols?.forEachIndexed { j, ck ->
+                r.createCell(1 + j).apply { cellFormula = formula(rk, rowRef, ck, columnName(1 + j) + "\$3"); cellStyle = plain }
+            }
+            r.createCell(1 + colCount).apply { cellFormula = formula(rk, rowRef, null, null); cellStyle = if (cols == null) plain else rowTotal }
+        }
+        val tr = out.createRow(3 + rows.size)
+        tr.createCell(0).apply { setCellValue(totalLabel); cellStyle = totalStyle }
+        cols?.forEachIndexed { j, ck -> tr.createCell(1 + j).apply { cellFormula = formula(null, null, ck, columnName(1 + j) + "\$3"); cellStyle = plainTotal } }
+        tr.createCell(1 + colCount).apply { cellFormula = formula(null, null, null, null); cellStyle = plainTotal }
+
+        out.setColumnWidth(0, (maxOf(12, (rows.maxOfOrNull { it.label.length } ?: 0) + 2).coerceAtMost(40)) * 256)
+        for (j in 1..colCount + 1) out.setColumnWidth(j, 14 * 256)
+        structureChanged()
+        return idx
+    }
+
+    private fun writeKey(c: Cell, k: PivotKey, emptyLabel: String) {
+        when (val v = k.value) {
+            null -> c.setCellValue(emptyLabel)
+            is Double -> {
+                c.setCellValue(v)
+                // Dates and money keep their look.
+                k.style?.let { st -> c.cellStyle = workbook.createCellStyle().apply { dataFormat = st.dataFormat } }
+            }
+            is Boolean -> c.setCellValue(v)
+            else -> c.setCellValue(v.toString())
+        }
+    }
 
     // ------------------------------------------------------------ helpers
 
