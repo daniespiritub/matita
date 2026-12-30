@@ -1,0 +1,1 @@
+Corregge un errore della 0.2.0: i documenti aperti fuori da I miei documenti (Download o un'altra app) non si potevano salvare.

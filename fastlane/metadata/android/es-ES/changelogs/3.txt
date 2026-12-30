@@ -1,0 +1,1 @@
+Corrige un fallo de la 0.2.0: los documentos abiertos desde fuera de Mis documentos (Descargas u otra app) no se podían guardar.

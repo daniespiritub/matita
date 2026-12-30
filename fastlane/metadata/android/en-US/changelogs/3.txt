@@ -1,0 +1,1 @@
+Fixes a 0.2.0 bug: documents opened from outside My documents (Downloads or another app) could not be saved.
