@@ -252,6 +252,21 @@ class PdfToolsTest {
         }
     }
 
+    /** Both sides of an ID card on one A4 page, each the card's real size; an upright photo is turned. */
+    @Test fun idCardOnOnePage() {
+        fun jpeg(w: Int, h: Int, color: Int) = java.io.ByteArrayOutputStream().also { o -> android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, o) }.toByteArray()
+        val front = jpeg(856, 540, 0xFF3366CC.toInt()); val back = jpeg(540, 856, 0xFFCC3333.toInt())
+        val out = PdfTools.toBytes { PdfTools.idCardPdf({ front.inputStream() }, { back.inputStream() }, it) }
+        PdfTools.load(out.inputStream()).use { d ->
+            org.junit.Assert.assertEquals(1, d.numberOfPages)
+            org.junit.Assert.assertEquals(595f, d.getPage(0).mediaBox.width, 1f)
+            val names = d.getPage(0).resources.xObjectNames.toList()
+            org.junit.Assert.assertEquals(2, names.size)
+            // Both pictures stored landscape (the upright back was turned).
+            names.forEach { n -> val img = d.getPage(0).resources.getXObject(n) as com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject; org.junit.Assert.assertTrue(img.width > img.height) }
+        }
+    }
+
     /** Editing printed text: the old words leave the file, the new ones take their place and look. */
     @Test fun editTextInPlace() {
         val pdf = PdfTools.toBytes { o ->

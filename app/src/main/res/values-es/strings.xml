@@ -1205,4 +1205,6 @@
         <item quantity="one">%1$d párrafo ya tenía cambios marcados y se guardó sin marcar: acéptalos o recházalos para seguir marcándolo.</item>
         <item quantity="other">%1$d párrafos ya tenían cambios marcados y se guardaron sin marcar: acéptalos o recházalos para seguir marcándolos.</item>
     </plurals>
+    <string name="scan_id_card">Carné por ambas caras en una hoja</string>
+    <string name="scan_id_card_desc">Anverso y reverso a tamaño real, uno encima del otro, como piden en los trámites</string>
 </resources>

@@ -161,6 +161,7 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean, images: List<DocRef> = e
     var cropped by remember { mutableStateOf<Bitmap?>(null) }
     var filter by remember { mutableStateOf(ScanFilter.ENHANCED) }
     var filtered by remember { mutableStateOf<Bitmap?>(null) }
+    var idCard by remember { mutableStateOf(false) }
     val pages = remember { mutableStateListOf<ScanPage>() }
     var busy by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<DocRef?>(null) }
@@ -343,6 +344,14 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean, images: List<DocRef> = e
                             }
                             Switch(recognise, { recognise = it })
                         }
+                        // Two photos: perhaps the two sides of an ID card, which offices want on one page.
+                        if (pages.size == 2) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.scan_id_card), style = MaterialTheme.typography.bodyLarge)
+                                Text(stringResource(R.string.scan_id_card_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(idCard, { idCard = it })
+                        }
                         OutlinedButton(onClick = { stage = Stage.CAMERA }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.add_another_page)) }
                         Button(enabled = pages.isNotEmpty(), onClick = {
                             busy = ctx.getString(R.string.creating_pdf)
@@ -354,7 +363,8 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean, images: List<DocRef> = e
                                         val name = docName.trim().ifBlank { ctx.getString(R.string.scan_name) }.replace(Regex("[\\\\/:*?\"<>|]"), "-") + ".pdf"
                                         // With recognition: Tesseract writes the page images plus an invisible,
                                         // searchable text layer. Any OCR failure falls back to an image-only PDF.
-                                        val searchable = if (!recognise) null else runCatching {
+                                        val card = if (idCard && files.size == 2) vm.library.createFile("", name) { out -> PdfTools.idCardPdf({ files[0].inputStream() }, { files[1].inputStream() }, out) } else null
+                                        val searchable = if (!recognise || card != null) null else runCatching {
                                             val dir = java.io.File(ctx.cacheDir, "tmp/scan-${System.nanoTime()}").apply { mkdirs() }
                                             try {
                                                 val pdf = java.io.File(dir, "scan.pdf")
@@ -363,7 +373,7 @@ fun ScannerScreen(vm: AppViewModel, sendAfter: Boolean, images: List<DocRef> = e
                                                 vm.library.createFile("", name) { out -> pdf.inputStream().use { it.copyTo(out) } }
                                             } finally { dir.deleteRecursively() }
                                         }.getOrNull()
-                                        val e = searchable ?: vm.library.createFile("", name) { out -> PdfTools.imagesToPdf(files.map { f -> { f.inputStream() } }, true, 0.88f, out) }
+                                        val e = card ?: searchable ?: vm.library.createFile("", name) { out -> PdfTools.imagesToPdf(files.map { f -> { f.inputStream() } }, true, 0.88f, out) }
                                         DocRef(e.uri, e.name, DocFormat.PDF.mime)
                                     }
                                 }.onSuccess { result = it; vm.library.recordOpened(it.uri, it.name, it.mime); discardDraft() }.onFailure { vm.say(friendlyError(ctx, it)) }

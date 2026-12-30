@@ -1206,4 +1206,6 @@
         <item quantity="one">%1$d paragraph already had marked changes and was saved without marking: accept or reject them to keep tracking it.</item>
         <item quantity="other">%1$d paragraphs already had marked changes and were saved without marking: accept or reject them to keep tracking them.</item>
     </plurals>
+    <string name="scan_id_card">ID card, both sides on one page</string>
+    <string name="scan_id_card_desc">Front and back at the card’s real size, one above the other, as offices ask</string>
 </resources>

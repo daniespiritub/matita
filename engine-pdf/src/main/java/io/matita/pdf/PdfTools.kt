@@ -394,6 +394,36 @@ object PdfTools {
         }
     }
 
+    /**
+     * Both sides of an ID card on one A4 page, each at the card's real size (85.6 × 54 mm, ID-1),
+     * one above the other, as offices ask for a «copy of both sides». Photos taken upright are turned.
+     */
+    fun idCardPdf(front: () -> InputStream, back: () -> InputStream, out: OutputStream) {
+        PDDocument().use { d ->
+            val page = PDPage(PDRectangle.A4); d.addPage(page)
+            val w = 85.6f / 25.4f * 72f; val h = 54f / 25.4f * 72f
+            val x = (PDRectangle.A4.width - w) / 2
+            val gap = 36f
+            val top = PDRectangle.A4.height - 110f
+            PDPageContentStream(d, page).use { cs ->
+                listOf(front, back).forEachIndexed { i, open ->
+                    var bmp = decodeBounded(open, 2000) ?: return@forEachIndexed
+                    if (bmp.height > bmp.width) {
+                        val m = android.graphics.Matrix().apply { postRotate(-90f) }
+                        bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+                    }
+                    val img = JPEGFactory.createFromImage(d, bmp, 0.9f)
+                    // Fitted inside the card's size, keeping the photo's shape.
+                    val k = minOf(w / bmp.width, h / bmp.height)
+                    val iw = bmp.width * k; val ih = bmp.height * k
+                    val y = top - h - i * (h + gap)
+                    cs.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih)
+                }
+            }
+            d.save(out)
+        }
+    }
+
     /** Adds new text on top of a page (it does not edit text already in the PDF). */
     fun addText(input: InputStream, password: String?, page: Int, x: Float, y: Float, text: String, sizePt: Float, rgb: Int, out: OutputStream) {
         load(input, password).use { d ->

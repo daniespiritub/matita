@@ -1205,4 +1205,6 @@
         <item quantity="one">%1$d paragrafo aveva già modifiche segnate ed è stato salvato senza segnarle: accettale o rifiutale per continuare.</item>
         <item quantity="other">%1$d paragrafi avevano già modifiche segnate e sono stati salvati senza segnarle: accettale o rifiutale per continuare.</item>
     </plurals>
+    <string name="scan_id_card">Documento fronte e retro su un foglio</string>
+    <string name="scan_id_card_desc">Fronte e retro a grandezza reale, uno sopra l’altro, come chiedono gli uffici</string>
 </resources>

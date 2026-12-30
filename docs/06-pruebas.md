@@ -128,6 +128,17 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
     - Barras de herramientas flotantes en cápsula en texto, hojas, presentaciones y PDF, sin corte con el fondo del documento; vertical y horizontal.
     - Galería «Nuevo»: 4 plantillas de texto, 4 de hoja (factura, presupuesto, horario, tareas, con fórmulas) y 5 estilos de presentación con diseño propio; miniaturas reales; crear factura, currículum y presentación abre cada uno en su editor. Encontrado y corregido: solo la imagen respondía al toque (ahora toda la tarjeta); la raya del estilo Blanco pisaba el subtítulo; los títulos de documentos nuevos no tenían espacio encima (ahora 18 pt como en Word).
     Tests nuevos: `TemplatesTest.everyTemplateOpens` (8 plantillas × 3 idiomas), `sheetsCalculate` (factura 302,67 con 18 %, presupuesto 490). Totales: motor en PC 45/45; en el móvil motor de oficina 14/14, app 16/16.
+53. Ocho mejoras (30-12-2026), en el S21 en horizontal:
+    - **Editar texto de un PDF**: «Editar texto» enmarca las líneas; cambiar una la reescribe con la misma letra, tamaño y color, y el texto anterior sale del archivo (copia «(editado)»).
+    - **PDF a Word**: libro.pdf → libro.docx con párrafos, títulos y un salto de página por cada página del PDF; las páginas escaneadas pasan por OCR.
+    - **Mis datos**: guardados cifrados; un formulario con 10 casillas reconoce 7 (las que tienen dato) y deja fuera «Observaciones»; se rellena en un toque y guarda copia «(rellenado)».
+    - **Buscar dentro de los documentos**: «cuaderno» encuentra prueba.xlsx por su contenido, con la línea y la palabra resaltada.
+    - **Versiones anteriores**: tras guardar aparece la versión; restaurar recarga el documento y conserva el estado actual como otra versión. Encontrado y corregido: la pantalla no se recargaba al restaurar.
+    - **Formatos**: un ODT abre como DOCX con título, rojo centrado y lista; un ODS como XLSX con su fórmula; «Guardar como ODS» crea la copia.
+    - **Marcar mis cambios**: lo añadido aparece subrayado en azul con autor y fecha; editar un párrafo que ya tenía marcas se guarda sin marcar y se avisa. Encontrado y corregido: el editor no mostraba el párrafo tras guardar con marcas (ahora se relee el documento).
+    - **Carné por ambas caras**: probado con test (la cámara de Matita sigue sin permiso en este móvil).
+    Incidente de prueba: una copia de seguridad de prueba.docx hecha con «adb shell cat» salió dañada (fin de línea) y al restaurarla rompió el archivo; se recuperó de testdata/fixtures y desde entonces se copia con «adb exec-out».
+    Tests nuevos: `PdfToolsTest.editTextInPlace`, `idCardOnOnePage`; `PdfToWordTest`; `MyDataTest` (2); `ImportsTest` (6: ODT, RTF, ODS, ODP, PPT, ida y vuelta ODT/ODS); `WordFidelityTest.ownEditsAreTracked`. Totales: motor en PC 52/52; en el móvil motor de oficina 14/14, PDF 16/16, app 19/19.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 

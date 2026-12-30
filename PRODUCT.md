@@ -30,7 +30,8 @@ The only office suite in its class that is simultaneously free of ads and paywal
 - Three interface modes share the same tools; switching modes changes presentation only. The mode is never changed automatically after first run.
 - Languages at launch: Spanish, Italian, English (all strings in resources).
 - GitHub build: internet only for optional self-updates from the public release channel. Google Play build: no internet permission at all. No analytics, no data upload.
-- Not yet available (must not be implied): local AI, ODF/RTF/PPT formats, exact Office pagination, cryptographic digital signatures, moving/resizing pictures and table columns in DOCX.
+- ODT/ODS/ODP, RTF and old PPT open as Word/Excel/PowerPoint copies (look, lists, tables, pictures, formulas, slide layout kept); ODT and ODS can be saved back. ODP/PPT/RTF are not written back.
+- Not yet available (must not be implied): local AI, exact Office pagination, cryptographic digital signatures, moving/resizing pictures and table columns in DOCX, OCR of photos for search inside documents.
 
 ## Brand Commitments
 
