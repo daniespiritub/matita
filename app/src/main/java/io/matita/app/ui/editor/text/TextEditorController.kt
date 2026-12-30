@@ -314,6 +314,9 @@ class TextEditorController(
     val columnGapTwips: Int get() = original.columnGapTwips
 
     private val dp = context.resources.displayMetrics.density
+    /** Indexes on the page, with what the file says about them (title, page numbers). */
+    private val tocs = ArrayList<Pair<TocView, WordBlock.Opaque>>()
+    private val tocRefresh = Runnable { refreshToc() }
     private var baseSp = 17f * zoom
 
     /** Current zoom; changes with a pinch (the screen keeps it for next time). */
@@ -369,9 +372,9 @@ class TextEditorController(
                     if (parts.size > 1) parts.forEach { et -> et.text.setSpan(PieceEdge(list, et), 0, et.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
                 }
                 is WordBlock.Table -> paper.addView(table(b))
-                is WordBlock.Opaque -> paper.addView(TextView(context).apply {
+                is WordBlock.Opaque -> if (b.isToc) paper.addView(TocView(context, dp).also { tocs += it to b }) else paper.addView(TextView(context).apply {
                     // Not editable here, but readable: its text in grey on a light band, with what it is.
-                    val title = if (b.isToc) context.getString(io.matita.app.R.string.toc_block) else labels.opaque
+                    val title = labels.opaque
                     val sb = SpannableStringBuilder(title)
                     sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     if (b.text.isNotEmpty()) sb.append("\n").append(b.text)
@@ -390,6 +393,7 @@ class TextEditorController(
             if (bottom - top != oldBottom - oldTop) root.post { revealCursor() }
         }
         renumber()
+        if (tocs.isNotEmpty()) root.post { refreshToc() }
         // A new, empty document: the cursor waits in the text, not in the header above it.
         if (textBlocks.size == 1 && textBlocks[0].length() == 0) textBlocks[0].post { textBlocks[0].requestFocus() }
     }
@@ -639,7 +643,21 @@ class TextEditorController(
     }
 
     /** A heading of the document, for the navigation list: its text, level (1–9) and where it is. */
-    data class OutlineEntry(val title: String, val level: Int, val block: Int, val para: Int)
+    data class OutlineEntry(val title: String, val level: Int, val block: Int, val para: Int, val isTitle: Boolean = false)
+
+
+    /** Lists the headings as they are now in each index (titles of the document left out, levels 1–3). */
+    private fun refreshToc() {
+        if (tocs.isEmpty()) return
+        val heads = outline().filter { !it.isTitle && it.level <= 3 }
+        for ((v, b) in tocs) {
+            // Word's page numbers, while the heading reads the same as when Word numbered it.
+            val pages = b.tocEntries.associate { it.text.trim() to it.page }
+            v.show(b.tocTitle ?: context.getString(io.matita.app.R.string.toc_title),
+                heads.map { h -> TocView.Line(h.level, h.title, pages[h.title.trim()]) { goToParagraph(h.block, h.para) } },
+                baseSp * 0.82f, context.getString(io.matita.app.R.string.toc_live_hint), context.getString(io.matita.app.R.string.toc_no_headings))
+        }
+    }
 
     /** The headings in reading order (titles and headings 1–9), as Word's navigation pane lists them. */
     fun outline(): List<OutlineEntry> {
@@ -652,9 +670,10 @@ class TextEditorController(
                 while (start <= t.length) {
                     val end = t.indexOf('\n', start).let { if (it < 0) t.length else it }
                     // The paragraph's own mark starts where it starts (the one before ends there too).
-                    val level = t.getSpans(start, maxOf(start, end), ParaSpan::class.java).firstOrNull { t.getSpanStart(it) == start }?.heading ?: 0
+                    val ps = t.getSpans(start, maxOf(start, end), ParaSpan::class.java).firstOrNull { t.getSpanStart(it) == start }
+                    val level = ps?.heading ?: 0
                     val title = t.subSequence(start, end).toString().replace(io.matita.engine.word.WordSession.PICTURE.toString(), "").trim()
-                    if (level > 0 && title.isNotEmpty()) out += OutlineEntry(title, level, b, para)
+                    if (level > 0 && title.isNotEmpty()) out += OutlineEntry(title, level, b, para, ps?.styleId.equals("title", ignoreCase = true))
                     para++
                     if (end >= t.length) break
                     start = end + 1
@@ -903,7 +922,11 @@ class TextEditorController(
         track(this)
     }
 
-    private fun markDirty() { edits++; dirty.value = true }
+    private fun markDirty() {
+        edits++; dirty.value = true
+        // An index follows the headings, a moment after typing stops.
+        if (tocs.isNotEmpty()) { root.removeCallbacks(tocRefresh); root.postDelayed(tocRefresh, 700) }
+    }
     /** Clears the unsaved mark only if the document is still as it was when [at] was read. */
     fun markSaved(at: Long = edits) {
         if (edits != at) return
@@ -997,6 +1020,7 @@ class TextEditorController(
         tableCells.flatten().flatten().forEach { it.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.9f) }
         header?.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.8f)
         footer?.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * 0.8f)
+        refreshToc()
     }
 
     // ----------------------------------------------------------- content
@@ -1039,7 +1063,7 @@ class TextEditorController(
                     else SpannableStringBuilder().apply { parts.filter { it.length() > 0 }.forEachIndexed { i, p -> if (i > 0) append("\n"); append(p.text) } }
                 }
                 is WordBlock.Table -> tables[tbi++].takeUnless { it.deleted }?.texts()
-                else -> null
+                is WordBlock.Opaque -> if (b.isToc) PdfExport.TocArea(b.tocTitle ?: context.getString(io.matita.app.R.string.toc_title)) else null
             }
         }
     }

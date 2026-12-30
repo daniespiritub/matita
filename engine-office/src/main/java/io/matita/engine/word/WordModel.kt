@@ -98,7 +98,14 @@ sealed interface WordBlock {
     ) : WordBlock
 
     /** Body content kept untouched but not editable here (e.g. content controls). */
-    data class Opaque(val sourceIndex: Int, val description: String, val text: String = "", val isToc: Boolean = false) : WordBlock
+    data class Opaque(
+        val sourceIndex: Int, val description: String, val text: String = "", val isToc: Boolean = false,
+        /** For an index: its own title and its entries as the file keeps them. */
+        val tocTitle: String? = null, val tocEntries: List<TocEntry> = emptyList(),
+    ) : WordBlock
+
+    /** One line of an index: heading level (1…), its text and, when the file has it, the page. */
+    data class TocEntry(val level: Int, val text: String, val page: String?)
 }
 
 data class WordContent(

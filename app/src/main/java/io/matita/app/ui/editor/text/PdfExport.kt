@@ -26,6 +26,12 @@ object PdfExport {
                val columns: Int = 1, val gap: Float = 36f)
     private val A4 = Page(595, 842, 56f, 56f, 56f, 56f)
 
+    /** Where an index goes: drawn with the headings that follow and the pages they land on. */
+    class TocArea(val title: String, val levels: Int = 3)
+
+    /** A heading as laid out: level, text and page. */
+    private class Placed(val level: Int, val text: String, val page: Int)
+
     /** The document's page (twips from the file), within sensible limits; A4 with 2 cm margins otherwise. */
     fun page(size: IntArray?, margins: IntArray?, columns: Int = 1, gapTwips: Int = 720): Page {
         val w = size?.getOrNull(0)?.div(20)?.takeIf { it in 144..2000 } ?: A4.w
@@ -35,11 +41,11 @@ object PdfExport {
     }
 
     /** Areas for a document that is not open in the editor (conversion to PDF), pictures included. */
-    fun fromContent(c: WordContent, density: Float = 2.75f): List<Any> = c.blocks.mapNotNull { b ->
+    fun fromContent(c: WordContent, density: Float = 2.75f, tocTitle: String = "Contents"): List<Any> = c.blocks.mapNotNull { b ->
         when (b) {
             is WordBlock.Text -> RichText.toSpannable(b.paragraphs).also { sb -> addPictures(sb, b, c, density) }
             is WordBlock.Table -> b.cells
-            else -> null
+            is WordBlock.Opaque -> if (b.isToc) TocArea(b.tocTitle ?: tocTitle) else null
         }
     }.also { areas -> RichText.renumber(areas.filterIsInstance<Spanned>()) } // numbered lists show their numbers
 
@@ -113,7 +119,12 @@ object PdfExport {
         ParaSpan.INK = null
         // Paragraph spacing is laid out here, paragraph by paragraph, not by the spans.
         ParaSpan.BULLET_MARGIN = 16; ParaSpan.PX_PER_PT = 0f
-        try { writePages(areas, header, footer, pageNumbers, out, density, page ?: A4) } finally { ParaSpan.BULLET_MARGIN = savedMargin; ParaSpan.PX_PER_PT = savedPx; ParaSpan.INK = savedInk }
+        try {
+            // An index needs the pages its headings land on: laid out once to find them (the index
+            // already in its place, so it takes the same room), then for real.
+            val placed = if (areas.any { it is TocArea }) writePages(areas, header, footer, pageNumbers, null, density, page ?: A4, null) else null
+            writePages(areas, header, footer, pageNumbers, out, density, page ?: A4, placed)
+        } finally { ParaSpan.BULLET_MARGIN = savedMargin; ParaSpan.PX_PER_PT = savedPx; ParaSpan.INK = savedInk }
     }
 
     /** Space after a paragraph, in points: headings and text breathe, list items stay together. */
@@ -126,7 +137,9 @@ object PdfExport {
     }
     private fun spaceBefore(p: ParaSpan?): Float = p?.spaceBefore?.coerceAtMost(36f) ?: if (p != null && p.heading > 0) 10f else 0f
 
-    private fun writePages(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream, density: Float, pg: Page) {
+    private fun writePages(areas: List<Any>, header: String, footer: String, pageNumbers: Boolean, out: OutputStream?, density: Float, pg: Page,
+                           placed: List<Placed>?): List<Placed> {
+        val found = ArrayList<Placed>()
         val doc = PdfDocument()
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = BASE_PT }
         val small = TextPaint(paint).apply { textSize = 8.5f; color = Color.DKGRAY }
@@ -211,10 +224,43 @@ object PdfExport {
                             builder.setJustificationMode(android.text.Layout.JUSTIFICATION_MODE_INTER_WORD)
                         val layout = builder.build()
                         if (ps != null && ps.heading > 0 && y > top && y + layout.height + BASE_PT * 2.5f > bottom) canvas = nextColumn()
+                        if (ps != null && ps.heading in 1..3 && !ps.styleId.equals("title", ignoreCase = true)) {
+                            val t = para.toString().replace(io.matita.engine.word.WordSession.PICTURE.toString(), "").trim()
+                            if (t.isNotEmpty()) found += Placed(ps.heading, t, pageNo)
+                        }
                         flow(layout)
                         y += spaceAfter(ps)
                         start = end + 1
                     }
+                }
+                is TocArea -> {
+                    // The headings after this index, with the page each one is on (the second pass
+                    // knows them; the first one leaves room for the same lines).
+                    val list = (placed ?: estimateToc(areas, area)).filter { it.level <= area.levels }
+                    val titlePaint = TextPaint(paint).apply { textSize = BASE_PT * 1.45f; isFakeBoldText = true; color = 0xFF202124.toInt() }
+                    if (y > top) y += 10f
+                    if (y + titlePaint.textSize * 2.2f > bottom) canvas = nextColumn()
+                    y += titlePaint.textSize * 1.1f
+                    canvas.drawText(area.title, x0(), y, titlePaint)
+                    y += titlePaint.textSize * 0.7f
+                    val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF80868B.toInt() }
+                    for (e in list) {
+                        val major = e.level <= 1
+                        val p = TextPaint(paint).apply { textSize = BASE_PT * (if (major) 1f else 0.95f); isFakeBoldText = major; color = if (major) 0xFF202124.toInt() else 0xFF3C4043.toInt() }
+                        val lineH = p.textSize * (if (major) 1.9f else 1.6f)
+                        if (y + lineH > bottom) canvas = nextColumn()
+                        val base = y + lineH * 0.68f
+                        val indent = (e.level - 1).coerceIn(0, 5) * 14f
+                        val num = e.page.toString()
+                        val nw = p.measureText(num)
+                        val shown = android.text.TextUtils.ellipsize(e.text, p, (width - indent - nw - 24f).coerceAtLeast(20f), android.text.TextUtils.TruncateAt.END).toString()
+                        canvas.drawText(shown, x0() + indent, base, p)
+                        canvas.drawText(num, x0() + width - nw, base, p)
+                        var x = kotlin.math.ceil((indent + p.measureText(shown) + 6f) / 4f) * 4f
+                        while (x <= width - nw - 6f) { canvas.drawCircle(x0() + x, base - 0.8f, 0.55f, dot); x += 4f }
+                        y += lineH
+                    }
+                    y += 12f
                 }
                 is List<*> -> {
                     @Suppress("UNCHECKED_CAST") val rows = area as List<List<String>>
@@ -246,7 +292,25 @@ object PdfExport {
             }
         }
         page?.let { doc.finishPage(it) }
-        try { doc.writeTo(out) } finally { doc.close() }
+        try { if (out != null) doc.writeTo(out) } finally { doc.close() }
+        return found
+    }
+
+    /** Before the pages are known: the headings with a placeholder page, so the index takes its room. */
+    private fun estimateToc(areas: List<Any>, toc: TocArea): List<Placed> = areas.filterIsInstance<Spanned>().flatMap { t ->
+        val out = ArrayList<Placed>()
+        var start = 0
+        while (start <= t.length) {
+            val end = t.indexOf('\n', start).let { if (it < 0) t.length else it }
+            val ps = RichText.paraAt(t, start, end)
+            if (ps != null && ps.heading in 1..toc.levels && !ps.styleId.equals("title", ignoreCase = true)) {
+                val s = t.subSequence(start, end).toString().trim()
+                if (s.isNotEmpty()) out += Placed(ps.heading, s, 99)
+            }
+            if (end >= t.length) break
+            start = end + 1
+        }
+        out
     }
 
     private fun drawCentered(c: Canvas, text: String, p: TextPaint, baseline: Float, pageW: Int) {

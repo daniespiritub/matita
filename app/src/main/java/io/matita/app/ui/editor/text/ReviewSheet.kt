@@ -56,6 +56,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
 import io.matita.app.R
 import io.matita.engine.word.WordComment
 import io.matita.engine.word.WordRevision
@@ -78,6 +82,17 @@ fun ReviewSheet(
     val addColor = if (dark) Color(0xFF8AB4F8) else Color(0xFF1A73E8)
     val delColor = if (dark) Color(0xFFF28B82) else Color(0xFFC5221F)
     val fmt = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
+    // Each person keeps one colour across comments and changes, as in Word (never the red of deleted text).
+    @Composable fun avatar(name: String) {
+        val palette = if (dark) listOf(0xFF8AB4F8, 0xFF81C995, 0xFFFCAD70, 0xFFC58AF9, 0xFF78D9EC, 0xFFFDD663, 0xFFFF8BCB)
+            else listOf(0xFF3451D1, 0xFF1B8A57, 0xFFB4530F, 0xFF7A4DD6, 0xFF00796B, 0xFF8D6E00, 0xFFB0267A)
+        val c = Color(palette[(name.trim().lowercase().hashCode() and 0x7fffffff) % palette.size])
+        val initials = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }
+        androidx.compose.foundation.layout.Box(Modifier.padding(end = 12.dp).size(36.dp).background(c.copy(alpha = if (dark) 0.22f else 0.13f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Text(initials, color = c, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
+    }
     fun whenOf(t: Long?) = t?.let { fmt.format(java.util.Date(it)) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
@@ -99,7 +114,8 @@ fun ReviewSheet(
                 else LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(comments, key = { "c" + it.id }) { c ->
                         Surface(onClick = { onGo(c.id, true); onDismiss() }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
+                            Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
+                                avatar(c.author.ifBlank { "?" })
                                 Column(Modifier.weight(1f)) {
                                     Text(listOfNotNull(c.author.ifBlank { null }, whenOf(c.date)).joinToString(" · "), style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -127,12 +143,13 @@ fun ReviewSheet(
                     LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(revisions, key = { "r" + it.id + it.insert }) { r ->
                             Surface(onClick = { onGo(r.id, false); onDismiss() }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    avatar(r.author.ifBlank { "?" })
                                     Column(Modifier.weight(1f)) {
                                         val who = r.author.ifBlank { stringResource(R.string.someone) }
                                         Text(stringResource(if (r.insert) R.string.change_added_by else R.string.change_deleted_by, who) + (whenOf(r.date)?.let { " · $it" } ?: ""),
                                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(r.text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
+                                        Text(r.text.trim().ifEmpty { r.text }, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
                                             color = if (r.insert) addColor else delColor,
                                             textDecoration = if (r.insert) TextDecoration.Underline else TextDecoration.LineThrough)
                                     }

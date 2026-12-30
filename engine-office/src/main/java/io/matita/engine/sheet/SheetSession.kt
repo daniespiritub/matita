@@ -1012,32 +1012,44 @@ class SheetSession private constructor(
         fun area(col: Int) = q + "$" + columnName(col) + "$" + (first + 1) + ":$" + columnName(col) + "$" + (last + 1)
         val vArea = area(spec.valueCol); val rArea = area(spec.rowCol); val cArea = spec.colCol?.let { area(it) }
 
-        val bold = workbook.createCellStyle().apply { setFont(workbook.createFont().apply { this.bold = true }) }
-        val head = workbook.createCellStyle().apply {
-            setFont(workbook.createFont().apply { this.bold = true })
-            borderBottom = org.apache.poi.ss.usermodel.BorderStyle.THIN
-        }
-        val totalStyle = workbook.createCellStyle().apply {
-            setFont(workbook.createFont().apply { this.bold = true })
-            borderTop = org.apache.poi.ss.usermodel.BorderStyle.THIN
-        }
+        // A summary that reads at a glance, here and in Excel: a tinted heading row, soft bands,
+        // the totals row set apart. Ink and tints from the app's cobalt.
+        val ink = rgb(0x1F, 0x2A, 0x5C); val accent = rgb(0x34, 0x51, 0xD1)
+        val tint = rgb(0xE2, 0xE7, 0xFF); val band = rgb(0xF4, 0xF6, 0xFB); val hair = rgb(0xDD, 0xDE, 0xE3)
+        fun font(bold: Boolean, size: Short? = null, color: org.apache.poi.xssf.usermodel.XSSFColor? = null) =
+            (workbook.createFont() as org.apache.poi.xssf.usermodel.XSSFFont).apply { this.bold = bold; size?.let { fontHeightInPoints = it }; color?.let { setColor(it) } }
+        fun style(fill: org.apache.poi.xssf.usermodel.XSSFColor? = null, f: org.apache.poi.ss.usermodel.Font? = null, right: Boolean = false,
+                  top: org.apache.poi.xssf.usermodel.XSSFColor? = null, bottom: org.apache.poi.xssf.usermodel.XSSFColor? = null, strong: Boolean = false) =
+            (workbook.createCellStyle() as org.apache.poi.xssf.usermodel.XSSFCellStyle).apply {
+                fill?.let { setFillForegroundColor(it); fillPattern = org.apache.poi.ss.usermodel.FillPatternType.SOLID_FOREGROUND }
+                f?.let { setFont(it) }
+                verticalAlignment = org.apache.poi.ss.usermodel.VerticalAlignment.CENTER
+                if (right) alignment = org.apache.poi.ss.usermodel.HorizontalAlignment.RIGHT
+                top?.let { borderTop = if (strong) org.apache.poi.ss.usermodel.BorderStyle.MEDIUM else org.apache.poi.ss.usermodel.BorderStyle.THIN; setTopBorderColor(it) }
+                bottom?.let { borderBottom = if (strong) org.apache.poi.ss.usermodel.BorderStyle.MEDIUM else org.apache.poi.ss.usermodel.BorderStyle.THIN; setBottomBorderColor(it) }
+            }
+        val titleStyle = style(f = font(true, 14, ink))
+        val head = style(tint, font(true, color = ink), bottom = accent, strong = true)
+        val headNum = style(tint, font(true, color = ink), right = true, bottom = accent, strong = true)
+        val label = arrayOf(style(bottom = hair), style(band, bottom = hair))
+        val totalStyle = style(tint, font(true, color = ink), top = accent)
         // Results read like the data they come from (money stays money), counts are plain numbers.
         val valueFormat = src.getRow(first)?.getCell(spec.valueCol)?.cellStyle?.dataFormat
-        fun numStyle(base: org.apache.poi.ss.usermodel.CellStyle?): org.apache.poi.ss.usermodel.CellStyle = workbook.createCellStyle().apply {
-            base?.let { cloneStyleFrom(it) }
+        fun numStyle(base: org.apache.poi.ss.usermodel.CellStyle): org.apache.poi.ss.usermodel.CellStyle = workbook.createCellStyle().apply {
+            cloneStyleFrom(base)
             if (spec.calc != PivotCalc.COUNT && valueFormat != null) dataFormat = valueFormat
             else if (spec.calc == PivotCalc.AVERAGE) dataFormat = workbook.createDataFormat().getFormat("0.00")
         }
-        val plain = numStyle(null); val plainTotal = numStyle(totalStyle)
+        val plain = arrayOf(numStyle(label[0]), numStyle(label[1])); val plainTotal = numStyle(totalStyle)
         // A row's own total: bold, without the line that only the totals row carries.
-        val rowTotal = numStyle(null).apply { setFont(workbook.createFont().apply { this.bold = true }) }
+        val rowTotal = arrayOf(numStyle(style(bottom = hair, f = font(true, color = ink))), numStyle(style(band, bottom = hair, f = font(true, color = ink))))
 
-        out.createRow(0).createCell(0).apply { setCellValue(title); cellStyle = bold }
-        val hr = out.createRow(2)
+        out.createRow(0).apply { heightInPoints = 24f }.createCell(0).apply { setCellValue(title); cellStyle = titleStyle }
+        val hr = out.createRow(2).apply { heightInPoints = 22f }
         hr.createCell(0).apply { setCellValue(src.getRow(spec.range.firstRow)?.getCell(spec.rowCol)?.let { formatter.formatCellValue(it, evaluator) }.orEmpty().ifBlank { columnName(spec.rowCol) }); cellStyle = head }
         val colCount = cols?.size ?: 0
-        cols?.forEachIndexed { i, k -> hr.createCell(1 + i).apply { writeKey(this, k, emptyLabel); cellStyle = head } }
-        hr.createCell(1 + colCount).apply { setCellValue(if (cols == null) calcLabel else totalLabel); cellStyle = head }
+        cols?.forEachIndexed { i, k -> hr.createCell(1 + i).apply { writeKey(this, k, emptyLabel); cellStyle = headNum } }
+        hr.createCell(1 + colCount).apply { setCellValue(if (cols == null) calcLabel else totalLabel); cellStyle = headNum }
 
         fun crit(area: String, keyRef: String?, key: PivotKey?): List<String> = when {
             key == null -> emptyList()
@@ -1056,15 +1068,16 @@ class SheetSession private constructor(
             }
         }
         rows.forEachIndexed { i, rk ->
-            val r = out.createRow(3 + i)
-            writeKey(r.createCell(0), rk, emptyLabel)
+            val r = out.createRow(3 + i).apply { heightInPoints = 18f }
+            val b = i % 2
+            r.createCell(0).also { c -> writeKey(c, rk, emptyLabel); c.cellStyle = workbook.createCellStyle().apply { cloneStyleFrom(label[b]); if (c.cellType == CellType.NUMERIC) dataFormat = rk.style?.dataFormat ?: 0.toShort() } }
             val rowRef = "\$A" + (4 + i)
             cols?.forEachIndexed { j, ck ->
-                r.createCell(1 + j).apply { cellFormula = formula(rk, rowRef, ck, columnName(1 + j) + "\$3"); cellStyle = plain }
+                r.createCell(1 + j).apply { cellFormula = formula(rk, rowRef, ck, columnName(1 + j) + "\$3"); cellStyle = plain[b] }
             }
-            r.createCell(1 + colCount).apply { cellFormula = formula(rk, rowRef, null, null); cellStyle = if (cols == null) plain else rowTotal }
+            r.createCell(1 + colCount).apply { cellFormula = formula(rk, rowRef, null, null); cellStyle = if (cols == null) plain[b] else rowTotal[b] }
         }
-        val tr = out.createRow(3 + rows.size)
+        val tr = out.createRow(3 + rows.size).apply { heightInPoints = 20f }
         tr.createCell(0).apply { setCellValue(totalLabel); cellStyle = totalStyle }
         cols?.forEachIndexed { j, ck -> tr.createCell(1 + j).apply { cellFormula = formula(null, null, ck, columnName(1 + j) + "\$3"); cellStyle = plainTotal } }
         tr.createCell(1 + colCount).apply { cellFormula = formula(null, null, null, null); cellStyle = plainTotal }
@@ -1074,6 +1087,8 @@ class SheetSession private constructor(
         structureChanged()
         return idx
     }
+
+    private fun rgb(r: Int, g: Int, b: Int) = org.apache.poi.xssf.usermodel.XSSFColor(byteArrayOf(r.toByte(), g.toByte(), b.toByte()), null)
 
     private fun writeKey(c: Cell, k: PivotKey, emptyLabel: String) {
         when (val v = k.value) {

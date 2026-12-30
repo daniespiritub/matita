@@ -847,7 +847,6 @@
     <string name="insert">Insertar</string>
     <string name="cell_at">Fila %1$d, columna %2$d</string>
     <string name="table_merged_columns">Esta tabla tiene celdas combinadas: sus columnas solo se pueden cambiar en Word. Las filas sí.</string>
-    <string name="toc_block">Índice (se actualiza al abrir el documento en Word)</string>
     <string name="color_gray">Gris</string>
     <string name="color_teal">Verde azulado</string>
     <string name="color_purple">Morado</string>
@@ -1127,4 +1126,6 @@
     <string name="chart_category_n">Categoría %d</string>
     <string name="chart_series_n">Serie %d</string>
     <string name="chart_insert_slide">Insertar</string>
+    <string name="toc_live_hint">Sigue a tus títulos mientras escribes. Los números de página se ven en la vista de página, al imprimir y en Word.</string>
+    <string name="toc_no_headings">Aún no hay títulos. Da a una línea el estilo Título 1, 2 o 3 y aparecerá aquí.</string>
 </resources>

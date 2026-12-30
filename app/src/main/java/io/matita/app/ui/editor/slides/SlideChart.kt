@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -61,6 +62,7 @@ import io.matita.engine.sheet.SheetChart
  * A chart's data typed in a small table, as PowerPoint's «Edit data» sheet: categories down, series
  * across, the chart drawn live underneath. New charts start with example numbers to replace.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SlideChartDialog(initial: SheetChart?, onDone: (FileChartKind, String?, List<String>, List<String>, List<List<Double?>>) -> Unit, onDismiss: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -85,46 +87,53 @@ fun SlideChartDialog(initial: SheetChart?, onDone: (FileChartKind, String?, List
     val ok = cats.isNotEmpty() && names.isNotEmpty() && values.any { s -> s.any { it != null } }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        // Never taller than the screen (landscape), never wider than is comfortable to read.
+        // Never taller than the screen; on a wide screen (landscape) the chart sits beside its data.
         val conf = androidx.compose.ui.platform.LocalConfiguration.current
-        Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth(0.96f).heightIn(max = minOf(680, (conf.screenHeightDp * 0.92f).toInt()).dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.chart), style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(FileChartKind.BAR to R.string.chart_bar, FileChartKind.LINE to R.string.chart_line, FileChartKind.PIE to R.string.chart_pie).forEach { (k, l) ->
-                        FilterChip(kind == k, { kind = k }, { Text(stringResource(l)) }, modifier = Modifier.heightIn(min = 40.dp))
+        val wide = conf.screenWidthDp > conf.screenHeightDp && conf.screenWidthDp >= 600
+        val maxH = (conf.screenHeightDp * 0.92f).toInt().let { if (wide) it else minOf(680, it) }.dp
+
+        @Composable fun kinds() = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(FileChartKind.BAR to R.string.chart_bar, FileChartKind.LINE to R.string.chart_line, FileChartKind.PIE to R.string.chart_pie).forEach { (k, l) ->
+                FilterChip(kind == k, { kind = k }, { Text(stringResource(l)) }, modifier = Modifier.heightIn(min = 40.dp))
+            }
+        }
+        @Composable fun titleField() = OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.chart_title_field)) })
+        // The chart as it will look: drawn at the shape of the box that shows it.
+        @Composable fun preview(m: Modifier, w: Int, h: Int) {
+            val bmp = remember(kind, values.hashCode(), names.toList(), cats.toList(), tick, w, h) {
+                if (!ok) null else runCatching {
+                    io.matita.app.ui.editor.sheet.render(when (kind) { FileChartKind.BAR -> ChartKind.BAR; FileChartKind.LINE -> ChartKind.LINE; FileChartKind.PIE -> ChartKind.PIE },
+                        cats.toList(), values, names.toList(), w, h)
+                }.getOrNull()
+            }
+            Surface(shape = RoundedCornerShape(16.dp), color = Color.White, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = m) {
+                Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (title.isNotBlank()) Text(title.trim(), color = Color(0xFF202124), style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                        else Text(stringResource(R.string.chart_no_numbers), color = Color(0xFF5F6368), textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
                     }
                 }
-                OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.chart_title_field)) })
-                Spacer(Modifier.height(12.dp))
-                // The chart as it will look.
-                val bmp = remember(kind, values.hashCode(), names.toList(), cats.toList(), tick) {
-                    if (!ok) null else runCatching {
-                        io.matita.app.ui.editor.sheet.render(when (kind) { FileChartKind.BAR -> ChartKind.BAR; FileChartKind.LINE -> ChartKind.LINE; FileChartKind.PIE -> ChartKind.PIE },
-                            cats.toList(), values, names.toList(), 900, 420)
-                    }.getOrNull()
+            }
+        }
+        @Composable fun pieNote() {
+            if (kind == FileChartKind.PIE && names.size > 1) Text(stringResource(R.string.chart_pie_first, names.first()), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+        }
+        // The data, on paper like a sheet: titles bold on grey, numbers to the right.
+        @Composable fun grid() {
+            Text(stringResource(R.string.chart_data), style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(6.dp))
+            val line = Color(0xFFDADCE0)
+            @Composable fun cell(value: String, header: Boolean, number: Boolean, w: Int, onChange: (String) -> Unit) =
+                Surface(color = if (header) Color(0xFFF1F3F4) else Color.White, border = BorderStroke(0.5.dp, line)) {
+                    BasicTextField(value, onChange, Modifier.width(w.dp).padding(horizontal = 8.dp, vertical = 10.dp), singleLine = true,
+                        textStyle = TextStyle(color = Color(0xFF202124), fontWeight = if (header) FontWeight.SemiBold else null, textAlign = if (number) TextAlign.End else TextAlign.Start),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default)
                 }
-                Surface(shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().height(170.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.fillMaxWidth())
-                        else Text(stringResource(R.string.chart_no_numbers), color = Color(0xFF5F6368), modifier = Modifier.padding(16.dp))
-                    }
-                }
-                if (kind == FileChartKind.PIE && names.size > 1) Text(stringResource(R.string.chart_pie_first, names.first()), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.chart_data), style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(6.dp))
-                // The data, on paper like a sheet: titles bold on grey, numbers to the right.
-                val line = Color(0xFFDADCE0)
-                @Composable fun cell(value: String, header: Boolean, number: Boolean, w: Int, onChange: (String) -> Unit) =
-                    Surface(color = if (header) Color(0xFFF1F3F4) else Color.White, border = BorderStroke(0.5.dp, line)) {
-                        BasicTextField(value, onChange, Modifier.width(w.dp).padding(horizontal = 8.dp, vertical = 10.dp), singleLine = true,
-                            textStyle = TextStyle(color = Color(0xFF202124), fontWeight = if (header) FontWeight.SemiBold else null, textAlign = if (number) TextAlign.End else TextAlign.Start),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default)
-                    }
+            Surface(shape = RoundedCornerShape(10.dp), color = Color.White, border = BorderStroke(1.dp, line)) {
                 Column(Modifier.horizontalScroll(rememberScrollState())) {
                     Row {
                         cell("", true, false, 120) {}
@@ -137,23 +146,55 @@ fun SlideChartDialog(initial: SheetChart?, onDone: (FileChartKind, String?, List
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.chart_rows), style = MaterialTheme.typography.labelLarge)
-                    OutlinedButton(onClick = { if (cats.size > 1) { cats.removeAt(cats.lastIndex); cells.removeAt(cells.lastIndex) } }, enabled = cats.size > 1) { Icon(Icons.Outlined.Remove, stringResource(R.string.remove)) }
-                    OutlinedButton(onClick = { if (cats.size < 24) { cats.add(catName(cats.size + 1)); cells.add(MutableList(names.size) { "" }) } }) { Icon(Icons.Outlined.Add, stringResource(R.string.add)) }
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.chart_series), style = MaterialTheme.typography.labelLarge)
-                    OutlinedButton(onClick = { if (names.size > 1) { names.removeAt(names.lastIndex); for (i in cells.indices) cells[i] = cells[i].dropLast(1).toMutableList() } }, enabled = names.size > 1) { Icon(Icons.Outlined.Remove, stringResource(R.string.remove)) }
-                    OutlinedButton(onClick = { if (names.size < 6) { names.add(serName(names.size + 1)); for (i in cells.indices) cells[i] = (cells[i] + "").toMutableList() } }) { Icon(Icons.Outlined.Add, stringResource(R.string.add)) }
+            }
+            Spacer(Modifier.height(10.dp))
+            // Rows and series: a stepper each, its count between − and +.
+            @Composable fun stepper(label: Int, count: Int, canLess: Boolean, canMore: Boolean, less: () -> Unit, more: () -> Unit) =
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 4.dp))
+                    androidx.compose.material3.IconButton(onClick = less, enabled = canLess) { Icon(Icons.Outlined.Remove, stringResource(R.string.remove)) }
+                    Text(count.toString(), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 20.dp))
+                    androidx.compose.material3.IconButton(onClick = more, enabled = canMore) { Icon(Icons.Outlined.Add, stringResource(R.string.add)) }
                 }
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-                    Button(enabled = ok, onClick = { onDone(kind, title.trim().ifBlank { null }, cats.toList(), names.toList(), values) }) {
-                        Text(stringResource(if (initial == null) R.string.chart_insert_slide else R.string.apply))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                stepper(R.string.chart_rows, cats.size, cats.size > 1, cats.size < 24,
+                    { cats.removeAt(cats.lastIndex); cells.removeAt(cells.lastIndex) },
+                    { cats.add(catName(cats.size + 1)); cells.add(MutableList(names.size) { "" }) })
+                stepper(R.string.chart_series, names.size, names.size > 1, names.size < 6,
+                    { names.removeAt(names.lastIndex); for (i in cells.indices) cells[i] = cells[i].dropLast(1).toMutableList() },
+                    { names.add(serName(names.size + 1)); for (i in cells.indices) cells[i] = (cells[i] + "").toMutableList() })
+            }
+        }
+        @Composable fun buttons() = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            Button(enabled = ok, onClick = { onDone(kind, title.trim().ifBlank { null }, cats.toList(), names.toList(), values) }) {
+                Text(stringResource(if (initial == null) R.string.chart_insert_slide else R.string.apply))
+            }
+        }
+
+        // Wide: kept clear of the navigation bar at the side (the dialog is centred on the whole screen).
+        Surface(Modifier.widthIn(max = if (wide) 1100.dp else 760.dp).fillMaxWidth(if (wide) 0.88f else 0.96f).heightIn(max = maxH), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            if (wide) Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.chart), style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(10.dp)); kinds(); Spacer(Modifier.height(10.dp))
+                    preview(Modifier.fillMaxWidth().weight(1f), 720, 520)
+                    pieNote()
+                }
+                Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        titleField(); Spacer(Modifier.height(14.dp)); grid()
                     }
+                    Spacer(Modifier.height(12.dp)); buttons()
                 }
+            } else Column(Modifier.padding(20.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.chart), style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(10.dp)); kinds(); Spacer(Modifier.height(4.dp)); titleField(); Spacer(Modifier.height(12.dp))
+                    preview(Modifier.fillMaxWidth().height(210.dp), 900, 460)
+                    pieNote(); Spacer(Modifier.height(14.dp)); grid()
+                }
+                Spacer(Modifier.height(12.dp)); buttons()
             }
         }
     }

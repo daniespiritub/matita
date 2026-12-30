@@ -848,7 +848,6 @@
     <string name="insert">Insert</string>
     <string name="cell_at">Row %1$d, column %2$d</string>
     <string name="table_merged_columns">This table has joined cells: columns can only be changed in Word. Rows can.</string>
-    <string name="toc_block">Table of contents (it is updated when the document is opened in Word)</string>
     <string name="color_gray">Grey</string>
     <string name="color_teal">Teal</string>
     <string name="color_purple">Purple</string>
@@ -1128,4 +1127,6 @@
     <string name="chart_category_n">Category %d</string>
     <string name="chart_series_n">Series %d</string>
     <string name="chart_insert_slide">Insert</string>
+    <string name="toc_live_hint">Follows your headings as you write. Page numbers show in the page view, when printing and in Word.</string>
+    <string name="toc_no_headings">No headings yet. Give a line the style Heading 1, 2 or 3 and it appears here.</string>
 </resources>

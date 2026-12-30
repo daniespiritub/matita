@@ -211,6 +211,8 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         }
 
         val pictures = mutableMapOf<Int, List<ByteArray>>()
+        var sdtN = 0
+        val sdts = runCatching { doc.document.body.sdtList.toList() }.getOrDefault(emptyList())
         doc.bodyElements.forEachIndexed { index, element ->
             when (element.elementType) {
                 BodyElementType.PARAGRAPH -> {
@@ -235,7 +237,9 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
                     val text = runCatching { sdt?.content?.text }.getOrNull().orEmpty().trim()
                     val toc = runCatching { sdt?.let { it.content.toString(); (it as? org.apache.poi.xwpf.usermodel.XWPFAbstractSDT)?.tag?.contains("TOC", true) == true } }.getOrNull() == true ||
                         text.isNotEmpty() && runCatching { doc.document.body.xmlText().contains("Table of Contents") }.getOrDefault(false) && index < 6
-                    blocks += WordBlock.Opaque(index, element.elementType.name, text, toc)
+                    val ct = if (sdt != null) sdts.getOrNull(sdtN++) else null
+                    val (tocTitle, entries) = if (toc && ct != null) runCatching { tocLines(ct) }.getOrNull() ?: (null to emptyList()) else (null to emptyList())
+                    blocks += WordBlock.Opaque(index, element.elementType.name, text, toc, tocTitle, entries)
                     lastNonParagraph = element
                 }
             }
@@ -467,6 +471,55 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         // Documents created in memory have no serialized styles part yet.
         return listOf("Normal", "Title", "Heading1", "Heading2", "Heading3", "Quote")
             .mapNotNull { id -> styles.getStyle(id)?.let { id to it.name } }.toMap()
+    }
+
+    /**
+     * An index's title and lines as the file keeps them: level from its TOC1…TOC9 style (or its
+     * indent), page number after the last tab. Field codes and deleted text are skipped.
+     */
+    private fun tocLines(ct: org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSdtBlock): Pair<String?, List<WordBlock.TocEntry>> {
+        val paras = ct.sdtContent?.pList.orEmpty()
+        var title: String? = null
+        val out = ArrayList<WordBlock.TocEntry>()
+        paras.forEachIndexed { i, p ->
+            val sb = StringBuilder()
+            var link = false
+            run {
+                // Walk every element inside the paragraph, in order.
+                val walk = p.newCursor()
+                try {
+                    var depth = 0
+                    while (true) {
+                        val tok = walk.toNextToken()
+                        if (tok == org.apache.xmlbeans.XmlCursor.TokenType.START) {
+                            depth++
+                            when (walk.name.localPart) {
+                                "t" -> sb.append(walk.textValue)
+                                "tab" -> if (walk.name.namespaceURI == wNs && depth > 1) sb.append('\t')
+                                "hyperlink" -> link = true
+                                "instrText", "delText", "pPr", "rPr" -> { walk.toEndToken(); depth-- }
+                            }
+                        } else if (tok == org.apache.xmlbeans.XmlCursor.TokenType.END) {
+                            if (depth == 0) break
+                            depth--
+                        } else if (tok == org.apache.xmlbeans.XmlCursor.TokenType.ENDDOC || tok == org.apache.xmlbeans.XmlCursor.TokenType.NONE) break
+                    }
+                } finally { walk.dispose() }
+            }
+            val raw = sb.toString()
+            if (raw.isBlank()) return@forEachIndexed
+            val style = p.pPr?.pStyle?.`val`.orEmpty()
+            val styleName = (styleNames[style] ?: style).lowercase().replace(" ", "")
+            val level = Regex("""toc(\d)""").find(styleName)?.groupValues?.get(1)?.toIntOrNull()
+                ?: p.pPr?.ind?.left?.toString()?.toIntOrNull()?.let { it / 440 + 1 }?.coerceIn(1, 9)
+            val tab = raw.lastIndexOf('\t')
+            val page = if (tab >= 0) raw.substring(tab + 1).trim().takeIf { it.isNotEmpty() && it.length <= 6 } else null
+            val text = (if (page != null) raw.substring(0, tab) else raw).replace('\t', ' ').trim()
+            // The first line, without a link, number or entry style, is the index's own title.
+            if (out.isEmpty() && title == null && !link && page == null && level == null && i == 0) { title = text; return@forEachIndexed }
+            if (text.isNotEmpty()) out += WordBlock.TocEntry(level ?: 1, text, page)
+        }
+        return title to out
     }
 
     private fun headingLevel(styleId: String?): Int {

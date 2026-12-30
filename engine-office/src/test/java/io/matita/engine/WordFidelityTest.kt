@@ -265,6 +265,9 @@ class WordFidelityTest {
         val toc = r.blocks.filterIsInstance<WordBlock.Opaque>().single()
         assertTrue(toc.toString(), toc.isToc)
         assertTrue(toc.text, toc.text.contains("Capítulo uno") && toc.text.contains("Parte A") && toc.text.contains("Capítulo dos"))
+        // Read back line by line, with its title and levels (no page numbers until Word fills them in).
+        assertEquals("Índice", toc.tocTitle)
+        assertEquals(listOf(WordBlock.TocEntry(1, "Capítulo uno", null), WordBlock.TocEntry(2, "Parte A", null), WordBlock.TocEntry(1, "Capítulo dos", null)), toc.tocEntries)
         // Right after the first paragraph, before the first heading.
         val first = r.blocks.first() as WordBlock.Text
         assertEquals(listOf("Introducción breve"), first.paragraphs.map { it.text })

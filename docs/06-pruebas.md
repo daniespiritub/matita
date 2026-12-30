@@ -115,6 +115,13 @@ Validación cruzada: los DOCX/XLSX/PPTX guardados por la app se reabrieron con p
     - **Gráfico en diapositiva**: barras con título, editado a circular con los mismos datos; la miniatura se lee.
     - Pantallas completas en horizontal (recortar, vista de texto del PDF, vista de página, leer en lista): ya no quedan bajo la barra de navegación lateral ni con hueco de más arriba.
     Tests nuevos: `PdfToolsTest.cropKeepsThePartSeen`, `glyphsOnACroppedPage`; `SheetSessionTest.pivotSummaryWithFormulas`; `WordFidelityTest.insertedTableOfContents`, `textColumns`, `commentOnAWord`, `trackedChangesAcceptAndReject`; `SlidesFidelityTest.chartOnASlide`; `TextEditorTest.outlineAndReviewMarks`. Totales: motor en PC 43/43; en el móvil motor de oficina 14/14, PDF 14/14, app 16/16.
+51. Mejora visual de lo nuevo (30-12-2026), en el S21 en horizontal y vertical:
+    - **Índice**: en el texto se ve como en el papel (título, niveles con sangría, títulos de capítulo en negrita) y sigue a los títulos mientras se escribe; tocar una línea lleva a su título. En la vista de página, al imprimir y en el PDF sale con líneas de puntos y los **números de página reales** (la página se compone dos veces: la primera para saber dónde cae cada título). Al abrir un índice de Word se leen sus niveles y números.
+    - **Tabla dinámica**: la hoja «Resumen» sale con título grande, fila de encabezados con fondo azul suave y números alineados a la derecha, filas alternas y la fila de totales destacada (igual en Excel).
+    - **Gráfico de diapositiva** en horizontal: vista previa a la izquierda y datos a la derecha, título del gráfico en la vista previa mientras se escribe, contadores «Filas − 4 +» y «Series − 2 +»; ya no queda bajo la barra de navegación lateral.
+    - **Comentarios y cambios**: cada persona con un círculo de iniciales y su color (nunca el rojo de lo eliminado); el texto añadido se muestra sin espacios sueltos subrayados.
+    - Una vez, tras reinstalar, «Mis documentos» mostró solo la carpeta «Recibidos»; al reabrir la app volvió a verse todo y no se ha podido repetir.
+    Tests: `WordFidelityTest.insertedTableOfContents` comprueba también el título y las líneas leídas. Totales: motor en PC 43/43; en el móvil motor de oficina 14/14, PDF 14/14, app 16/16.
 
 ## Lo que NO se ha probado todavía (pendiente, dicho claramente)
 
