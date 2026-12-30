@@ -484,6 +484,8 @@ fun SheetEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     }
 
     Scaffold(
+        // One backdrop around the grid, the floating toolbar and the sheet tabs: no dark band.
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             TopAppBar(
                 title = {
@@ -1073,7 +1075,7 @@ private fun Modifier.fileBorders(b: Int) = if (b == 0) this else drawBehind {
 
 @Composable
 private fun SheetToolbar(simple: Boolean, onAction: (String) -> Unit, rangeMode: Boolean, onRangeMode: () -> Unit, current: CellView? = null) {
-    Surface(tonalElevation = 3.dp) {
+    io.matita.app.ui.common.FloatingBar {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(rangeMode, onRangeMode, { Text(stringResource(R.string.select_range)) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, modifier = Modifier.padding(horizontal = 4.dp))
             // Buttons show the state of the selected cell (bold on, centred…), like any editor.

@@ -26,7 +26,7 @@ Document families (badges, create cards): text #3451D1, sheet #1B8A57, slides #C
 Figtree (variable, SIL OFL 1.1, bundled) across the whole Material scale. Headlines 700 with slight negative tracking; titles 600; body 400 (bodyLarge 25 sp line height); labels 500–600. Always `sp`, scaled by the system setting × in-app text size (simple mode × 1.12).
 
 ## Shape & depth
-Corners: 8 / 12 / 16 / 22 / 28 dp (extraSmall → extraLarge). Groups and cards 20–22 dp, icon squares 30 % of their size, search pill fully rounded. Flat, tonal surfaces; no drop shadows (FAB elevation 0).
+Corners: 8 / 12 / 16 / 22 / 28 dp (extraSmall → extraLarge). Groups and cards 20–22 dp, icon squares 30 % of their size, search pill fully rounded. Flat, tonal surfaces; no drop shadows (FAB elevation 0) — except the editors' **floating toolbar**: a 32 dp capsule inset 12 dp from the edges, white (light) / surfaceContainerHigh (dark), 1 dp hairline and a soft 6 dp shadow, over the document backdrop (surfaceContainer, which the editor Scaffold also uses so there is no seam). Active toolbar buttons are capsules in primaryContainer.
 
 ## Components (`ui/common/Components.kt`)
 - **IconSquare**: outlined icon (50 % of the square) on neutral `surfaceContainerHigh`, or white on the solid family colour for document types; `selected` adds a 2 dp primary ring (pinned tools).

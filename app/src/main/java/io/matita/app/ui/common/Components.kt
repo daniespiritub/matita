@@ -399,3 +399,27 @@ fun rememberAccessibilityOn(): Boolean {
     }
     return on
 }
+
+
+/**
+ * An editor's toolbar as a floating capsule: inset from the edges, rounded, lifted by a soft
+ * shadow over the document's backdrop. White on light grounds, a raised grey on dark ones.
+ */
+@Composable
+fun FloatingBar(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    Box(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = floatingBarColor(),
+            shadowElevation = 6.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.8f else 0.6f)),
+            modifier = Modifier.widthIn(max = 1200.dp).fillMaxWidth(),
+        ) { Box(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) { content() } }
+    }
+}
+
+/** The floating toolbar's own colour (for fades drawn over its edge). */
+@Composable
+fun floatingBarColor(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest

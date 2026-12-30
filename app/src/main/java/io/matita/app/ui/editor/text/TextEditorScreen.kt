@@ -380,6 +380,8 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     }
 
     Scaffold(
+        // The document's backdrop runs on under the floating toolbar: no seam.
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             TopAppBar(
                 title = {
@@ -698,8 +700,8 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
     val text = remember(tick) { c.activeIsText }
     var styleMenu by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, modifier = Modifier.imePadding()) {
-      Column(Modifier.navigationBarsPadding()) {
+    io.matita.app.ui.common.FloatingBar(Modifier.imePadding().navigationBarsPadding()) {
+      Column {
         // In the header, the footer or a table cell there is only plain text: say so instead of
         // offering buttons that would change the text somewhere else.
         if (!text) Text(stringResource(R.string.plain_field_hint), Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -809,7 +811,7 @@ private fun FormatBar(c: TextEditorController, tick: Int, simple: Boolean, style
         }
         // More buttons to the right: a fade and an arrow say so (the labels make the bar long in simple mode).
         if (scroll.canScrollForward) Box(Modifier.align(Alignment.CenterEnd).size(width = 40.dp, height = 56.dp)
-            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainer)))) {
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, io.matita.app.ui.common.floatingBarColor())))) {
             Icon(Icons.Outlined.ChevronRight, null, Modifier.align(Alignment.CenterEnd), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         }
@@ -935,7 +937,7 @@ private fun styleLabel(level: Int) = stringResource(when (level) { 1 -> R.string
 fun ToolbarButton(icon: ImageVector, label: String, showLabel: Boolean, on: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
         color = if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         modifier = Modifier.padding(horizontal = 2.dp).heightIn(min = 48.dp).widthIn(min = 48.dp)
             .semantics { if (!showLabel) contentDescription = label; stateDescription = if (on) "✓" else "" },
@@ -1118,7 +1120,7 @@ private fun PagePreview(vm: AppViewModel, file: java.io.File, onPrint: () -> Uni
 /** The reading view's bar: text size and colours, big enough for any finger. */
 @Composable
 private fun ReadingBar(look: TextEditorController.ReadLook, onLook: (TextEditorController.ReadLook) -> Unit, onSmaller: () -> Unit, onBigger: () -> Unit) {
-    Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
+    io.matita.app.ui.common.FloatingBar(Modifier.navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedIconButton(onClick = onSmaller) { Text("A", style = MaterialTheme.typography.labelLarge) }

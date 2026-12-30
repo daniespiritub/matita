@@ -331,6 +331,8 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
     var menu by remember { mutableStateOf(false) }
 
     Scaffold(
+        // The document's backdrop runs on under the floating toolbar: no seam.
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             TopAppBar(
                 title = {
@@ -368,7 +370,7 @@ fun SlidesEditorScreen(vm: AppViewModel, initialRef: DocRef) {
                 val id = editText!!.first; edit { it.setTextStyle(current, id, size, bold, italic, color, align) }
             }, onDone = { editDone?.invoke() })
             else if (s != null) Column(Modifier.navigationBarsPadding()) {
-                Surface(tonalElevation = 3.dp) {
+                io.matita.app.ui.common.FloatingBar {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         @Composable fun b(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, enabled: Boolean = true, onClick: () -> Unit) =
                             Box(Modifier.alpha(if (enabled) 1f else 0.38f)) {
@@ -731,8 +733,8 @@ private fun InPlaceText(shp: io.matita.engine.slides.SlideShape, initial: String
 private fun TextFormatBar(look: io.matita.engine.slides.ParaLook?, onStyle: (Float?, Boolean?, Boolean?, Int?, Int?) -> Unit, onDone: () -> Unit) {
     var colors by remember { mutableStateOf(false) }
     val size = look?.sizePt ?: 18f
-    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, modifier = Modifier.imePadding()) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    io.matita.app.ui.common.FloatingBar(Modifier.imePadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             @Composable fun t(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, on: Boolean = false, click: () -> Unit) =
                 io.matita.app.ui.editor.text.ToolbarButton(icon, stringResource(label), false, on, click)
             t(Icons.Outlined.TextDecrease, R.string.smaller) { onStyle((size - 2).coerceAtLeast(6f), null, null, null, null) }

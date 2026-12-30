@@ -438,7 +438,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
         bottomBar = {
             placing?.let { tp ->
                 // Added text waits here: drag it on the page, change it, or write it in.
-                Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
+                io.matita.app.ui.common.FloatingBar(Modifier.navigationBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.text_drag_hint), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = { placing = null }) { Text(stringResource(R.string.cancel)) }
@@ -455,7 +455,7 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
             }
             textSel?.let { sel ->
                 // Selected text: copy it, mark it, or send it.
-                Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
+                io.matita.app.ui.common.FloatingBar(Modifier.navigationBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(sel.text)); vm.say(ctx.getString(R.string.copied)); textSel = null }) {
                             Icon(Icons.Outlined.ContentCopy, null); Spacer(Modifier.size(6.dp)); Text(stringResource(R.string.copy)) }
@@ -471,11 +471,11 @@ fun PdfViewerScreen(vm: AppViewModel, ref: DocRef, startPage: Int = 0) {
                 }
                 return@Scaffold
             }
-            if (showChrome) Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
+            if (showChrome) io.matita.app.ui.common.FloatingBar(Modifier.navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     @Composable fun t(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, active: Boolean? = null, onClick: () -> Unit) =
                         TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 56.dp)
-                            .then(if (active != null) Modifier.semantics { selected = active } else Modifier).background(if (active == true) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)) {
+                            .then(if (active != null) Modifier.semantics { selected = active } else Modifier).background(if (active == true) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(50))) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(icon, null); Text(stringResource(label), style = MaterialTheme.typography.labelMedium) }
                         }
                     t(Icons.Outlined.Draw, R.string.sign) { leaveHighlight { vm.go(Screen.Sign(ref)) } }
