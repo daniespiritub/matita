@@ -196,6 +196,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
 
     /** Reads the current state of the document for the editor. */
     fun read(): WordContent {
+        scanMarks()
         val blocks = mutableListOf<WordBlock>()
         val texts = mutableListOf<TextBlockRef>()
         val tables = mutableListOf<Pair<XWPFTable, List<List<String>>>>()
@@ -346,6 +347,7 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
             headingLevel = headingLevel(p.style),
             isList = p.numID.let { n -> if (n == null) p.style in numberedStyles else n != BigInteger.ZERO },
             hasObjects = hasObjects,
+            marks = marksBySource[index].orEmpty(),
         ).let { m ->
             // Which list, at which level and how it is numbered (direct numbering first, then the style's).
             val direct = p.numID?.takeIf { it != BigInteger.ZERO }
@@ -1081,6 +1083,342 @@ class WordSession private constructor(private val doc: XWPFDocument) : AutoClose
         runCatching { doc.enforceUpdateFields() }
         val bytes = java.io.ByteArrayOutputStream().also { doc.write(it) }.toByteArray()
         return open(java.io.ByteArrayInputStream(bytes))
+    }
+
+    // ---------------------------------------------------------------- comments and tracked changes
+
+    private var marksBySource: Map<Int, List<TextMark>> = emptyMap()
+    private var commentQuotes: Map<String, String> = emptyMap()
+    private var revisionList: List<WordRevision> = emptyList()
+
+    private val wNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    private fun wq(local: String) = javax.xml.namespace.QName(wNs, local)
+
+    /** Element names whose content is walked into when looking for runs and marks. */
+    private val containers = setOf("hyperlink", "ins", "del", "smartTag", "sdt", "sdtContent", "fldSimple", "customXml", "moveTo", "moveFrom")
+
+    private fun revDate(c: org.apache.xmlbeans.XmlCursor): Long? = c.getAttributeText(wq("date"))?.let {
+        runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching { java.time.LocalDateTime.parse(it.removeSuffix("Z")).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+    }
+
+    /**
+     * Finds comment anchors and tracked changes in the body's paragraphs, with their place in each
+     * paragraph's text as the editor shows it (the same characters as [toModel] produces).
+     */
+    private fun scanMarks() {
+        val marks = HashMap<Int, MutableList<TextMark>>()
+        val quotes = HashMap<String, String>()
+        val open = LinkedHashMap<String, StringBuilder>()
+        val revs = ArrayList<WordRevision>()
+        runCatching {
+            doc.bodyElements.forEachIndexed { index, el ->
+                if (el !is XWPFParagraph) return@forEachIndexed
+                val texts = java.util.IdentityHashMap<Any, String>()
+                for (r in el.runs) texts[r.ctr] = PICTURE.toString().repeat(r.embeddedPictures.size) + runText(r)
+                val list = ArrayList<TextMark>()
+                val starts = HashMap<String, Int>()
+                for (id in open.keys) starts[id] = 0 // comments that began in an earlier paragraph
+                var offset = 0
+                val c = el.ctp.newCursor()
+                try {
+                    var depth = 0
+                    var ok = c.toFirstChild().also { if (it) depth = 1 }
+                    while (ok) {
+                        val name = c.name?.localPart
+                        var descend = false
+                        when (name) {
+                            "r" -> texts[c.getObject()]?.let { t -> offset += t.length; open.values.forEach { it.append(t) } }
+                            "commentRangeStart" -> { val id = c.getAttributeText(wq("id")).orEmpty(); starts[id] = offset; open.getOrPut(id) { StringBuilder() } }
+                            "commentRangeEnd" -> {
+                                val id = c.getAttributeText(wq("id")).orEmpty()
+                                val st = starts.remove(id)
+                                if (st != null) list += TextMark(TextMark.Kind.COMMENT, id, st, offset)
+                                open.remove(id)?.let { quotes[id] = it.toString().trim() }
+                            }
+                            "ins", "del" -> {
+                                val id = c.getAttributeText(wq("id")).orEmpty()
+                                val ins = name == "ins"
+                                // The text it holds: for an insertion as shown, for a deletion the deleted words.
+                                val sb = StringBuilder()
+                                val k = c.newCursor()
+                                try {
+                                    var d = 0
+                                    var more = k.toFirstChild().also { if (it) d = 1 }
+                                    while (more) {
+                                        val n = k.name?.localPart
+                                        if (ins && n == "r") texts[k.getObject()]?.let { sb.append(it) }
+                                        if (!ins && n == "delText") sb.append(k.textValue)
+                                        more = if ((n in containers || n == "r") && k.toFirstChild()) { d++; true } else {
+                                            var moved = false
+                                            while (true) { if (k.toNextSibling()) { moved = true; break }; if (d <= 1) break; k.toParent(); d-- }
+                                            moved
+                                        }
+                                    }
+                                } finally { k.dispose() }
+                                // Paragraph-mark changes (inside pPr) have no text: not listed one by one.
+                                if (sb.isNotEmpty()) {
+                                    list += TextMark(if (ins) TextMark.Kind.INSERT else TextMark.Kind.DELETE, id, offset, if (ins) offset + sb.length else offset)
+                                    revs += WordRevision(id, ins, c.getAttributeText(wq("author")).orEmpty(), revDate(c), sb.toString())
+                                }
+                                descend = true
+                            }
+                            else -> descend = name in containers
+                        }
+                        ok = if (descend && c.toFirstChild()) { depth++; true } else {
+                            var moved = false
+                            while (true) { if (c.toNextSibling()) { moved = true; break }; if (depth <= 1) break; c.toParent(); depth-- }
+                            moved
+                        }
+                    }
+                } finally { c.dispose() }
+                // A comment still open goes on into the next paragraph.
+                for (id in open.keys) { list += TextMark(TextMark.Kind.COMMENT, id, starts[id] ?: 0, offset); open[id]?.append(' ') }
+                if (list.isNotEmpty()) marks[index] = list
+            }
+        }
+        marksBySource = marks; commentQuotes = quotes; revisionList = revs
+    }
+
+    /** The document's comments, in order, with the text each one is about. */
+    fun comments(): List<WordComment> = runCatching {
+        (doc.comments ?: emptyArray()).map { cm ->
+            WordComment(cm.id.orEmpty(), cm.author.orEmpty(), runCatching { cm.date?.timeInMillis }.getOrNull(),
+                runCatching { cm.text }.getOrNull().orEmpty().trim(), commentQuotes[cm.id].orEmpty())
+        }
+    }.getOrDefault(emptyList())
+
+    /** Tracked changes (insertions and deletions) of the body, in reading order. */
+    fun revisions(): List<WordRevision> = revisionList
+
+    /** Formatting changes that are tracked too (Word records them apart); accepted or rejected with «all». */
+    fun formatRevisionCount(): Int = runCatching {
+        Regex("<w:(rPrChange|pPrChange)\\b").findAll(doc.document.xmlText()).count()
+    }.getOrDefault(0)
+
+    private fun reopened(): WordSession {
+        val bytes = java.io.ByteArrayOutputStream().also { doc.write(it) }.toByteArray()
+        return open(java.io.ByteArrayInputStream(bytes))
+    }
+
+    /** Every element of the body (tables included) with one of [names], in document order. */
+    private fun elements(vararg names: String): List<org.apache.xmlbeans.XmlObject> {
+        val out = ArrayList<org.apache.xmlbeans.XmlObject>()
+        val c = doc.document.body.newCursor()
+        try {
+            var depth = 0
+            var ok = c.toFirstChild().also { if (it) depth = 1 }
+            while (ok) {
+                if (c.name?.localPart in names && c.name?.namespaceURI == wNs) out += c.getObject()
+                ok = if (c.toFirstChild()) { depth++; true } else {
+                    var moved = false
+                    while (true) { if (c.toNextSibling()) { moved = true; break }; if (depth <= 1) break; c.toParent(); depth-- }
+                    moved
+                }
+            }
+        } finally { c.dispose() }
+        return out
+    }
+
+    /** Puts the children of [e] where [e] is and takes [e] away. */
+    private fun unwrap(e: org.apache.xmlbeans.XmlObject) {
+        while (true) {
+            val ch = e.newCursor()
+            if (!ch.toFirstChild()) { ch.dispose(); break }
+            val dest = e.newCursor()
+            ch.moveXml(dest); ch.dispose(); dest.dispose()
+        }
+        e.newCursor().apply { removeXml(); dispose() }
+    }
+
+    private fun remove(e: org.apache.xmlbeans.XmlObject) = e.newCursor().apply { removeXml(); dispose() }
+
+    /**
+     * Accepts or rejects tracked changes: those with an id in [ids], or every one (formatting
+     * changes too) when [ids] is null. Accepting keeps an insertion and drops a deletion;
+     * rejecting does the opposite.
+     * @return a new session on the changed document.
+     */
+    fun resolveRevisions(ids: Set<String>?, accept: Boolean): WordSession {
+        for (e in elements("ins", "del")) {
+            val c = e.newCursor()
+            val id = c.getAttributeText(wq("id")).orEmpty(); val ins = c.name.localPart == "ins"
+            c.dispose()
+            if (ids != null && id !in ids) continue
+            // Inside a paragraph's own properties (the paragraph mark): only the record goes.
+            val inProps = e.newCursor().let { k -> k.toParent(); val n = k.name?.localPart; k.dispose(); n == "rPr" }
+            when {
+                inProps -> remove(e)
+                ins && accept -> unwrap(e)
+                ins -> remove(e)
+                accept -> remove(e)
+                else -> {
+                    // A rejected deletion comes back as normal text.
+                    for (t in elementsIn(e, "delText")) t.newCursor().apply { setName(wq("t")); dispose() }
+                    unwrap(e)
+                }
+            }
+        }
+        if (ids == null) for (e in elements("rPrChange", "pPrChange")) {
+            if (!accept) {
+                // The properties before the change come back.
+                val props = e.newCursor().let { k -> k.toParent(); val o = k.getObject(); k.dispose(); o }
+                val old = e.newCursor().let { k -> if (k.toFirstChild()) k.getObject().also { k.dispose() } else { k.dispose(); null } }
+                val keep = setOf("rPrChange", "pPrChange", "sectPr", "pPrChange")
+                val cur = props.newCursor()
+                val drop = ArrayList<org.apache.xmlbeans.XmlObject>()
+                if (cur.toFirstChild()) do { if (cur.name?.localPart !in keep) drop += cur.getObject() } while (cur.toNextSibling())
+                cur.dispose()
+                drop.forEach { remove(it) }
+                if (old != null) while (true) {
+                    val ch = old.newCursor()
+                    if (!ch.toFirstChild()) { ch.dispose(); break }
+                    val dest = e.newCursor()
+                    ch.moveXml(dest); ch.dispose(); dest.dispose()
+                }
+            }
+            remove(e)
+        }
+        return reopened()
+    }
+
+    private fun elementsIn(root: org.apache.xmlbeans.XmlObject, name: String): List<org.apache.xmlbeans.XmlObject> {
+        val out = ArrayList<org.apache.xmlbeans.XmlObject>()
+        val c = root.newCursor()
+        try {
+            var depth = 0
+            var ok = c.toFirstChild().also { if (it) depth = 1 }
+            while (ok) {
+                if (c.name?.localPart == name) out += c.getObject()
+                ok = if (c.toFirstChild()) { depth++; true } else {
+                    var moved = false
+                    while (true) { if (c.toNextSibling()) { moved = true; break }; if (depth <= 1) break; c.toParent(); depth-- }
+                    moved
+                }
+            }
+        } finally { c.dispose() }
+        return out
+    }
+
+    /** Removes a comment: its text and its marks in the document. */
+    fun deleteComment(id: String): WordSession {
+        runCatching {
+            val part = doc.docComments
+            val i = part?.comments?.indexOfFirst { it.id == id } ?: -1
+            if (i >= 0) part!!.removeComment(i)
+        }
+        for (e in elements("commentRangeStart", "commentRangeEnd", "commentReference")) {
+            val c = e.newCursor(); val mine = c.getAttributeText(wq("id")) == id; val ref = c.name.localPart == "commentReference"; c.dispose()
+            if (!mine) continue
+            if (ref) {
+                // The little run that only holds the reference goes with it.
+                val run = e.newCursor().let { k -> k.toParent(); val o = k.getObject(); k.dispose(); o }
+                val onlyRef = run.newCursor().let { k -> var n = 0; if (k.toFirstChild()) do { if (k.name?.localPart != "rPr") n++ } while (k.toNextSibling()); k.dispose(); n == 1 }
+                remove(if (onlyRef) run else e)
+            } else remove(e)
+        }
+        return reopened()
+    }
+
+    /**
+     * Adds a comment on the characters [start] until [end] of paragraph [paragraph] of text block
+     * [block] (as numbered in the last [read]); the whole paragraph when nothing is selected.
+     * @return a new session on the changed document.
+     */
+    fun addComment(block: Int, paragraph: Int, start: Int, end: Int, text: String, author: String): WordSession {
+        val p = textRefs.getOrNull(block)?.paragraphs?.getOrNull(paragraph)?.first ?: throw IllegalArgumentException("No paragraph")
+        val total = p.runs.sumOf { it.embeddedPictures.size + runText(it).length }
+        var a = start.coerceIn(0, total); var b = end.coerceIn(0, total)
+        if (a > b) { val t = a; a = b; b = t }
+        if (a == b) { a = 0; b = total }
+        val part = doc.docComments ?: doc.createComments()
+        val nextId = ((part.comments.mapNotNull { it.id?.toIntOrNull() }.maxOrNull() ?: -1) + 1).coerceAtLeast(
+            (elements("commentRangeStart").mapNotNull { e -> e.newCursor().let { k -> k.getAttributeText(wq("id")).also { k.dispose() } }?.toIntOrNull() }.maxOrNull() ?: -1) + 1)
+        val cm = part.createComment(BigInteger.valueOf(nextId.toLong()))
+        cm.author = author.ifBlank { "Matita" }
+        cm.initials = author.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "M" }
+        cm.date = java.util.Calendar.getInstance()
+        cm.createParagraph().createRun().setText(text)
+        val id = nextId.toString()
+        // Runs are split where the comment begins and ends, so it covers exactly what was chosen.
+        splitRunAt(p, a); splitRunAt(p, b)
+        val runs = p.ctp.newCursor().let { k ->
+            val out = ArrayList<Pair<org.apache.xmlbeans.XmlObject, Int>>()
+            val lens = java.util.IdentityHashMap<Any, Int>()
+            for (r in XWPFParagraph(p.ctp, p.body).runs) lens[r.ctr] = r.embeddedPictures.size + runText(r).length
+            var depth = 0
+            var ok = k.toFirstChild().also { if (it) depth = 1 }
+            while (ok) {
+                val n = k.name?.localPart
+                if (n == "r") lens[k.getObject()]?.let { out += k.getObject() to it }
+                ok = if (n in containers && k.toFirstChild()) { depth++; true } else {
+                    var moved = false
+                    while (true) { if (k.toNextSibling()) { moved = true; break }; if (depth <= 1) break; k.toParent(); depth-- }
+                    moved
+                }
+            }
+            k.dispose(); out
+        }
+        var off = 0
+        var first: org.apache.xmlbeans.XmlObject? = null; var last: org.apache.xmlbeans.XmlObject? = null
+        for ((r, len) in runs) {
+            if (len == 0) { off += 0; continue }
+            if (first == null && off + len > a) first = r
+            if (off < b) last = r
+            off += len
+        }
+        val startAt = first?.newCursor() ?: p.ctp.newCursor().also { k -> if (!k.toFirstChild()) k.toEndToken() }
+        startAt.beginElement(wq("commentRangeStart")); startAt.insertAttributeWithValue(wq("id"), id); startAt.dispose()
+        val endAt = (last ?: first)?.newCursor()?.also { k -> k.toEndToken(); k.toNextToken() } ?: p.ctp.newCursor().also { k -> k.toEndToken() }
+        endAt.beginElement(wq("commentRangeEnd")); endAt.insertAttributeWithValue(wq("id"), id)
+        endAt.toEndToken(); endAt.toNextToken()
+        endAt.beginElement(wq("r")); endAt.beginElement(wq("commentReference")); endAt.insertAttributeWithValue(wq("id"), id)
+        endAt.dispose()
+        return reopened()
+    }
+
+    /** Splits the run that has character [at] of the paragraph inside it (plain text runs only; otherwise its edge is used). */
+    private fun splitRunAt(p: XWPFParagraph, at: Int) {
+        var off = 0
+        for (r in XWPFParagraph(p.ctp, p.body).runs) {
+            val len = r.embeddedPictures.size + runText(r).length
+            if (at > off && at < off + len) {
+                if (r.embeddedPictures.isNotEmpty()) return
+                val k = at - off
+                val c = r.ctr.newCursor(); val dest = r.ctr.newCursor()
+                dest.toEndToken(); dest.toNextToken()
+                c.copyXml(dest); c.dispose(); dest.dispose()
+                // The copy (after) loses the first k characters; the original keeps only them.
+                val copy = r.ctr.newCursor().let { x -> x.toEndToken(); x.toNextToken(); val o = x.getObject(); x.dispose(); o }
+                keepChars(r.ctr, 0, k); keepChars(copy, k, len)
+                return
+            }
+            off += len
+        }
+    }
+
+    /** Keeps only the characters [from] until [to] of a run (text, tabs and breaks count one each). */
+    private fun keepChars(run: org.apache.xmlbeans.XmlObject, from: Int, to: Int) {
+        var pos = 0
+        val drop = ArrayList<org.apache.xmlbeans.XmlObject>()
+        val c = run.newCursor()
+        if (c.toFirstChild()) do {
+            when (c.name?.localPart) {
+                "t" -> {
+                    val t = c.textValue; val s0 = pos; val e0 = pos + t.length
+                    val a = (from - s0).coerceIn(0, t.length); val b = (to - s0).coerceIn(0, t.length)
+                    if (b <= a) drop += c.getObject() else if (a > 0 || b < t.length) {
+                        c.textValue = t.substring(a, b)
+                        if (c.getAttributeText(javax.xml.namespace.QName("http://www.w3.org/XML/1998/namespace", "space")) == null)
+                            c.setAttributeText(javax.xml.namespace.QName("http://www.w3.org/XML/1998/namespace", "space"), "preserve")
+                    }
+                    pos = e0
+                }
+                "tab", "ptab", "br", "cr", "noBreakHyphen", "softHyphen" -> { if (pos < from || pos >= to) drop += c.getObject(); pos++ }
+            }
+        } while (c.toNextSibling())
+        c.dispose()
+        drop.forEach { remove(it) }
     }
 
     private fun applyTable(t: XWPFTable, before: List<List<String>>, after: List<List<String>>) {

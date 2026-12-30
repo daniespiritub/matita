@@ -336,6 +336,9 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
     var askMargins by remember { mutableStateOf(false) }
     var askTable by remember { mutableStateOf(false) }
     var showOutline by remember { mutableStateOf(false) }
+    var showReview by remember { mutableStateOf(false) }
+    /** After the editor is built again: the comment or change to show (id, is a comment). */
+    var revealMark by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var askColumns by remember { mutableStateOf(false) }
     BackHandler(enabled = state == SaveState.DIRTY) { confirmLeave = true }
 
@@ -410,6 +413,7 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                                 @Composable fun item(label: Int, action: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
                                 item(R.string.find_replace) { findOpen = true }
                                 if (!isTxt) item(R.string.outline) { showOutline = true }
+                                if (!isTxt && loaded?.session != null) item(R.string.review) { showReview = true }
                                 if (ref?.isInternal == true) item(R.string.rename) { askRename = true }
                                 item(R.string.save_copy) { askCopy = true }
                                 if (original.canRestore) item(R.string.revert_opened) { askRevert = true }
@@ -538,6 +542,65 @@ fun TextEditorScreen(vm: AppViewModel, initialRef: DocRef, format: DocFormat) {
                 state = SaveState.DIRTY
             }.onFailure { vm.say(friendlyError(ctx, it)) }
         }
+    }
+    /**
+     * Changes made on the file itself (index, comments, accepting changes): the text so far goes into
+     * the document, [op] works on it, and the editor is built again from the result.
+     */
+    fun rebuildWith(message: String?, reveal: Pair<String, Boolean>? = null, revealIn: ((WordSession) -> Pair<String, Boolean>?)? = null, op: (WordSession) -> WordSession?) {
+        val c = controller ?: return; val data = loaded ?: return; val sess = data.session ?: return
+        scope.launch {
+            val content = c.content()
+            runCatching {
+                var shown = reveal
+                val fresh = mutex.withLock { withContext(Dispatchers.IO) { sess.apply(content); op(sess)?.let { s2 -> s2.read().also { revealIn?.invoke(s2)?.let { r -> shown = r } }.let { s2 to it } } } }
+                if (fresh != null) {
+                    loaded = Loaded(fresh.first, null, fresh.second, data.fromRecovery, startDirty = true)
+                    if (fresh.first !== sess) runCatching { sess.close() }
+                    state = SaveState.DIRTY
+                    revealMark = shown
+                    message?.let { vm.say(it) }
+                }
+            }.onFailure { vm.say(friendlyError(ctx, it)) }
+        }
+    }
+    LaunchedEffect(controller, revealMark) {
+        val c = controller; val r = revealMark
+        if (c != null && r != null) { kotlinx.coroutines.delay(350); c.goToMark(r.first, r.second); revealMark = null }
+    }
+    // Opened with comments or tracked changes: say so once, with a way to see them.
+    var announced by remember { mutableStateOf(false) }
+    LaunchedEffect(loaded) {
+        val s = loaded?.session ?: return@LaunchedEffect
+        if (announced) return@LaunchedEffect
+        announced = true
+        val any = withContext(Dispatchers.IO) { runCatching { s.comments().isNotEmpty() || s.revisions().isNotEmpty() || s.formatRevisionCount() > 0 }.getOrDefault(false) }
+        if (any) vm.say(ctx.getString(R.string.review_found), ctx.getString(R.string.review_open)) { showReview = true }
+    }
+    if (showReview && controller != null && loaded?.session != null) {
+        val s = loaded!!.session!!
+        val prefs = remember { ctx.getSharedPreferences("text_editor", android.content.Context.MODE_PRIVATE) }
+        val comments = remember(loaded) { runCatching { s.comments() }.getOrDefault(emptyList()) }
+        val revisions = remember(loaded) { s.revisions() }
+        val formats = remember(loaded) { s.formatRevisionCount() }
+        val selection = remember { controller.selectionInParagraph() }
+        ReviewSheet(comments, revisions, formats, canComment = selection != null && !controller.reading.value, author = prefs.getString("author", "").orEmpty(),
+            onGo = { id, isComment -> controller.goToMark(id, isComment) },
+            onAdd = { text, author ->
+                prefs.edit().putString("author", author).apply()
+                val sel = selection ?: return@ReviewSheet
+                // The new comment is shown once the editor is built again.
+                rebuildWith(ctx.getString(R.string.comment_added), revealIn = { r -> r.comments().maxByOrNull { it.id.toIntOrNull() ?: -1 }?.id?.let { it to true } }) { ss ->
+                    ss.addComment(sel[0], sel[1], sel[2], sel[3], text, author)
+                }
+            },
+            onDelete = { id -> rebuildWith(ctx.getString(R.string.comment_deleted)) { ss -> ss.deleteComment(id) } },
+            onResolve = { ids, accept ->
+                // One by one, the next change is shown afterwards; all at once, nothing to show.
+                val next = ids?.let { set -> revisions.dropWhile { it.id !in set }.drop(1).firstOrNull()?.id }
+                rebuildWith(ctx.getString(R.string.changes_done), next?.let { it to false }) { ss -> ss.resolveRevisions(ids, accept) }
+            },
+            onDismiss = { showReview = false })
     }
     if (showOutline && controller != null) {
         val entries = remember { controller.outline() }

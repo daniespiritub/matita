@@ -293,4 +293,59 @@ class WordFidelityTest {
         r.apply(c2.copy(columns = 1))
         assertEquals(false, saved(r).document.body.sectPr.isSetCols)
     }
+
+    private fun paraXml(inner: String) = org.openxmlformats.schemas.wordprocessingml.x2006.main.CTP.Factory.parse(
+        "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" + inner + "</w:p>",
+        org.apache.xmlbeans.XmlOptions().setLoadReplaceDocumentElement(null))
+
+    /** Comments: one on a word lands exactly on it, is listed with its text, and goes away again. */
+    @Test fun commentOnAWord() {
+        val s = session(bytes { d -> d.createParagraph().createRun().setText("Hola mundo bonito.") })
+        s.read()
+        val r = s.addComment(0, 0, 5, 10, "¿Seguro?", "Ana López")
+        val c = r.read()
+        val p = (c.blocks.first() as WordBlock.Text).paragraphs.first()
+        assertEquals("Hola mundo bonito.", p.text)
+        val m = p.marks.single()
+        assertEquals(io.matita.engine.word.TextMark.Kind.COMMENT, m.kind)
+        assertEquals(5 to 10, m.start to m.end)
+        val cm = r.comments().single()
+        assertEquals("¿Seguro?", cm.text); assertEquals("Ana López", cm.author); assertEquals("mundo", cm.quote)
+        // Kept through a save, then removed.
+        val again = session(ByteArrayOutputStream().also { r.save(it) }.toByteArray())
+        again.read()
+        assertEquals("mundo", again.comments().single().quote)
+        val gone = again.deleteComment(cm.id)
+        val g = gone.read()
+        assertTrue(gone.comments().isEmpty())
+        assertEquals("Hola mundo bonito.", (g.blocks.first() as WordBlock.Text).paragraphs.first().text)
+        assertTrue((g.blocks.first() as WordBlock.Text).paragraphs.first().marks.isEmpty())
+        assertTrue(!saved(gone).document.xmlText().contains("comment"))
+    }
+
+    /** Tracked changes from Word: shown where they are, listed, and accepted or rejected. */
+    @Test fun trackedChangesAcceptAndReject() {
+        val xml = "<w:r><w:t xml:space=\"preserve\">Texto </w:t></w:r>" +
+            "<w:ins w:id=\"1\" w:author=\"Luis\" w:date=\"2026-12-01T10:00:00Z\"><w:r><w:t>nuevo</w:t></w:r></w:ins>" +
+            "<w:r><w:t xml:space=\"preserve\"> y </w:t></w:r>" +
+            "<w:del w:id=\"2\" w:author=\"Luis\"><w:r><w:delText>viejo</w:delText></w:r></w:del>" +
+            "<w:r><w:t xml:space=\"preserve\"> fin</w:t></w:r>"
+        val b = bytes { d -> d.createParagraph().ctp.set(paraXml(xml)) }
+        val s = session(b)
+        val p = (s.read().blocks.first() as WordBlock.Text).paragraphs.first()
+        assertEquals("Texto nuevo y  fin", p.text)
+        assertEquals(listOf(io.matita.engine.word.TextMark(io.matita.engine.word.TextMark.Kind.INSERT, "1", 6, 11),
+            io.matita.engine.word.TextMark(io.matita.engine.word.TextMark.Kind.DELETE, "2", 14, 14)), p.marks)
+        assertEquals(listOf(true to "nuevo", false to "viejo"), s.revisions().map { it.insert to it.text })
+        assertEquals("Luis", s.revisions().first().author)
+        assertTrue(s.revisions().first().date != null)
+        fun text(x: WordSession) = (x.read().blocks.first() as WordBlock.Text).paragraphs.first().text
+        val acc = session(b).also { it.read() }.resolveRevisions(null, accept = true)
+        assertEquals("Texto nuevo y  fin", text(acc)); assertTrue(acc.revisions().isEmpty())
+        val rej = session(b).also { it.read() }.resolveRevisions(null, accept = false)
+        assertEquals("Texto  y viejo fin", text(rej)); assertTrue(rej.revisions().isEmpty())
+        // One at a time: only that one.
+        val one = session(b).also { it.read() }.resolveRevisions(setOf("2"), accept = false)
+        assertEquals("Texto nuevo y viejo fin", text(one)); assertEquals(listOf("1"), one.revisions().map { it.id })
+    }
 }

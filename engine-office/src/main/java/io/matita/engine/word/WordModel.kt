@@ -75,6 +75,8 @@ data class WordParagraph(
      * (then the last pictures are removed).
      */
     val pictureIds: List<Long>? = null,
+    /** Shown, not written back (the file keeps them): comment anchors and tracked changes in this paragraph. */
+    val marks: List<TextMark> = emptyList(),
 ) {
     val text: String get() = runs.joinToString("") { it.text }
 }
@@ -126,6 +128,17 @@ data class WordContent(
 
 /** A picture added in the editor: the image file and its size on the page, in points. */
 class NewPicture(val bytes: ByteArray, val png: Boolean, val widthPt: Double, val heightPt: Double)
+
+/** Where a comment or a tracked change sits in a paragraph's text ([start] until [end]; a deletion has no length). */
+data class TextMark(val kind: Kind, val id: String, val start: Int, val end: Int) {
+    enum class Kind { COMMENT, INSERT, DELETE }
+}
+
+/** A comment of the document: who wrote it and when (epoch ms, or null), what it says and the text it is about. */
+data class WordComment(val id: String, val author: String, val date: Long?, val text: String, val quote: String)
+
+/** A tracked change (Word's «Track changes»): text added or deleted, by whom and when. */
+data class WordRevision(val id: String, val insert: Boolean, val author: String, val date: Long?, val text: String)
 
 /** Something that could not be kept exactly, reported to the user after saving. */
 data class SaveWarning(val code: String, val count: Int)

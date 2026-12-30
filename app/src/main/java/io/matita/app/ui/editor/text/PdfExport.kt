@@ -78,7 +78,10 @@ object PdfExport {
      * thread); the copy is then laid out in the background.
      */
     fun snapshot(areas: List<Any>): List<Any> = areas.map { a ->
-        if (a is CharSequence) android.text.SpannableStringBuilder(a).also { sb -> sb.getSpans(0, sb.length, FindMark::class.java).forEach { sb.removeSpan(it) }; sb.getSpans(0, sb.length, ReadInkSpan::class.java).forEach { sb.removeSpan(it) } } else a
+        if (a is CharSequence) android.text.SpannableStringBuilder(a).also { sb -> sb.getSpans(0, sb.length, FindMark::class.java).forEach { sb.removeSpan(it) }; sb.getSpans(0, sb.length, ReadInkSpan::class.java).forEach { sb.removeSpan(it) }
+            // Printed as the final text: no comment or change marks.
+            sb.getSpans(0, sb.length, CommentMarkSpan::class.java).forEach { sb.removeSpan(it) }
+            sb.getSpans(0, sb.length, RevisionMarkSpan::class.java).forEach { sb.removeSpan(it) } } else a
     }
 
     /**

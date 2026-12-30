@@ -1096,4 +1096,28 @@
     </plurals>
     <string name="columns_hint">Sul telefono continui a scrivere in una colonna, più facile da leggere. Le colonne si vedono nella vista pagina, in stampa o esportando in PDF, e in Word.</string>
     <string name="columns_set">Colonne cambiate</string>
+    <string name="review">Commenti e modifiche</string>
+    <string name="review_comments">Commenti (%d)</string>
+    <string name="review_changes">Modifiche (%d)</string>
+    <string name="comment_add">Commenta il testo selezionato</string>
+    <string name="comment_select_hint">Prima seleziona un testo nel documento (tieni il dito su una parola).</string>
+    <string name="comment_new">Nuovo commento</string>
+    <string name="comment_text">Commento</string>
+    <string name="your_name">Il tuo nome (lo vedranno gli altri)</string>
+    <string name="add">Aggiungi</string>
+    <string name="comment_added">Commento aggiunto</string>
+    <string name="comment_deleted">Commento eliminato</string>
+    <string name="comments_none">Nessun commento.</string>
+    <string name="changes_none">Nessuna modifica tracciata.</string>
+    <string name="change_added_by">Aggiunto da %s</string>
+    <string name="change_deleted_by">Eliminato da %s</string>
+    <string name="someone">qualcuno</string>
+    <string name="accept">Accetta</string>
+    <string name="reject">Rifiuta</string>
+    <string name="accept_all">Accetta tutte</string>
+    <string name="reject_all">Rifiuta tutte</string>
+    <string name="changes_format">Ci sono anche %d modifiche di formato: si applicano con «tutte».</string>
+    <string name="changes_done">Modifiche applicate</string>
+    <string name="review_found">Questo documento ha commenti o modifiche tracciate</string>
+    <string name="review_open">Rivedi</string>
 </resources>

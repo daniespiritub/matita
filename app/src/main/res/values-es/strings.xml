@@ -1096,4 +1096,28 @@
     </plurals>
     <string name="columns_hint">En el móvil sigues escribiendo en una columna, que se lee mejor. Las columnas se ven en la vista de página, al imprimir o exportar a PDF, y en Word.</string>
     <string name="columns_set">Columnas cambiadas</string>
+    <string name="review">Comentarios y cambios</string>
+    <string name="review_comments">Comentarios (%d)</string>
+    <string name="review_changes">Cambios (%d)</string>
+    <string name="comment_add">Comentar el texto seleccionado</string>
+    <string name="comment_select_hint">Primero selecciona un texto del documento (mantén el dedo sobre una palabra).</string>
+    <string name="comment_new">Nuevo comentario</string>
+    <string name="comment_text">Comentario</string>
+    <string name="your_name">Tu nombre (lo verán los demás)</string>
+    <string name="add">Añadir</string>
+    <string name="comment_added">Comentario añadido</string>
+    <string name="comment_deleted">Comentario eliminado</string>
+    <string name="comments_none">No hay comentarios.</string>
+    <string name="changes_none">No hay cambios marcados.</string>
+    <string name="change_added_by">Añadido por %s</string>
+    <string name="change_deleted_by">Eliminado por %s</string>
+    <string name="someone">alguien</string>
+    <string name="accept">Aceptar</string>
+    <string name="reject">Rechazar</string>
+    <string name="accept_all">Aceptar todos</string>
+    <string name="reject_all">Rechazar todos</string>
+    <string name="changes_format">Además hay %d cambios de formato: se aplican con «todos».</string>
+    <string name="changes_done">Cambios aplicados</string>
+    <string name="review_found">Este documento tiene comentarios o cambios marcados</string>
+    <string name="review_open">Revisar</string>
 </resources>

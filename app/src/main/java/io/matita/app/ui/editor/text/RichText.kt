@@ -149,6 +149,19 @@ class PieceEdge(private val parts: List<android.widget.EditText>, private val se
     val continuesAfter: Boolean get() = parts.dropWhile { it !== self }.drop(1).any { it.length() > 0 }
 }
 
+/** Text a comment is about: a soft yellow, as Word marks it. */
+class CommentMarkSpan(val id: String) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+    override fun updateDrawState(tp: android.text.TextPaint) { tp.bgColor = 0xFFFFE8A3.toInt() }
+}
+
+/** Text added with «Track changes» on: underlined in blue until it is accepted or rejected. */
+class RevisionMarkSpan(val id: String) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+    override fun updateDrawState(tp: android.text.TextPaint) { tp.isUnderlineText = true; tp.color = 0xFF1A73E8.toInt() }
+}
+
+/** Where tracked-deleted text was (it is not shown in the text; the review list has it). */
+class DeletionMarkSpan(val id: String)
+
 class ParaSpan(
     val styleId: String?, val heading: Int, val list: Boolean, val align: Align,
     val listKind: io.matita.engine.word.ListKind? = null, val level: Int = 0, val listId: Int = 0, val listText: String? = null,
@@ -261,6 +274,15 @@ object RichText {
             inheritColor(sb, start, end, p.styleColor)
             if (p.headingLevel > 0 && end > start) sb.setSpan(HeadingWeightSpan(), start, end, PARA_FLAGS)
             inheritSize(sb, start, end, p.styleSizePt ?: if (p.headingLevel > 0) headingSize(p.headingLevel) else null)
+            // Comments and tracked changes: shown on the text, kept by the file (not written from here).
+            for (m in p.marks) {
+                val a = (start + m.start).coerceIn(start, end); val b = (start + m.end).coerceIn(a, end)
+                when (m.kind) {
+                    io.matita.engine.word.TextMark.Kind.COMMENT -> if (b > a) sb.setSpan(CommentMarkSpan(m.id), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    io.matita.engine.word.TextMark.Kind.INSERT -> if (b > a) sb.setSpan(RevisionMarkSpan(m.id), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    io.matita.engine.word.TextMark.Kind.DELETE -> sb.setSpan(DeletionMarkSpan(m.id), a, a, Spanned.SPAN_POINT_POINT)
+                }
+            }
         }
         return sb
     }

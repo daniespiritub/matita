@@ -664,6 +664,43 @@ class TextEditorController(
         return out
     }
 
+    /** Selects the text of a comment ([comment]) or a tracked change and scrolls to it. */
+    fun goToMark(id: String, comment: Boolean): Boolean {
+        for (parts in blockChunks) for (et in parts) {
+            val t = et.text
+            val sp: Any? = if (comment) t.getSpans(0, t.length, CommentMarkSpan::class.java).firstOrNull { it.id == id }
+                else t.getSpans(0, t.length, RevisionMarkSpan::class.java).firstOrNull { it.id == id } ?: t.getSpans(0, t.length, DeletionMarkSpan::class.java).firstOrNull { it.id == id }
+            if (sp != null) {
+                val a = t.getSpanStart(sp).coerceAtLeast(0); val b = t.getSpanEnd(sp).coerceAtLeast(a)
+                et.post {
+                    et.requestFocus(); if (b > a) et.setSelection(a, b) else et.setSelection(a)
+                    // Shown, not typed into: the keyboard stays down until the person taps the text.
+                    (context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                        .hideSoftInputFromWindow(et.windowToken, 0)
+                    root.postDelayed({
+                        et.layout?.let { l -> root.smoothScrollTo(0, (et.top + paper.top + l.getLineTop(l.getLineForOffset(a)) - 120 * dp).toInt().coerceAtLeast(0)) }
+                    }, 80)
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    /** The selected text as (text block, paragraph, start, end) inside its first paragraph; null when nothing is selected. */
+    fun selectionInParagraph(): IntArray? {
+        val et = focused ?: return null
+        if (!et.hasSelection()) return null
+        val s = minOf(et.selectionStart, et.selectionEnd); val e = maxOf(et.selectionStart, et.selectionEnd)
+        val t = et.text.toString()
+        val pStart = t.lastIndexOf('\n', (s - 1).coerceAtLeast(0)).let { if (s == 0) 0 else it + 1 }
+        val pEnd = t.indexOf('\n', s).let { if (it < 0) t.length else it }
+        et.setSelection(s) // so cursorParagraph() reads the paragraph where the selection starts
+        val (block, para) = cursorParagraph()
+        et.setSelection(s, e)
+        return intArrayOf(block, para, s - pStart, minOf(e, pEnd) - pStart)
+    }
+
     /** Puts the cursor at the start of paragraph [para] of text block [block] and brings it to the top of the screen. */
     fun goToParagraph(block: Int, para: Int) {
         var rest = para
