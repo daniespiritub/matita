@@ -16,7 +16,7 @@ Revisión de calidad completa (detalle en [`docs/10-auditoria-calidad.md`](docs/
 - **Escáner y OCR**: flash, varias páginas seguidas, ordenar y recortar de nuevo, nombre del PDF, lupa; OCR con cámara, idioma y texto corregible; las fotos compartidas preguntan qué hacer.
 - **Accesibilidad**: elementos de las diapositivas y páginas legibles con TalkBack, medidas en dp, avisos con acción.
 
-## Qué hace (v0.4.0)
+## Qué hace (v0.4.1)
 
 - **Documentos de texto**: abrir, editar y guardar DOCX y TXT (y texto de DOC antiguos), conservando todo lo que no se toca del archivo original. Negrita, cursiva, subrayado, tachado, tamaño, color, resaltado, alineación, listas (también las de estilo de Word), títulos, tablas (texto, añadir y quitar filas), imágenes (ver, insertar, borrar), encabezado, pie, números de página, buscar y reemplazar, recuento, deshacer/rehacer, dictado, lectura en voz alta, modo lectura, comentarios, control de cambios de Word (ver, aceptar, rechazar y marcar los propios), índice, columnas, autoguardado, recuperación tras cierre, exportar a PDF, imprimir y compartir.
 - **Hojas de cálculo**: XLSX, XLS y CSV; fórmulas (motor de Apache POI), formatos, colores, formatos numéricos, ordenar, filtrar, varias hojas, autocompletado, formato condicional, valores permitidos, tablas resumen y gráficos dentro del archivo.
