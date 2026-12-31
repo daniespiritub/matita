@@ -88,7 +88,7 @@ class LibraryRepository(filesDir: File, private val rootName: String = "document
     }
 
     suspend fun search(query: String): List<LibEntry> {
-        val q = fold(query)
+        val q = fold(query).trim()
         if (q.isBlank()) return emptyList()
         return allFiles().filter { fold(it.name).contains(q) }
     }

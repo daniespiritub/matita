@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.ui.res.pluralStringResource
@@ -1413,6 +1414,10 @@ private fun EditTextLineDialog(line: io.matita.pdf.PdfTextLine, onDismiss: () ->
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+                    // On a phone lying down the keyboard covers the buttons below: this one stays in sight.
+                    trailingIcon = {
+                        IconButton(enabled = text.text != line.text, onClick = { onApply(text.text.trim()) }) { Icon(Icons.Outlined.Check, stringResource(R.string.apply)) }
+                    },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (text.text != line.text) onApply(text.text.trim()) }))
                 // How it will be written: the line's own look, shown in words and with its colour.

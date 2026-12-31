@@ -76,7 +76,11 @@ private fun ImportOpen(vm: AppViewModel, ref: DocRef, f: DocFormat) {
     LaunchedEffect(ref) {
         runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { io.matita.app.data.Imported.copyFor(ctx, vm, ref, f) } }
             .onSuccess { (copy, fresh) ->
-                if (fresh) vm.say(ctx.getString(R.string.imported_as_copy, f.extension.uppercase(), copy.name))
+                if (fresh) f.extension.uppercase().let { ext ->
+                    // Only texts and sheets can be written back as OpenDocument.
+                    vm.say(if (ext == "ODT" || ext == "ODS") ctx.getString(R.string.imported_as_copy_back, ext, copy.name, ext)
+                        else ctx.getString(R.string.imported_as_copy, ext, copy.name))
+                }
                 vm.replace(io.matita.app.ui.nav.Screen.Editor(copy))
             }
             .onFailure { failed = it }

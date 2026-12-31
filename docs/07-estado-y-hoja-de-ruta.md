@@ -15,12 +15,12 @@
 
 ## Limitaciones conocidas de esta versión
 
-- Vista del texto sin paginación; exportación PDF con maquetación propia (no idéntica a Word).
+- Escritura sin paginación («Vista de página» la muestra); exportación PDF con maquetación propia (no idéntica a Word).
 - Imágenes en documentos de texto: se ven, se insertan (después del párrafo del cursor, a lo ancho de la página) y se borran; todavía no se pueden mover ni cambiar de tamaño. Formatos que Android no dibuja (EMF/WMF) aparecen como un recuadro gris y se conservan.
-- Tablas de Word: se edita el texto, se añaden filas (copian el formato de la última) y se quita la última; no se añaden ni quitan columnas.
-- Presentaciones: vista aproximada (sin colores de tema, degradados, SmartArt, gráficos ni animaciones; todo ello se conserva al guardar).
-- Hojas: gráficos solo como imagen; filtros solo de vista; las funciones de fórmula usan nombres en inglés.
-- ODT/ODS/ODP/RTF/PPT y Office con contraseña: no soportados.
+- Tablas de Word: se edita el texto, se añaden y quitan filas y columnas; con celdas unidas, solo filas.
+- Presentaciones: vista aproximada (sin SmartArt ni animaciones dentro de la diapositiva; se conservan al guardar).
+- Hojas: filtros solo de vista; las funciones de fórmula usan nombres en inglés.
+- ODT/ODS/ODP/RTF/PPT se abren como copia; solo se vuelve a guardar en ODT y ODS. Office con contraseña: no soportado.
 - Firma digital criptográfica: no implementada (solo firma manuscrita visual, indicado en pantalla).
 - Rotación de página PDF ≠ 0: la firma se coloca correctamente pero la imagen no se gira con la página.
 
@@ -30,7 +30,7 @@
 2. Pruebas de usabilidad con personas de 8–85 años; revisar umbrales de `ModePolicy`.
 3. Recorrido completo con TalkBack y Switch Access.
 4. Publicación en Google Play (ver [docs/09](09-google-play.md)): cuenta de desarrollador, prueba cerrada, ficha.
-5. Imágenes en DOCX: mover y cambiar tamaño; columnas en tablas.
+5. Imágenes en DOCX: mover y cambiar tamaño.
 6. *Fork* mantenido de PdfBox-Android sobre PDFBox 2.0.3x.
 7. Módulo opcional de **alta fidelidad** con LibreOfficeKit compilado en CI Linux (ODF, paginación real, PDF idéntico).
 8. **IA local opcional** con llama.cpp (MIT) y modelos Apache-2.0 descargables aparte (Qwen2.5-0.5B ≈ 491 MB Q4_K_M): resumir, explicar, traducir, tarjetas de estudio. Requiere decidir cómo obtener el modelo sin añadir el permiso de Internet a la variante de Play (p. ej., importar el archivo del modelo con el selector, o un módulo/APK separado).

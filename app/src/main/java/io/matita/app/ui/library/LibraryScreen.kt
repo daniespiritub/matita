@@ -138,25 +138,23 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
 
     LaunchedEffect(version, family, query, screen.folder) {
         snippets = emptyMap()
+        val inside = query.isNotBlank() && !screen.privateDocs
+        lookingInside = inside
         entries = when {
             query.isNotBlank() -> repo.search(query)
             family != null -> repo.allFiles().filter { DocFormat.fromName(it.name).family == family }
             else -> repo.list(screen.folder)
         }
-        // Then inside the documents (names first: they show at once).
-        if (query.isNotBlank() && !screen.privateDocs) {
+        // Then inside the documents (names first: they show at once), each one shown as it is found.
+        if (inside) {
             kotlinx.coroutines.delay(250)
-            lookingInside = true
-            try {
-                val all = repo.allFiles()
-                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val job = coroutineContext[kotlinx.coroutines.Job]
-                    io.matita.app.data.ContentIndex.search(ctx, all, query) { job?.isActive != false }
-                }
-                snippets = found
-                val byName = entries.map { it.path }.toSet()
-                entries = entries + all.filter { it.path in found && it.path !in byName }
-            } finally { lookingInside = false }
+            val byName = entries.map { it.path }.toSet()
+            for (e in repo.allFiles()) {
+                val line = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { io.matita.app.data.ContentIndex.lineIn(ctx, e, query) } ?: continue
+                snippets = snippets + (e.path to line)
+                if (e.path !in byName) entries = entries + e
+            }
+            lookingInside = false
         }
     }
 
@@ -275,7 +273,13 @@ fun LibraryScreen(vm: AppViewModel, screen: Screen.Library) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            if (entries.isEmpty()) item {
+            if (lookingInside) item(key = "looking-inside") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(stringResource(R.string.looking_inside), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (entries.isEmpty() && !lookingInside) item {
                 Empty(stringResource(when {
                     query.isNotBlank() -> R.string.search_none
                     family != null -> R.string.filter_empty

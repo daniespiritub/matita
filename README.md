@@ -14,20 +14,22 @@ Revisión de calidad completa (detalle en [`docs/10-auditoria-calidad.md`](docs/
 - **Escáner y OCR**: flash, varias páginas seguidas, ordenar y recortar de nuevo, nombre del PDF, lupa; OCR con cámara, idioma y texto corregible; las fotos compartidas preguntan qué hacer.
 - **Accesibilidad**: elementos de las diapositivas y páginas legibles con TalkBack, medidas en dp, avisos con acción.
 
-## Qué hace (v0.2.0)
+## Qué hace (v0.4.0)
 
-- **Documentos de texto**: abrir, editar y guardar DOCX y TXT (y texto de DOC antiguos), conservando todo lo que no se toca del archivo original. Negrita, cursiva, subrayado, tachado, tamaño, color, resaltado, alineación, listas (también las de estilo de Word), títulos, tablas (texto, añadir y quitar filas), imágenes (ver, insertar, borrar), encabezado, pie, números de página, buscar y reemplazar, recuento, deshacer/rehacer, dictado, lectura en voz alta, autoguardado, recuperación tras cierre, exportar a PDF, imprimir y compartir.
-- **Hojas de cálculo**: XLSX, XLS y CSV; fórmulas (motor de Apache POI), formatos, colores, formatos numéricos, ordenar, filtrar, varias hojas, autocompletado y gráficos (como imagen).
-- **Presentaciones**: PPTX; editar textos, añadir/duplicar/eliminar/reordenar diapositivas, formas, imágenes, fondos, plantillas propias, modo presentación, exportar a PDF.
-- **PDF**: leer, buscar, resaltar, comentar, añadir texto, firma manuscrita, formularios, unir, organizar, separar, girar, proteger (AES-256), quitar contraseña (conociéndola), comprimir, extraer texto e imágenes, PDF↔imágenes, convertir documentos a PDF.
-- **Escáner**: cámara con detección automática de bordes y captura automática, corrección de perspectiva, filtros (nítido, B/N, gris), varias páginas → PDF con texto buscable.
+- **Documentos de texto**: abrir, editar y guardar DOCX y TXT (y texto de DOC antiguos), conservando todo lo que no se toca del archivo original. Negrita, cursiva, subrayado, tachado, tamaño, color, resaltado, alineación, listas (también las de estilo de Word), títulos, tablas (texto, añadir y quitar filas), imágenes (ver, insertar, borrar), encabezado, pie, números de página, buscar y reemplazar, recuento, deshacer/rehacer, dictado, lectura en voz alta, modo lectura, comentarios, control de cambios de Word (ver, aceptar, rechazar y marcar los propios), índice, columnas, autoguardado, recuperación tras cierre, exportar a PDF, imprimir y compartir.
+- **Hojas de cálculo**: XLSX, XLS y CSV; fórmulas (motor de Apache POI), formatos, colores, formatos numéricos, ordenar, filtrar, varias hojas, autocompletado, formato condicional, valores permitidos, tablas resumen y gráficos dentro del archivo.
+- **Presentaciones**: PPTX; editar textos, añadir/duplicar/eliminar/reordenar diapositivas, formas, tablas, imágenes, gráficos, fondos, transiciones, plantillas propias, modo presentación, exportar a PDF.
+- **PDF**: leer, buscar, resaltar, comentar, añadir texto, editar el texto impreso, firma manuscrita, formularios (se rellenan con «Mis datos», cifrados en el móvil), sellos, marca de agua, recortar, unir, organizar, separar, girar, proteger (AES-256), quitar contraseña (conociéndola), comprimir, extraer texto e imágenes, PDF↔imágenes, PDF a Word, convertir documentos a PDF.
+- **Otros formatos**: ODT, ODS, ODP, RTF y PPT se abren como copia editable; guardar como ODT y ODS.
+- **Plantillas**: cartas, currículum, informe, acta, factura, presupuesto, horario, tareas y presentaciones, creadas en el móvil.
+- **Escáner**: cámara con detección automática de bordes y captura automática, corrección de perspectiva, filtros (nítido, B/N, gris), varias páginas → PDF con texto buscable; carné por ambas caras en una hoja a tamaño real.
 - **Texto de una foto (OCR)**: sin conexión, con Tesseract (español, italiano e inglés incluidos); fotos, páginas de PDF escaneados y PDF escaneados con texto seleccionable.
-- **Mis documentos**: carpetas, búsqueda sin acentos, filtros por tipo, favoritos, recientes, papelera (30 días), documentos protegidos con huella/PIN, abrir archivos recibidos de otras apps.
+- **Mis documentos**: carpetas, búsqueda sin acentos, también dentro de los documentos, versiones anteriores, filtros por tipo, favoritos, recientes, papelera (30 días), documentos protegidos con huella/PIN, abrir archivos recibidos de otras apps.
 - **Tres modos** (sencillo, equilibrado, avanzado) elegidos al inicio según la edad y cambiables siempre; **asistentes guiados** (firmar y enviar, escanear y enviar, fotos a PDF, unir PDF, imprimir, enviar).
 - **Accesibilidad**: TalkBack, tamaño de texto, alto contraste, tema oscuro, reducción de animaciones, botones grandes con texto.
 - **Idiomas**: español, inglés e italiano.
 
-Lo que **todavía no** existe está listado en la app (*Ajustes › Acerca de*) y en [`docs/07-estado-y-hoja-de-ruta.md`](docs/07-estado-y-hoja-de-ruta.md): formatos ODF/RTF/PPT, maquetación idéntica a Office, firma digital con certificado e IA local.
+Lo que **todavía no** existe está listado en la app (*Ajustes › Acerca de*) y en [`docs/07-estado-y-hoja-de-ruta.md`](docs/07-estado-y-hoja-de-ruta.md): guardar en ODP/PPT/RTF, maquetación idéntica a Office, firma digital con certificado e IA local.
 
 ## Privacidad
 

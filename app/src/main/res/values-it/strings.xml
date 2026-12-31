@@ -597,27 +597,28 @@
         <item>Documenti di testo: aprire, modificare e salvare DOCX e TXT, conservando il contenuto non toccato del file originale</item>
         <item>Vecchi file .doc: importare il testo e salvare come DOCX</item>
         <item>Formattazione: grassetto, corsivo, sottolineato, dimensione, colore, evidenziazione, allineamento, elenchi e titoli</item>
-        <item>Tabelle nei documenti (testo delle celle, aggiungere e togliere righe), immagini, intestazione, piè di pagina e numeri di pagina</item>
+        <item>Tabelle nei documenti (testo delle celle, aggiungere e togliere righe e colonne), immagini, intestazione, piè di pagina e numeri di pagina</item>
         <item>Trova e sostituisci, conteggio parole, annulla/ripeti, dettatura e lettura ad alta voce</item>
-        <item>Fogli di calcolo: XLSX, XLS e CSV con formule, formati, ordinamento, filtri, più fogli e grafici come immagine</item>
-        <item>Presentazioni: PPTX con modifica di testi, diapositive, forme, immagini e sfondi; modalità presentazione</item>
-        <item>PDF: leggere, cercare, evidenziare, commentare, aggiungere testo, firma autografa e moduli</item>
-        <item>PDF: unire, organizzare, dividere, ruotare, proteggere, rimuovere password, comprimere, estrarre testo e immagini, da/in immagini</item>
+        <item>Fogli di calcolo: XLSX, XLS e CSV con formule, formati, ordinamento, filtri, più fogli, formattazione condizionale, riepiloghi e grafici nel file</item>
+        <item>Presentazioni: PPTX con modifica di testi, diapositive, forme, tabelle, grafici, immagini e sfondi; transizioni e modalità presentazione</item>
+        <item>PDF: leggere, cercare, evidenziare, commentare, aggiungere testo, modificare il testo stampato, firma autografa, moduli, timbri e filigrana</item>
+        <item>PDF: unire, organizzare, dividere, ruotare, proteggere, rimuovere password, comprimere, estrarre testo e immagini, da/in immagini, convertire in Word</item>
         <item>Scanner con rilevamento automatico dei bordi, correzione prospettica e filtri</item>
         <item>Salva come PDF e stampa da tutti gli editor</item>
-        <item>I miei documenti con cartelle, ricerca, preferiti, cestino e documenti protetti</item>
+        <item>I miei documenti con cartelle, ricerca (anche dentro i documenti), versioni precedenti, preferiti, cestino e documenti protetti</item>
         <item>Tre modalità di interfaccia, attività guidate, contrasto elevato, dimensione del testo e tema scuro</item>
         <item>Riconoscimento del testo (OCR) da foto e PDF scansionati, e PDF scansionati con testo ricercabile</item>
+        <item>Commenti, revisioni di Word, indice, colonne e modalità lettura</item>
+        <item>ODT, ODS, ODP, RTF e PPT: si aprono come copia modificabile; salva come ODT e ODS</item>
+        <item>Modelli creati sul telefono; i tuoi dati, cifrati, per compilare i moduli</item>
         <item>Spagnolo, inglese e italiano</item>
     </string-array>
     <string-array name="status_pending">
-        <item>File ODT, ODS, ODP, RTF e PPT</item>
-        <item>Aggiungere o togliere colonne delle tabelle e ridimensionare le immagini nei documenti di testo</item>
+        <item>Salvare di nuovo in ODP, PPT o RTF (si aprono come copia PowerPoint o Word)</item>
+        <item>Ridimensionare le immagini nei documenti di testo</item>
         <item>Impaginazione identica a Microsoft Office (l\'app mostra la propria impaginazione; il file conserva la formattazione originale)</item>
-        <item>Inserire grafici nel file XLSX</item>
-        <item>Riprodurre transizioni e animazioni delle diapositive (vengono conservate nel file)</item>
+        <item>Riprodurre le animazioni dentro una diapositiva (vengono conservate nel file)</item>
         <item>Firma digitale crittografica con certificato</item>
-        <item>Modificare il testo già presente in un PDF</item>
         <item>Intelligenza artificiale locale facoltativa (riassunti, traduzione, schede di studio)</item>
         <item>Aprire file Office protetti da password</item>
     </string-array>
@@ -1194,7 +1195,9 @@
     <string name="version_restored">Versione ripristinata</string>
     <string name="version_of">versione del %1$s</string>
     <string name="importing_format">Apertura del file %1$s…</string>
-    <string name="imported_as_copy">Il file %1$s è stato aperto come «%2$s» in I miei documenti; l’originale non cambia. «Salva come ODT/ODS» lo riporta al formato di LibreOffice.</string>
+    <string name="looking_inside">Ricerca dentro i documenti…</string>
+    <string name="imported_as_copy">Il file %1$s è stato aperto come «%2$s» in I miei documenti; l’originale non cambia.</string>
+    <string name="imported_as_copy_back">Il file %1$s è stato aperto come «%2$s» in I miei documenti; l’originale non cambia. «Salva come %3$s», nel menu, lo riporta al formato di LibreOffice.</string>
     <string name="save_as_odt">Salva come ODT (LibreOffice)</string>
     <string name="save_as_ods">Salva come ODS (LibreOffice)</string>
     <string name="track_my_changes">Segna le mie modifiche</string>

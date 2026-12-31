@@ -598,27 +598,28 @@
         <item>Text documents: open, edit and save DOCX and TXT, keeping untouched content of the original file</item>
         <item>Old .doc files: import the text and save as DOCX</item>
         <item>Formatting: bold, italic, underline, size, colour, highlight, alignment, lists, headings</item>
-        <item>Tables in documents (cell text, add and remove rows), pictures, header, footer and page numbers</item>
+        <item>Tables in documents (cell text, add and remove rows and columns), pictures, header, footer and page numbers</item>
         <item>Find and replace, word count, undo/redo, dictation, read aloud</item>
-        <item>Spreadsheets: XLSX, XLS and CSV with formulas, formats, sorting, filters, several sheets and charts as images</item>
-        <item>Presentations: PPTX with editing of texts, slides, shapes, images and backgrounds; slideshow</item>
-        <item>PDF: read, search, highlight, comment, add text, handwritten signature, forms</item>
-        <item>PDF: join, organise, split, rotate, protect, remove password, compress, extract text and images, to/from images</item>
+        <item>Spreadsheets: XLSX, XLS and CSV with formulas, formats, sorting, filters, several sheets, conditional formatting, summaries and charts inside the file</item>
+        <item>Presentations: PPTX with editing of texts, slides, shapes, tables, charts, images and backgrounds; transitions and slideshow</item>
+        <item>PDF: read, search, highlight, comment, add text, edit the printed text, handwritten signature, forms, stamps and watermark</item>
+        <item>PDF: join, organise, split, rotate, protect, remove password, compress, extract text and images, to/from images, convert to Word</item>
         <item>Scanner with automatic edge detection, perspective correction and filters</item>
         <item>Save as PDF and print from every editor</item>
-        <item>My documents with folders, search, favourites, bin and protected documents</item>
+        <item>My documents with folders, search (also inside the documents), earlier versions, favourites, bin and protected documents</item>
         <item>Three interface modes, guided tasks, high contrast, text size, dark theme</item>
         <item>Text recognition (OCR) from photos and scanned PDFs, and searchable scanned PDFs</item>
+        <item>Comments, Word tracked changes, table of contents, page columns and reading view</item>
+        <item>ODT, ODS, ODP, RTF and PPT: opened as an editable copy; save as ODT and ODS</item>
+        <item>Templates made on the phone; your details, encrypted, to fill in forms</item>
         <item>Spanish, English and Italian</item>
     </string-array>
     <string-array name="status_pending">
-        <item>ODT, ODS, ODP, RTF and PPT files</item>
-        <item>Adding or removing table columns, and resizing pictures inside text documents</item>
+        <item>Saving back as ODP, PPT or RTF (they open as a PowerPoint or Word copy)</item>
+        <item>Resizing pictures inside text documents</item>
         <item>Exact Microsoft Office layout (the app shows its own layout; the file keeps its original formatting)</item>
-        <item>Inserting charts into the XLSX file</item>
-        <item>Reproducing slide transitions and animations (they are kept in the file)</item>
+        <item>Reproducing the animations inside a slide (they are kept in the file)</item>
         <item>Cryptographic digital signatures with certificates</item>
-        <item>Editing the existing text of a PDF</item>
         <item>Optional local AI (summaries, translation, study cards)</item>
         <item>Opening password-protected Office files</item>
     </string-array>
@@ -1195,7 +1196,9 @@
     <string name="version_restored">Version restored</string>
     <string name="version_of">version of %1$s</string>
     <string name="importing_format">Opening the %1$s file…</string>
-    <string name="imported_as_copy">The %1$s file was opened as «%2$s» in My documents; the original is unchanged. «Save as ODT/ODS» writes it back in LibreOffice’s format.</string>
+    <string name="looking_inside">Looking inside the documents…</string>
+    <string name="imported_as_copy">The %1$s file was opened as «%2$s» in My documents; the original is unchanged.</string>
+    <string name="imported_as_copy_back">The %1$s file was opened as «%2$s» in My documents; the original is unchanged. «Save as %3$s» in the menu writes it back in LibreOffice’s format.</string>
     <string name="save_as_odt">Save as ODT (LibreOffice)</string>
     <string name="save_as_ods">Save as ODS (LibreOffice)</string>
     <string name="track_my_changes">Track my changes</string>

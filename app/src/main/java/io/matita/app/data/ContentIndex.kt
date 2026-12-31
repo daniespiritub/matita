@@ -85,19 +85,12 @@ object ContentIndex {
     }
 
     /**
-     * Documents whose words contain [query], each with the line where it appears.
+     * The line of this document where [query] appears, or null.
      * Reading a document for the first time takes a moment; afterwards it is instant.
      */
-    fun search(ctx: Context, files: List<LibEntry>, query: String, isActive: () -> Boolean = { true }): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        if (fold(query).trim().length < 2) return out
-        for (e in files) {
-            if (!isActive()) break
-            if (e.isFolder) continue
-            val text = textOf(ctx, e.file) ?: continue
-            snippet(text, query)?.let { out[e.path] = it }
-        }
-        return out
+    fun lineIn(ctx: Context, e: LibEntry, query: String): String? {
+        if (e.isFolder || fold(query).trim().length < 2) return null
+        return textOf(ctx, e.file)?.let { snippet(it, query) }
     }
 
     /** Reads every document ahead of time (quietly, after start), so the first search is quick too. */
