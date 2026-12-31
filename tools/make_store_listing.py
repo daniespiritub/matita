@@ -55,15 +55,19 @@ def font(size, weight):
     except Exception: pass
     return f
 
-def mark(px, bg=(52, 81, 209)):
-    """The launcher mark, drawn from the same geometry as ic_launcher_foreground.xml."""
-    s = px / 108; im = Image.new("RGB", (px, px), bg); d = ImageDraw.Draw(im); r = 5.2 * 1.35 * s / 2
-    def t(x, y): return ((41 + (x - 41) * 1.35 + 13) * s, (67 + (y - 67) * 1.35 - 14) * s)
-    def bez(p0, p1, p2, p3, n=200): return [tuple((1-u)**3*a + 3*(1-u)**2*u*b + 3*(1-u)*u**2*c + u**3*e for a, b, c, e in zip(p0, p1, p2, p3)) for u in [i/n for i in range(n+1)]]
-    def seg(a, b, n=200): return [(a[0] + (b[0]-a[0])*i/n, a[1] + (b[1]-a[1])*i/n) for i in range(n+1)]
-    for p in seg((30,77),(30,62)) + bez((30,62),(30,54.5),(41,54.5),(41,62)) + seg((41,62),(41,77)) + bez((41,62),(41,54.5),(52,54.5),(52,62)) + seg((52,62),(52,73)):
-        x, y = t(*p); d.ellipse([x-r, y-r, x+r, y+r], fill="white")
-    d.polygon([t(49.4,73), t(54.6,73), t(52,79.5)], fill="white"); return im
+BLUE = (0x3F, 0x56, 0xEB), (0x36, 0x49, 0xCC)     # the icon's background, res/drawable/ic_launcher_background.xml
+
+def sheet(w, h):
+    """The icon's diagonal light over the whole banner."""
+    ramp = Image.linear_gradient("L").resize((w, h)); across = Image.linear_gradient("L").rotate(90).resize((w, h))
+    return Image.composite(Image.new("RGB", (w, h), BLUE[1]), Image.new("RGB", (w, h), BLUE[0]), Image.blend(ramp, across, .5))
+
+def letter(px):
+    """The 3D letter with its shadow, without background (108 dp canvas)."""
+    im = Image.open("app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp").convert("RGBA")
+    big = "build/logo/foreground.png"     # full size, when the logo has just been made (tools/logo)
+    if os.path.exists(big): im = Image.open(big)
+    return im.convert("RGBa").resize((px, px), Image.LANCZOS).convert("RGBA")
 
 def full_text(loc):
     out = []
@@ -79,8 +83,8 @@ for loc, (title, short, tagline) in L.items():
     os.makedirs(f"{p}/images/phoneScreenshots", exist_ok=True); os.makedirs(f"{p}/changelogs", exist_ok=True)
     for name, text in [("title.txt", title), ("short_description.txt", short), ("full_description.txt", full), ("changelogs/1.txt", CHANGE[loc])]:
         open(f"{p}/{name}", "w", encoding="utf-8").write(text)
-    mark(512).save(f"{p}/images/icon.png")
-    fg = Image.new("RGB", (1024, 500), (52, 81, 209)); fg.paste(mark(300), (70, 100)); d = ImageDraw.Draw(fg)
+    Image.open("docs/img/logo-matita.png").resize((512, 512), Image.LANCZOS).save(f"{p}/images/icon.png")
+    m = letter(600); fg = sheet(1024, 500); fg.paste(m, (-70, -50), m); d = ImageDraw.Draw(fg)
     d.text((420, 150), "Matita", font=font(96, 700), fill="white")
     words, cur, lines = tagline.split(), "", []
     for w in words:

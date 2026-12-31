@@ -49,7 +49,11 @@ Corners: 8 / 12 / 16 / 22 / 28 dp (extraSmall → extraLarge). Groups and cards 
 Material Icons, Outlined family only (filled only for an "on" state such as a starred favourite). Scanner = CropFree, read = AutoStories, convert = Article.
 
 ## Logo
-Flat white lowercase "m" whose last stroke ends in a pencil nib, on cobalt #3451D1 (`res/drawable/ic_launcher_foreground.xml`; monochrome themed variant in `ic_launcher_mono.xml`). No shading.
+A glossy white 3D lowercase "m" whose last stroke is a sharpened pencil (wood, amber lead), on a cobalt gradient #3F56EB to #3649CC. The only object with volume and shading in the brand: the interface itself stays flat.
+
+- Source: `tools/logo/logo3d.py` (Blender) renders the layers; `tools/logo/make_logo.py` writes the adaptive icon (`mipmap-*/ic_launcher_foreground.webp`, `drawable/ic_launcher_background.xml`), the one-colour themed icon (`drawable/ic_launcher_mono.xml`) and `docs/img/logo-matita.png`. `tools/make_store_listing.py` then makes the store images.
+- One-colour uses (themed icons, stamps, print) take the flat drawing, never a tinted render.
+- Never stretch it, recolour it or place the letter without its shadow on white.
 
 ## Motion
 Fades between screens; instant when "reduce animations" is on (app setting or system).

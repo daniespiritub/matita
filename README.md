@@ -1,3 +1,5 @@
+<img src="docs/img/logo-matita.png" alt="Logo de Matita: una m blanca en 3D cuyo último trazo es un lápiz" width="128">
+
 # Matita
 
 Suite ofimática para Android **gratuita, sin publicidad, sin suscripciones, sin cuentas y sin conexión**, pensada para que la use cualquier persona, de cualquier edad.
